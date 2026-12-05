@@ -16,12 +16,14 @@ import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
 import { install, onInstallChange } from './instalar';
+import { getLang, LANGS, setLang, t, type Lang } from './i18n';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
 // En películas y series se empieza eligiendo categoría.
 const PICK = '';
 
+// Los textos se traducen al pintarlos, con t().
 const SECTIONS: { id: Section; label: string; search: string; none: string }[] = [
   { id: 'live', label: 'Canales', search: 'Buscar canal…', none: 'canales' },
   { id: 'movie', label: 'Películas', search: 'Buscar película…', none: 'películas' },
@@ -29,6 +31,9 @@ const SECTIONS: { id: Section; label: string; search: string; none: string }[] =
 ];
 
 const SEEK_STEP = 10;
+
+/** "Todos" y "Favoritos" son nuestros y se traducen; las categorías del proveedor, no. */
+const label = (name: string) => (name === ALL || name === FAVS ? t(name) : name);
 
 const channelMedia = (ch: Channel): Media => ({
   id: ch.id,
@@ -40,7 +45,7 @@ const channelMedia = (ch: Channel): Media => ({
 
 const episodeMedia = (s: Channel, ep: Episode): Media => ({
   id: `${s.id}/${ep.id}`,
-  name: `${s.name} · T${ep.season} E${ep.episode} · ${ep.name}`,
+  name: `${s.name} · ${t('T{s} E{e}', { s: ep.season, e: ep.episode })} · ${ep.name}`,
   kind: ep.kind,
   src: `/api/series/${s.id}/${ep.id}`,
   live: false,
@@ -77,7 +82,26 @@ function useStored<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-function Login({ onDone }: { onDone: (user: User) => void }) {
+/** Selector de idioma. Los nombres de los idiomas se ven siempre en su propio idioma. */
+function LangPicker({ onChange }: { onChange: (lang: Lang) => void }) {
+  return (
+    <select
+      className="lang"
+      aria-label={t('Idioma')}
+      title={t('Idioma')}
+      value={getLang()}
+      onChange={(e) => onChange(e.target.value as Lang)}
+    >
+      {LANGS.map((l) => (
+        <option key={l.id} value={l.id} lang={l.id}>
+          {l.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Login({ onDone, onLang }: { onDone: (user: User) => void; onLang: (lang: Lang) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -93,9 +117,9 @@ function Login({ onDone }: { onDone: (user: User) => void }) {
         }
       }}
     >
-      <h1>Reproductor IPTV</h1>
+      <h1>{t('Reproductor IPTV')}</h1>
       <input
-        placeholder="Usuario"
+        placeholder={t('Usuario')}
         autoFocus
         autoCapitalize="none"
         autoComplete="username"
@@ -104,13 +128,14 @@ function Login({ onDone }: { onDone: (user: User) => void }) {
       />
       <input
         type="password"
-        placeholder="Contraseña"
+        placeholder={t('Contraseña')}
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
-      <button type="submit">Entrar</button>
+      <button type="submit">{t('Entrar')}</button>
       {error && <p className="error">{error}</p>}
+      <LangPicker onChange={onLang} />
     </form>
   );
 }
@@ -118,6 +143,12 @@ function Login({ onDone }: { onDone: (user: User) => void }) {
 export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [authRequired, setAuthRequired] = useState(true);
+  // Al cambiar de idioma se vuelve a pintar todo con los textos nuevos.
+  const [, setLangState] = useState(getLang);
+  const changeLang = (next: Lang) => {
+    setLang(next);
+    setLangState(next);
+  };
 
   useEffect(() => {
     api
@@ -130,10 +161,16 @@ export function App() {
   }, []);
 
   if (user === undefined) return null;
-  if (!user) return <Login onDone={setUser} />;
+  if (!user) return <Login onDone={setUser} onLang={changeLang} />;
   // La clave hace que favoritos y último canal sean propios de cada usuario.
   return (
-    <Main key={user.name} user={user} authRequired={authRequired} onLogout={() => setUser(null)} />
+    <Main
+      key={user.name}
+      user={user}
+      authRequired={authRequired}
+      onLogout={() => setUser(null)}
+      onLang={changeLang}
+    />
   );
 }
 
@@ -141,10 +178,12 @@ function Main({
   user,
   authRequired,
   onLogout,
+  onLang,
 }: {
   user: User;
   authRequired: boolean;
   onLogout: () => void;
+  onLang: (lang: Lang) => void;
 }) {
   const [showUsers, setShowUsers] = useState(false);
   const [showSource, setShowSource] = useState(false);
@@ -416,24 +455,24 @@ function Main({
   return (
     <div className={watching ? 'app watching' : 'app'}>
       <header>
-        <strong>Reproductor IPTV</strong>
+        <strong>{t('Reproductor IPTV')}</strong>
         <span className="now">
           {current ? current.name : ''}
           {air.live && <span className="now-prog"> · {air.live.title}</span>}
         </span>
         {canInstall && (
-          <button className="ghost" title="Instalar en este aparato como una aplicación más" onClick={install}>
-            Instalar app
+          <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
+            {t('Instalar app')}
           </button>
         )}
         {liveCurrent && (
-          <button className="ghost" title="Programación del canal actual" onClick={() => setShowGuide(true)}>
-            Guía
+          <button className="ghost" title={t('Programación del canal actual')} onClick={() => setShowGuide(true)}>
+            {t('Guía')}
           </button>
         )}
         <button
           className="ghost"
-          title="Volver a descargar la lista del proveedor"
+          title={t('Volver a descargar la lista del proveedor')}
           onClick={() =>
             api
               .refresh()
@@ -447,7 +486,7 @@ function Main({
               .catch(guard)
           }
         >
-          Actualizar lista
+          {t('Actualizar lista')}
         </button>
         <button
           className="ghost"
@@ -456,23 +495,24 @@ function Main({
             setTv(!tv);
           }}
         >
-          {tv ? 'Salir del modo tele' : 'Modo tele'}
+          {tv ? t('Salir del modo tele') : t('Modo tele')}
         </button>
         {user.admin && (
           <button className="ghost" onClick={() => setShowUsers(true)}>
-            Usuarios
+            {t('Usuarios')}
           </button>
         )}
         {user.admin && (
           <button className="ghost" onClick={() => setShowSource(true)}>
-            Proveedor
+            {t('Proveedor')}
           </button>
         )}
         {authRequired && (
-          <button className="ghost" title={`Sesión de ${user.name}`} onClick={() => api.logout().then(onLogout)}>
-            Salir
+          <button className="ghost" title={t('Sesión de {name}', { name: user.name })} onClick={() => api.logout().then(onLogout)}>
+            {t('Salir')}
           </button>
         )}
+        <LangPicker onChange={onLang} />
       </header>
 
       <main>
@@ -482,7 +522,7 @@ function Main({
             <strong>{current.name}</strong>
             {air.live && (
               <p className="osd-prog">
-                <b>Ahora</b> {hhmm(air.live.start)} {air.live.title}
+                <b>{t('Ahora')}</b> {hhmm(air.live.start)} {air.live.title}
                 <span className="bar">
                   <span style={{ width: `${progress(air.live, now)}%` }} />
                 </span>
@@ -490,10 +530,10 @@ function Main({
             )}
             {air.next && (
               <p className="osd-prog">
-                <b>Después</b> {hhmm(air.next.start)} {air.next.title}
+                <b>{t('Después')}</b> {hhmm(air.next.start)} {air.next.title}
               </p>
             )}
-            <span>▲▼ cambiar de canal · OK lista de canales</span>
+            <span>{t('▲▼ cambiar de canal · OK lista de canales')}</span>
           </div>
         )}
         {watching && current && !current.live && (
@@ -501,12 +541,12 @@ function Main({
             <strong>{current.name}</strong>
             {video && (
               <span className="time">
-                {video.paused ? 'En pausa · ' : ''}
+                {video.paused ? t('En pausa · ') : ''}
                 {clock(video.currentTime)}
                 {isFinite(video.duration) ? ` / ${clock(video.duration)}` : ''}
               </span>
             )}
-            <span>◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista</span>
+            <span>{t('◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista')}</span>
           </div>
         )}
 
@@ -519,7 +559,7 @@ function Main({
                 aria-pressed={x.id === section}
                 onClick={() => changeSection(x.id)}
               >
-                {x.label}
+                {t(x.label)}
               </button>
             ))}
           </div>
@@ -527,14 +567,14 @@ function Main({
           {open ? (
             <div className="series-head">
               <button className="ghost back" onClick={() => setOpen(null)}>
-                ← Series
+                {t('← Series')}
               </button>
               <strong>{open.series.name}</strong>
             </div>
           ) : (
             <input
               type="search"
-              placeholder={info.search}
+              placeholder={t(info.search)}
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -547,7 +587,7 @@ function Main({
               >
                 {seasons.map((n) => (
                   <option key={n} value={n}>
-                    Temporada {n}
+                    {t('Temporada {n}', { n })}
                   </option>
                 ))}
               </select>
@@ -562,16 +602,16 @@ function Main({
                     setCategory(PICK);
                   }}
                 >
-                  ← Categorías
+                  {t('← Categorías')}
                 </button>
-                <strong>{category === PICK ? 'Resultados' : category}</strong>
+                <strong>{category === PICK ? t('Resultados') : category === FAVS ? t(FAVS) : category === ALL ? t('Todas') : category}</strong>
               </div>
             )
           ) : (
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
               {tabs.map((c) => (
                 <option key={c.name} value={c.name}>
-                  {c.count >= 0 ? `${c.name} (${c.count})` : c.name}
+                  {c.count >= 0 ? `${label(c.name)} (${c.count})` : label(c.name)}
                 </option>
               ))}
             </select>
@@ -597,7 +637,7 @@ function Main({
             </ul>
           ) : browsing ? (
             <ul className="channels cats">
-              {[{ name: 'Todas', value: ALL, count: total }, { name: FAVS, value: FAVS, count: -1 }]
+              {[{ name: t('Todas'), value: ALL, count: total }, { name: t(FAVS), value: FAVS, count: -1 }]
                 .concat(categories.map((c) => ({ ...c, value: c.name })))
                 .map((c) => (
                   <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
@@ -628,7 +668,7 @@ function Main({
                     </button>
                     <button
                       className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
-                      aria-label={favs.includes(ch.id) ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+                      aria-label={favs.includes(ch.id) ? t('Quitar de favoritos') : t('Añadir a favoritos')}
                       onClick={() => toggleFav(ch.id)}
                     >
                       ★
@@ -640,32 +680,32 @@ function Main({
           )}
 
           {open && open.episodes.length === 0 && (
-            <p className="empty">El proveedor no tiene capítulos de esta serie.</p>
+            <p className="empty">{t('El proveedor no tiene capítulos de esta serie.')}</p>
           )}
-          {browsing && !error && total === 0 && <p className="empty">Tu lista no incluye {info.none}.</p>}
+          {browsing && !error && total === 0 && <p className="empty">{t('Tu lista no incluye {what}.', { what: t(info.none) })}</p>}
           {!open && !browsing && !busy && !error && items.length === 0 && (
             <p className="empty">
               {total === 0 && (category === ALL || category === PICK) && !q
-                ? `Tu lista no incluye ${info.none}.`
+                ? t('Tu lista no incluye {what}.', { what: t(info.none) })
                 : category === FAVS && !q
-                  ? 'Aún no tienes favoritos aquí. Márcalos con la estrella.'
-                  : `No hay ${info.none} que coincidan.`}
+                  ? t('Aún no tienes favoritos aquí. Márcalos con la estrella.')
+                  : t('No hay {what} que coincidan.', { what: t(info.none) })}
             </p>
           )}
           {!open && !browsing && items.length < found && (
             <button className="more" onClick={more}>
-              Ver más ({found - items.length})
+              {t('Ver más ({n})', { n: found - items.length })}
             </button>
           )}
           {tv && (
             <p className="hint">
               {open
-                ? '▲▼ moverse · OK ver capítulo · Atrás volver a las series'
+                ? t('▲▼ moverse · OK ver capítulo · Atrás volver a las series')
                 : browsing
-                  ? '▲▼ moverse · OK abrir categoría'
+                  ? t('▲▼ moverse · OK abrir categoría')
                   : section !== 'live'
-                    ? '▲▼ moverse · OK ver · ▶ favorito · Atrás categorías'
-                    : '▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa'}
+                    ? t('▲▼ moverse · OK ver · ▶ favorito · Atrás categorías')
+                    : t('▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa')}
             </p>
           )}
         </aside>

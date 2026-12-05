@@ -72,6 +72,18 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 .login > * + * { margin-top: 0.75rem; }
 .login button { display: block; width: 100%; }
 
+/* Selector de idioma: pequeño, como los botones de la cabecera. */
+select.lang {
+  display: inline-block;
+  width: auto;
+  flex: none;
+  padding: 0.35rem 0.5rem;
+  background: transparent;
+  color: var(--muted);
+}
+select.lang option { background: var(--panel); color: var(--text); }
+html.tv select.lang:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+
 .app { height: 100%; display: flex; flex-direction: column; }
 
 header {
