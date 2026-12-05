@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, Unauthorized, type SourceInfo } from './api';
+import { t } from './i18n';
 
 /** Ajustes del proveedor IPTV (solo administrador). La contraseña nunca llega al navegador. */
 export function SourceSettings({
@@ -49,9 +50,9 @@ export function SourceSettings({
 
   return (
     <dialog ref={dialog} className="users source" onClose={onClose}>
-      <h2>Proveedor IPTV</h2>
+      <h2>{t('Proveedor IPTV')}</h2>
       <p className="hint-text">
-        Los datos que te dio tu proveedor. Al guardar se comprueba que funcionan y se carga la lista nueva.
+        {t('Los datos que te dio tu proveedor. Al guardar se comprueba que funcionan y se carga la lista nueva.')}
       </p>
 
       <form
@@ -59,28 +60,28 @@ export function SourceSettings({
           e.preventDefault();
           setBusy(true);
           setError('');
-          setNotice('Comprobando los datos con el proveedor…');
+          setNotice(t('Comprobando los datos con el proveedor…'));
           api
             .setSource({ kind, host, user, pass, m3u })
             .then((r) => {
               show(r.source);
-              setNotice(`Guardado. La lista tiene ${r.total} canales.`);
+              setNotice(t('Guardado. La lista tiene {n} canales.', { n: r.total }));
               onSaved();
             }, fail)
             .finally(() => setBusy(false));
         }}
       >
         <label>
-          Tipo
+          {t('Tipo')}
           <select value={kind} onChange={(e) => setKind(e.target.value as 'xtream' | 'm3u')}>
-            <option value="xtream">Servidor, usuario y contraseña (Xtream Codes)</option>
-            <option value="m3u">Dirección de una lista M3U</option>
+            <option value="xtream">{t('Servidor, usuario y contraseña (Xtream Codes)')}</option>
+            <option value="m3u">{t('Dirección de una lista M3U')}</option>
           </select>
         </label>
         {kind === 'xtream' ? (
           <>
             <label>
-              Servidor
+              {t('Servidor')}
               <input
                 name="host"
                 placeholder="http://ejemplo.com:8080"
@@ -91,7 +92,7 @@ export function SourceSettings({
               />
             </label>
             <label>
-              Usuario
+              {t('Usuario')}
               <input
                 name="user"
                 autoCapitalize="none"
@@ -101,12 +102,12 @@ export function SourceSettings({
               />
             </label>
             <label>
-              Contraseña
+              {t('Contraseña')}
               <input
                 name="pass"
                 type="password"
                 autoComplete="new-password"
-                placeholder={keepPass ? 'Déjala vacía para no cambiarla' : ''}
+                placeholder={keepPass ? t('Déjala vacía para no cambiarla') : ''}
                 value={pass}
                 onChange={(e) => setPass(e.target.value)}
               />
@@ -114,26 +115,26 @@ export function SourceSettings({
           </>
         ) : (
           <label>
-            Dirección de la lista
+            {t('Dirección de la lista')}
             <input
               name="m3u"
               autoCapitalize="none"
               autoComplete="off"
-              placeholder={keepM3u ? `Guardada (${info?.m3uSite}…). Déjala vacía para no cambiarla` : 'http://…'}
+              placeholder={keepM3u ? t('Guardada ({site}…). Déjala vacía para no cambiarla', { site: info?.m3uSite ?? '' }) : 'http://…'}
               value={m3u}
               onChange={(e) => setM3u(e.target.value)}
             />
           </label>
         )}
         <button type="submit" disabled={busy}>
-          {busy ? 'Comprobando…' : 'Guardar'}
+          {busy ? t('Comprobando…') : t('Guardar')}
         </button>
       </form>
 
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
       <button className="ghost close" onClick={() => dialog.current?.close()}>
-        Cerrar
+        {t('Cerrar')}
       </button>
     </dialog>
   );

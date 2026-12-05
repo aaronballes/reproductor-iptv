@@ -2,6 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import type { Media } from './api';
+import { t, trackMatches } from './i18n';
+
+interface NativeAudioTracks {
+  length: number;
+  [i: number]: { language: string; label: string; enabled: boolean };
+}
+
+/**
+ * Si el vídeo trae varias pistas de audio, activa la del idioma de la app.
+ * Solo en los navegadores que dejan elegirla sin librerías (Safari y algunas teles).
+ */
+function preferNativeAudio(video: HTMLVideoElement) {
+  const list = (video as HTMLVideoElement & { audioTracks?: NativeAudioTracks }).audioTracks;
+  if (!list || list.length < 2) return;
+  let want = -1;
+  for (let i = 0; i < list.length && want < 0; i++) if (trackMatches(list[i].language, list[i].label)) want = i;
+  if (want < 0) return;
+  for (let i = 0; i < list.length; i++) list[i].enabled = i === want;
+}
 
 export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -37,7 +56,7 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
     let timer = 0;
     const fail = (reason: string) => {
       if (!live || !started) {
-        setError(live ? 'No se puede reproducir este canal ahora mismo.' : 'No se puede reproducir este vídeo ahora mismo.');
+        setError(live ? t('No se puede reproducir este canal ahora mismo.') : t('No se puede reproducir este vídeo ahora mismo.'));
         return;
       }
       if (timer) return;
@@ -98,15 +117,25 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
         video.src = src;
         const onError = () => fail('error del vídeo');
+        const onMeta = () => preferNativeAudio(video);
         video.addEventListener('error', onError);
+        video.addEventListener('loadedmetadata', onMeta);
         play();
-        cleanup = () => video.removeEventListener('error', onError);
+        cleanup = () => {
+          video.removeEventListener('error', onError);
+          video.removeEventListener('loadedmetadata', onMeta);
+        };
       } else if ((media.kind === 'hls' || useHls) && Hls.isSupported()) {
         const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
           else fail(`HLS: ${data.details}`);
+        });
+        // Si el canal trae el audio en varios idiomas, se escoge el de la app.
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
+          const i = data.audioTracks.findIndex((a) => trackMatches(a.lang, a.name));
+          if (i >= 0 && i !== hls.audioTrack) hls.audioTrack = i;
         });
         hls.loadSource(src);
         hls.attachMedia(video);
@@ -116,9 +145,14 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         // Safari reproduce HLS de forma nativa.
         video.src = src;
         const onError = () => fail('error del vídeo');
+        const onMeta = () => preferNativeAudio(video);
         video.addEventListener('error', onError);
+        video.addEventListener('loadedmetadata', onMeta);
         play();
-        cleanup = () => video.removeEventListener('error', onError);
+        cleanup = () => {
+          video.removeEventListener('error', onError);
+          video.removeEventListener('loadedmetadata', onMeta);
+        };
       } else if (mpegts.isSupported()) {
         const p = mpegts.createPlayer(
           { type: 'mpegts', isLive: live, url: src },
@@ -132,7 +166,7 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         play();
         cleanup = () => p.destroy();
       } else {
-        setError('Este navegador no admite el formato de este canal.');
+        setError(t('Este navegador no admite el formato de este canal.'));
       }
     };
     start();
@@ -165,11 +199,11 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv} playsInline tabIndex={-1} />
-      {!media && <p className="player-msg">Elige un canal para empezar</p>}
+      {!media && <p className="player-msg">{t('Elige un canal para empezar')}</p>}
       {media && blocked && !error && (
-        <p className="player-msg">{tv ? 'Pulsa OK para reproducir' : 'Pulsa para reproducir'}</p>
+        <p className="player-msg">{tv ? t('Pulsa OK para reproducir') : t('Pulsa para reproducir')}</p>
       )}
-      {media && reconnecting && !error && <p className="player-msg">Se ha cortado la señal. Volviendo a conectar…</p>}
+      {media && reconnecting && !error && <p className="player-msg">{t('Se ha cortado la señal. Volviendo a conectar…')}</p>}
       {error && <p className="player-msg error">{error}</p>}
     </div>
   );

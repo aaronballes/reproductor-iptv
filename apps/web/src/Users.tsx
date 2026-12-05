@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, Unauthorized, type Account } from './api';
+import { t } from './i18n';
 
 export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -32,10 +33,10 @@ export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: 
 
   return (
     <dialog ref={dialog} className="users" onClose={onClose}>
-      <h2>Usuarios</h2>
+      <h2>{t('Usuarios')}</h2>
 
       {accounts && accounts.length === 0 && (
-        <p className="empty">Todavía no hay usuarios. Crea el primero aquí abajo.</p>
+        <p className="empty">{t('Todavía no hay usuarios. Crea el primero aquí abajo.')}</p>
       )}
       <ul>
         {accounts?.map((a) => (
@@ -44,21 +45,21 @@ export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: 
             <button
               className="ghost"
               onClick={() => {
-                const p = prompt(`Nueva contraseña para ${a.name} (mínimo 8 caracteres)`);
-                if (p) void run(api.setPassword(a.name, p), `Contraseña de ${a.name} cambiada.`);
+                const p = prompt(t('Nueva contraseña para {name} (mínimo 8 caracteres)', { name: a.name }));
+                if (p) void run(api.setPassword(a.name, p), t('Contraseña de {name} cambiada.', { name: a.name }));
               }}
             >
-              Cambiar contraseña
+              {t('Cambiar contraseña')}
             </button>
             <button
               className="ghost danger"
               onClick={() => {
-                if (confirm(`¿Eliminar a ${a.name}? Se cerrará su sesión.`)) {
-                  void run(api.deleteUser(a.name), `${a.name} eliminado.`);
+                if (confirm(t('¿Eliminar a {name}? Se cerrará su sesión.', { name: a.name }))) {
+                  void run(api.deleteUser(a.name), t('{name} eliminado.', { name: a.name }));
                 }
               }}
             >
-              Eliminar
+              {t('Eliminar')}
             </button>
           </li>
         ))}
@@ -67,14 +68,14 @@ export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: 
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await run(api.createUser(username, password), `Usuario ${username.trim().toLowerCase()} creado.`)) {
+          if (await run(api.createUser(username, password), t('Usuario {name} creado.', { name: username.trim().toLowerCase() }))) {
             setUsername('');
             setPassword('');
           }
         }}
       >
         <input
-          placeholder="Nombre de usuario"
+          placeholder={t('Nombre de usuario')}
           autoCapitalize="none"
           autoComplete="off"
           value={username}
@@ -82,18 +83,18 @@ export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: 
         />
         <input
           type="password"
-          placeholder="Contraseña (mínimo 8)"
+          placeholder={t('Contraseña (mínimo 8)')}
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <button type="submit">Añadir usuario</button>
+        <button type="submit">{t('Añadir usuario')}</button>
       </form>
 
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
       <button className="ghost close" onClick={() => dialog.current?.close()}>
-        Cerrar
+        {t('Cerrar')}
       </button>
     </dialog>
   );

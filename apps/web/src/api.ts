@@ -1,3 +1,5 @@
+import { serverText } from './i18n';
+
 export type Section = 'live' | 'movie' | 'series';
 export type Kind = 'hls' | 'mpegts' | 'file';
 
@@ -79,7 +81,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') throw new Unauthorized();
-  if (!res.ok) throw new Error(body.error ?? `Error ${res.status}`);
+  if (!res.ok) throw new Error(serverText(body.error ?? `Error ${res.status}`));
   return body as T;
 }
 

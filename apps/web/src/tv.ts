@@ -88,6 +88,9 @@ export function moveFocus(dir: Dir, scope: ParentNode & Node = document): boolea
       dir === 'up' || dir === 'down'
         ? gap(a.left, a.right, b.left, b.right)
         : gap(a.top, a.bottom, b.top, b.bottom);
+    // A los lados solo se va a lo que está en la misma fila: desde la lista, ◀ no salta a
+    // un botón de la cabecera, sino que pone el vídeo a pantalla completa.
+    if ((dir === 'left' || dir === 'right') && aside > 0) continue;
     // Se prefiere lo que está alineado con el control actual.
     const score = Math.max(0, ahead) + aside * 3;
     if (score < bestScore) {

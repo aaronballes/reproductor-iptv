@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, Unauthorized, type Programme } from './api';
+import { t } from './i18n';
 
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
 
@@ -41,7 +42,7 @@ export function Guide({
       .then((r) => setList(r.guide[channel.id] ?? []))
       .catch((err) => {
         if (err instanceof Unauthorized) onExpired();
-        else setError('No se ha podido cargar la guía. Inténtalo de nuevo en un momento.');
+        else setError(t('No se ha podido cargar la guía. Inténtalo de nuevo en un momento.'));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -49,10 +50,10 @@ export function Guide({
   const now = Date.now();
   return (
     <dialog ref={dialog} className="users guide" onClose={onClose}>
-      <h2>Guía · {channel.name}</h2>
-      {!list && !error && <p className="empty">Cargando la programación…</p>}
+      <h2>{t('Guía · {name}', { name: channel.name })}</h2>
+      {!list && !error && <p className="empty">{t('Cargando la programación…')}</p>}
       {list && list.length === 0 && (
-        <p className="empty">Este canal no tiene guía de programación.</p>
+        <p className="empty">{t('Este canal no tiene guía de programación.')}</p>
       )}
       {error && <p className="error">{error}</p>}
       {list && list.length > 0 && (
@@ -67,7 +68,7 @@ export function Guide({
                   {hhmm(p.start)}–{hhmm(p.stop)}
                 </span>
                 <span className="title">
-                  {p.start <= now && <em>Ahora · </em>}
+                  {p.start <= now && <em>{t('Ahora · ')}</em>}
                   {p.title}
                 </span>
                 {p.desc && <span className="desc">{p.desc}</span>}
@@ -77,7 +78,7 @@ export function Guide({
         </ul>
       )}
       <button className="ghost close" onClick={() => dialog.current?.close()}>
-        Cerrar
+        {t('Cerrar')}
       </button>
     </dialog>
   );
