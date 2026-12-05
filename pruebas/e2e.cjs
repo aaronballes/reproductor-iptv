@@ -55,6 +55,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await ana.waitForSelector('.channels li');
   check('el usuario nuevo entra y no ve la gestión de usuarios', (await ana.locator('header >> text=Usuarios').count()) === 0);
   check('un usuario normal no puede llamar a la API de usuarios', (await ana.request.get(`${XTREAM}/api/users`)).status() === 403);
+  check('un usuario normal no puede ver ni cambiar el proveedor', (await ana.request.get(`${XTREAM}/api/settings/source`)).status() === 403
+    && (await ana.request.put(`${XTREAM}/api/settings/source`, { data: { kind: 'm3u', m3u: 'http://127.0.0.1:4010/list.m3u' } })).status() === 403);
   const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1`)).text();
   check('el navegador no recibe la dirección ni las credenciales del proveedor', !/4010|\/u\/p\//.test(manifest));
 
@@ -62,6 +64,39 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('dialog >> text=Eliminar');
   await admin.waitForFunction(() => document.querySelectorAll('dialog li').length === 0);
   check('al eliminar al usuario se le cierra la sesión', (await ana.request.get(`${XTREAM}/api/channels`)).status() === 401);
+
+  // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
+  await admin.click('dialog >> text=Cerrar');
+  await admin.fill('input[type=search]', '');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
+  await admin.click('header >> text=Proveedor');
+  await admin.waitForFunction(() => document.querySelector('dialog input[name=host]')?.value === 'http://127.0.0.1:4010');
+  const ajustes = await (await admin.request.get(`${XTREAM}/api/settings/source`)).text();
+  check('ajustes del proveedor: muestra servidor y usuario pero nunca la contraseña', /"user":"u"/.test(ajustes) && !/"pass"\s*:/.test(ajustes)
+    && (await admin.inputValue('dialog input[name=pass]')) === '');
+  await admin.fill('dialog input[name=pass]', 'mala');
+  await admin.click('dialog button[type=submit]');
+  check('ajustes del proveedor: con una contraseña incorrecta avisa y no cambia nada', await admin.waitForSelector('dialog .error').then(() => true, () => false)
+    && (await admin.locator('.channels li').count()) === 3);
+  await admin.selectOption('dialog select', 'm3u');
+  await admin.fill('dialog input[name=m3u]', 'http://127.0.0.1:4010/list.m3u');
+  await admin.click('dialog button[type=submit]');
+  await admin.waitForSelector('dialog .notice >> text=Guardado');
+  await admin.click('dialog >> text=Cerrar');
+  check('ajustes del proveedor: al cambiar a una lista M3U se cargan sus canales', await admin.waitForFunction(() =>
+    [...document.querySelectorAll('.channels .name')].map((e) => e.textContent).join() === 'Canal HLS,Canal TS', null, { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('header >> text=Proveedor');
+  await admin.waitForSelector('dialog input[name=m3u][placeholder^=Guardada]');
+  await admin.selectOption('dialog select', 'xtream');
+  await admin.fill('dialog input[name=host]', 'http://127.0.0.1:4010/');
+  await admin.fill('dialog input[name=user]', 'u');
+  await admin.fill('dialog input[name=pass]', 'p');
+  await admin.click('dialog button[type=submit]');
+  await admin.waitForSelector('dialog .notice >> text=Guardado');
+  await admin.click('dialog >> text=Cerrar');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
+  await admin.click('text=Canal Uno HD');
+  check('ajustes del proveedor: vuelta a servidor con usuario y contraseña, y se ve', await plays(admin));
 
   const libre = await open(M3U);
   await libre.waitForSelector('.channels li');

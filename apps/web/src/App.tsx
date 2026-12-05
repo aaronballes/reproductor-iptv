@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Unauthorized, type Category, type Channel, type User } from './api';
 import { Users } from './Users';
+import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
 
@@ -90,6 +91,7 @@ function Main({
   onLogout: () => void;
 }) {
   const [showUsers, setShowUsers] = useState(false);
+  const [showSource, setShowSource] = useState(false);
   const [tv, setTv] = useState(detectTv);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
@@ -220,14 +222,14 @@ function Main({
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || showUsers) return;
+    if (!tv || watching || showUsers || showSource) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, items]);
+  }, [tv, watching, showUsers, showSource, items]);
 
   const tabs = [
     { name: ALL, count: total },
@@ -259,6 +261,11 @@ function Main({
         {user.admin && (
           <button className="ghost" onClick={() => setShowUsers(true)}>
             Usuarios
+          </button>
+        )}
+        {user.admin && (
+          <button className="ghost" onClick={() => setShowSource(true)}>
+            Proveedor
           </button>
         )}
         {authRequired && (
@@ -339,6 +346,18 @@ function Main({
         </aside>
       </main>
       {showUsers && <Users onClose={() => setShowUsers(false)} onExpired={onLogout} />}
+      {showSource && (
+        <SourceSettings
+          onClose={() => setShowSource(false)}
+          onExpired={onLogout}
+          onSaved={() => {
+            // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
+            setCurrent(null);
+            setCategory(ALL);
+            void loadCategories();
+          }}
+        />
+      )}
     </div>
   );
 }
