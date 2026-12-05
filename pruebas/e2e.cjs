@@ -60,7 +60,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   // --- Películas y series (Xtream) ---
   const names = (page) => page.locator('.channels li .name').allTextContents();
   await admin.click('.sections >> text=Películas');
+  await admin.waitForSelector('.cats >> text=Cine español');
+  check('películas: se empieza por las categorías del proveedor, con cuántas hay',
+    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|Cine español 1');
+  await admin.click('.cats >> text=Cine español');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba');
+  check('películas: al abrir una categoría se ven sus películas', (await admin.textContent('.series-head strong')) === 'Cine español');
   check('películas: aparece la sección con las películas del proveedor', (await names(admin)).join() === 'Película de Prueba');
   await admin.click('text=Película de Prueba');
   check('películas: se reproduce una película (mp4)', await plays(admin));
@@ -68,7 +73,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
     await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
   await admin.click('.sections >> text=Series');
+  await admin.click('.cats >> text=Dramas');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
+  check('series: tienen sus propias categorías', true);
   await admin.click('text=Serie de Prueba');
   await admin.waitForSelector('.episodes li');
   check('series: abre los capítulos de la primera temporada en orden', (await names(admin)).join() === 'El comienzo,El regreso');
@@ -150,8 +157,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
   await libre.click('.sections >> text=Películas');
+  await libre.click('.cats >> text=Cine');
   await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
   await libre.click('.sections >> text=Series');
+  await libre.click('.cats >> text=Series');
   await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await libre.click('text=Serie M3U');
   await libre.waitForSelector('.episodes li');
@@ -237,8 +246,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await pressUntil('ArrowDown', 'tab');
   const toMovies = await pressUntil('ArrowRight', 'tab:Películas', 3);
   await press('Enter');
+  await tv.waitForSelector('.cats');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-categorias.png` });
+  const toCat = await pressUntil('ArrowDown', 'channel:Cine');
+  await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
-  check('tele: se llega a Películas con las flechas', toMovies && (await pressUntil('ArrowDown', 'channel:Película M3U')));
+  check('tele: se llega a Películas y a una categoría con las flechas', toMovies && toCat && (await pressUntil('ArrowDown', 'channel:Película M3U')));
   await press('Enter');
   const okMovie = (await watching()) && (await plays(tv));
   const before = await tv.evaluate(() => document.querySelector('video').currentTime);
@@ -251,8 +264,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: OK pausa y reanuda la película', paused && !(await tv.evaluate(() => document.querySelector('video').paused)));
   await press('ArrowUp');
   check('tele: flecha arriba vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
+  await press('Escape');
+  await tv.waitForSelector('.cats');
+  await tv.waitForTimeout(200);
+  check('tele: "atrás" vuelve a las categorías con el foco en la de antes', (await focused()).startsWith('channel:Cine'));
   await pressUntil('ArrowUp', 'tab');
   await pressUntil('ArrowRight', 'tab:Series');
+  await press('Enter');
+  await tv.waitForSelector('.cats');
+  await pressUntil('ArrowDown', 'channel:Series');
   await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await pressUntil('ArrowDown', 'channel:Serie M3U');
