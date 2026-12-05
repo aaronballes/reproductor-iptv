@@ -35,6 +35,12 @@ Los datos del proveedor se cambian desde la app (botón **Proveedor**). El resto
 configuración está en el archivo `.env`; para empezar de cero, bórralo y vuelve a ejecutar el
 instalador.
 
+### Sin tener el ordenador encendido
+
+Si quieres que funcione siempre y desde fuera de casa sin dejar un ordenador encendido, sigue
+[docs/nube-oracle.md](docs/nube-oracle.md): la app se instala en un servidor gratuito de Oracle
+con HTTPS.
+
 ### A mano o con Docker
 
 Copia `.env.example` a `.env`, rellénalo y usa una de estas opciones:

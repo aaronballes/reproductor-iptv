@@ -20,4 +20,7 @@ export const config = {
   // Firma las cookies de sesión y cifra las URLs del proxy. Si no se fija, cambia en cada arranque.
   secret: env('APP_SECRET') || randomBytes(32).toString('hex'),
   refreshHours: Number(env('IPTV_REFRESH_HOURS') || 6),
+  // Saltos de proxy (Caddy, nginx…) delante de la app en los que se confía para saber la IP
+  // real del visitante. 0 = la app recibe las conexiones directamente.
+  trustProxy: Number(env('TRUST_PROXY') || 0),
 };

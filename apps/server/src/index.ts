@@ -28,7 +28,12 @@ import {
   type SessionUser,
 } from './users.js';
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' } });
+const app = Fastify({
+  logger: { level: process.env.LOG_LEVEL || 'info' },
+  // Detrás de un proxy con HTTPS, sin esto todos los visitantes comparten la IP del proxy y
+  // el bloqueo por intentos fallidos dejaría fuera a todo el mundo a la vez.
+  trustProxy: (_addr: string, hop: number) => hop < config.trustProxy,
+});
 await app.register(cookie, { secret: config.secret });
 
 const COOKIE = 'sesion';
@@ -92,6 +97,7 @@ app.post<{ Body: { username?: string; password?: string } }>('/api/login', async
     signed: true,
     httpOnly: true,
     sameSite: 'lax',
+    secure: req.protocol === 'https',
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
   });
