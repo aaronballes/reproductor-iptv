@@ -64,6 +64,11 @@ exit
 
 Vuelve a conectarte con el mismo `ssh` de antes (para que Docker funcione sin `sudo`).
 
+Antes de seguir, comprueba que **desde este servidor** se ve un canal (cada nube tiene
+direcciones distintas y un proveedor puede bloquear unas y otras no). Pega la orden de
+«Antes de empezar» poniendo tu URL. Si el canal da `200` con más de 1 000 000 bytes, sigue;
+si no, este plan no sirve con tu proveedor y no merece la pena continuar.
+
 ## 6. Una dirección con nombre (gratis)
 
 1. Entra en <https://www.duckdns.org> con tu cuenta de Google.
