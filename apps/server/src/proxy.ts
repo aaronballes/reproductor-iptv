@@ -43,22 +43,54 @@ export function rewriteManifest(text: string, baseUrl: string): string {
     .join('\n');
 }
 
+/**
+ * Sesiones HLS abiertas con el proveedor: dirección pedida → dirección a la que redirigió.
+ * Al volver a pedir el canal (al reconectar, o desde otro dispositivo) se reutiliza la
+ * sesión en vez de abrir otra, que un proveedor con límite de una conexión rechazaría.
+ */
+const sessions = new Map<string, string>();
+
+const UA = { 'user-agent': 'VLC/3.0.20 LibVLC/3.0.20' };
+
+/** ¿Sigue viva la sesión? Se pide su lista y se descarta la respuesta. */
+async function sessionAlive(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
+    await res.body?.cancel();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function pipeUpstream(url: string, req: FastifyRequest, reply: FastifyReply) {
+  const remembered = sessions.get(url);
+  if (remembered) {
+    if (await sessionAlive(remembered)) {
+      reply.header('cache-control', 'no-store');
+      return reply.redirect(proxied(remembered));
+    }
+    sessions.delete(url);
+  }
+
   const abort = new AbortController();
   // Al cerrar el navegador se corta la conexión con el proveedor (suele haber límite de conexiones).
   req.raw.on('close', () => abort.abort());
 
-  const headers: Record<string, string> = { 'user-agent': 'VLC/3.0.20 LibVLC/3.0.20' };
+  const headers: Record<string, string> = { ...UA };
   if (req.headers.range) headers.range = req.headers.range;
 
   let res: Response;
   try {
     res = await fetch(url, { headers, signal: abort.signal, redirect: 'follow' });
-  } catch {
+  } catch (err) {
     if (abort.signal.aborted) return;
+    // En el registro nunca va la dirección del proveedor: lleva usuario y contraseña.
+    req.log.warn({ causa: (err as Error)?.cause ? String((err as Error).cause) : String(err) }, 'No se pudo conectar con el proveedor');
     return reply.code(502).send({ error: 'No se pudo conectar con el proveedor' });
   }
   if (!res.ok || !res.body) {
+    req.log.warn({ proveedor: res.status }, 'El proveedor ha respondido con error');
     return reply.code(502).send({ error: `El proveedor respondió ${res.status}` });
   }
 
@@ -67,6 +99,14 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
   const isManifest = /mpegurl/i.test(type) || /\.m3u8($|\?)/i.test(finalUrl);
 
   reply.header('cache-control', 'no-store');
+  if (isManifest && finalUrl !== url) {
+    // El proveedor ha redirigido a la lista de una sesión concreta (Xtream lo hace así).
+    // Se manda al reproductor allí, para que al refrescar el directo siga en la misma sesión
+    // y no abra una conexión nueva cada pocos segundos (suele haber límite de conexiones).
+    abort.abort();
+    sessions.set(url, finalUrl);
+    return reply.redirect(proxied(finalUrl));
+  }
   if (isManifest) {
     const text = await res.text();
     return reply
@@ -79,5 +119,12 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
     const v = res.headers.get(h);
     if (v) reply.header(h, v);
   }
-  return reply.send(Readable.fromWeb(res.body as any));
+  const body = Readable.fromWeb(res.body as any);
+  const since = Date.now();
+  const secs = () => Math.round((Date.now() - since) / 1000);
+  // Si una emisión larga termina sin que el navegador la haya cerrado, la ha cortado el proveedor.
+  // (Los trozos de HLS terminan enseguida; solo interesa lo que dura más de unos segundos.)
+  body.on('end', () => secs() > 5 && req.log.info({ segundos: secs() }, 'El proveedor ha terminado de enviar el vídeo'));
+  body.on('error', () => !abort.signal.aborted && req.log.warn({ segundos: secs() }, 'El proveedor ha cortado el vídeo'));
+  return reply.send(body);
 }

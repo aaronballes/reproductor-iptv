@@ -31,7 +31,7 @@ export function Users({ onClose, onExpired }: { onClose: () => void; onExpired: 
   }, []);
 
   return (
-    <dialog ref={dialog} className="panel users" onClose={onClose}>
+    <dialog ref={dialog} className="users" onClose={onClose}>
       <h2>Usuarios</h2>
 
       {accounts && accounts.length === 0 && (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, Unauthorized, type Channel, type Programme } from './api';
+import { api, Unauthorized, type Programme } from './api';
 
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
 
@@ -25,7 +25,7 @@ export function Guide({
   onClose,
   onExpired,
 }: {
-  channel: Channel;
+  channel: { id: string; name: string };
   onClose: () => void;
   onExpired: () => void;
 }) {
@@ -48,7 +48,7 @@ export function Guide({
 
   const now = Date.now();
   return (
-    <dialog ref={dialog} className="panel guide" onClose={onClose}>
+    <dialog ref={dialog} className="users guide" onClose={onClose}>
       <h2>Guía · {channel.name}</h2>
       {!list && !error && <p className="empty">Cargando la programación…</p>}
       {list && list.length === 0 && (

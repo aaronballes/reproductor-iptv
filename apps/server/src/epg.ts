@@ -167,7 +167,7 @@ export async function getGuide(force = false): Promise<Guide | null> {
 
 /** Programas que aún no han terminado de un canal, empezando por el que se emite ahora. */
 export function upcoming(g: Guide, ch: Channel, limit: number, now = Date.now()): Programme[] {
-  const id = ch.epgId.toLowerCase();
+  const id = (ch.epgId ?? '').toLowerCase();
   const list = (id && g.byId.get(id)) || g.byId.get(g.byName.get(normalizeName(ch.name)) ?? '') || [];
   const out: Programme[] = [];
   for (const p of list) {

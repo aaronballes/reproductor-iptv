@@ -23,6 +23,3 @@ export const config = {
   epgUrl: env('IPTV_EPG_URL'),
   refreshHours: Number(env('IPTV_REFRESH_HOURS') || 6),
 };
-
-export const usesXtream = () =>
-  Boolean(config.xtream.host && config.xtream.user && config.xtream.pass);

@@ -163,7 +163,7 @@ aside > * + * { margin-top: 0.5rem; }
 
 .more { background: var(--line); color: var(--text); }
 
-dialog.panel {
+dialog.users {
   width: 34rem;
   max-width: 94%;
   padding: 1.25rem;
@@ -172,15 +172,20 @@ dialog.panel {
   background: var(--panel);
   color: var(--text);
 }
-dialog.panel::backdrop { background: rgba(0, 0, 0, 0.6); }
-dialog.panel h2 { margin: 0 0 0.75rem; font-size: 1.2rem; }
-dialog.panel ul { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 40vh; overflow-y: auto; }
+dialog.users::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog.users h2 { margin: 0 0 0.75rem; font-size: 1.2rem; }
+dialog.users ul { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 40vh; overflow-y: auto; }
 dialog.users li { display: flex; align-items: center; padding: 0.25rem 0; border-bottom: 1px solid var(--line); }
 dialog.users li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 dialog.users form { margin-bottom: 0.75rem; }
 dialog.users form > * + * { margin-top: 0.5rem; }
 dialog.users form button { display: block; width: 100%; }
-dialog.panel .close { display: block; margin: 0.75rem 0 0 auto; }
+dialog.users label { display: block; color: var(--muted); font-size: 0.9rem; }
+dialog.users label input,
+dialog.users label select { display: block; width: 100%; margin-top: 0.25rem; color: var(--text); font-size: 1rem; }
+dialog.users .hint-text { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
+dialog.users button[disabled] { opacity: 0.6; }
+dialog.users .close { display: block; margin: 0.75rem 0 0 auto; }
 
 /* Guía de programación */
 .channel .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -195,6 +200,7 @@ header .now-prog { color: var(--text); }
 
 dialog.guide { width: 40rem; }
 dialog.guide ul { max-height: 60vh; }
+dialog.guide li { display: block; padding: 0; border-bottom: 0; }
 dialog.guide li + li { margin-top: 0.25rem; }
 .prog-row {
   display: block;
@@ -273,3 +279,36 @@ html.tv .channels li.active:hover { background: #1d2a40; }
   0%, 80% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* ---- Canales, películas y series ---- */
+
+.sections { display: flex; }
+.sections .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sections .tab + .tab { margin-left: 0.35rem; }
+.sections .tab.on { background: #1d2a40; color: var(--text); border-color: var(--accent); }
+html.tv .sections .tab:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+
+.series-head { display: flex; align-items: center; }
+.series-head strong { flex: 1; min-width: 0; margin-left: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.episodes .epnum {
+  flex: none;
+  width: 2.2rem;
+  margin-right: 0.65rem;
+  color: var(--muted);
+  text-align: right;
+}
+html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
+
+.osd .time { display: block; color: var(--text); font-size: 1rem; }

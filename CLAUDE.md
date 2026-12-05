@@ -6,10 +6,10 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
 ## Estructura
 
 - `apps/server` — Node + Fastify + TypeScript.
-  - `source.ts` carga y cachea la lista · `epg.ts` guía XMLTV · `proxy.ts` proxy de vídeo y reescritura de HLS
+  - `source.ts` carga y cachea la lista, y guarda el proveedor elegido desde la app (`data/fuente.json`) · `epg.ts` guía XMLTV · `proxy.ts` proxy de vídeo y reescritura de HLS
   - `users.ts` cuentas y sesiones · `index.ts` rutas de la API · `config.ts` variables de entorno
 - `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo, `Guide.tsx` guía,
-  `Users.tsx` gestión de usuarios, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
+  `Users.tsx` gestión de usuarios, `Source.tsx` datos del proveedor, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
 
 ## Comandos
@@ -26,7 +26,7 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
    Solo viven en `.env`.
 2. **Nunca se prueba contra un proveedor real.** Se usa `pruebas/proveedor-falso.mjs`.
 3. **Toda ruta `/api/*` exige sesión** salvo `/api/login` y `/api/session`; las de
-   `/api/users` exigen además ser administrador. Una ruta nueva hereda esto del `onRequest`
+   `/api/users` y `/api/settings` exigen además ser administrador. Una ruta nueva hereda esto del `onRequest`
    de `index.ts`: no lo esquives.
 4. **Un cambio no está hecho hasta que `npm test` pasa.** Si añades una función visible,
    añade su comprobación en `pruebas/e2e.cjs`.
