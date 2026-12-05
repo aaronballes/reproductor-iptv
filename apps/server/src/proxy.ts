@@ -54,11 +54,14 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
   let res: Response;
   try {
     res = await fetch(url, { headers, signal: abort.signal, redirect: 'follow' });
-  } catch {
+  } catch (err) {
     if (abort.signal.aborted) return;
+    // En el registro nunca va la dirección del proveedor: lleva usuario y contraseña.
+    req.log.warn({ causa: (err as Error)?.cause ? String((err as Error).cause) : String(err) }, 'No se pudo conectar con el proveedor');
     return reply.code(502).send({ error: 'No se pudo conectar con el proveedor' });
   }
   if (!res.ok || !res.body) {
+    req.log.warn({ proveedor: res.status }, 'El proveedor ha respondido con error');
     return reply.code(502).send({ error: `El proveedor respondió ${res.status}` });
   }
 
@@ -86,5 +89,12 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
     const v = res.headers.get(h);
     if (v) reply.header(h, v);
   }
-  return reply.send(Readable.fromWeb(res.body as any));
+  const body = Readable.fromWeb(res.body as any);
+  const since = Date.now();
+  const secs = () => Math.round((Date.now() - since) / 1000);
+  // Si una emisión larga termina sin que el navegador la haya cerrado, la ha cortado el proveedor.
+  // (Los trozos de HLS terminan enseguida; solo interesa lo que dura más de unos segundos.)
+  body.on('end', () => secs() > 5 && req.log.info({ segundos: secs() }, 'El proveedor ha terminado de enviar el vídeo'));
+  body.on('error', () => !abort.signal.aborted && req.log.warn({ segundos: secs() }, 'El proveedor ha cortado el vídeo'));
+  return reply.send(body);
 }

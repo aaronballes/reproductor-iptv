@@ -152,6 +152,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const directoTs = await open(M3U);
   await directoTs.waitForSelector('.channels li');
   await directoTs.click('text=Canal TS');
+  const avisoReconexion = directoTs.waitForSelector('.player-msg >> text=Volviendo a conectar', { timeout: 40000 }).then(() => true, () => false);
   const directoDesde = Date.now();
 
   // --- Smart TV: navegador de tele, solo con las teclas del mando ---
@@ -256,7 +257,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     return t1 > t0 && (await page.locator('.player-msg.error').count()) === 0;
   };
   await directoTs.waitForTimeout(Math.max(0, 70000 - (Date.now() - directoDesde)));
-  check('directo MPEG-TS: si el proveedor corta, se reconecta solo y sigue pasado el minuto', await avanza(directoTs));
+  check('directo MPEG-TS: si el proveedor corta o se congela, se reconecta solo y sigue pasado el minuto', await avanza(directoTs));
+  check('directo: mientras reconecta avisa de que se ha cortado la señal', await avisoReconexion);
   check('directo HLS: sigue viéndose pasado el minuto', await avanza(directoHls));
   check('directo HLS: no abre una conexión nueva con el proveedor cada vez que refresca', sesiones === 1);
 

@@ -8,12 +8,15 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
   const [blocked, setBlocked] = useState(false);
+  // Se ha cortado el directo y se está volviendo a conectar.
+  const [reconnecting, setReconnecting] = useState(false);
 
   useEffect(() => {
     const video = ref.current;
     if (!video || !media) return;
     setError('');
     setBlocked(false);
+    setReconnecting(false);
     const { src, live } = media;
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
@@ -21,20 +24,24 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
     };
     let cleanup = () => {};
     // En directo el proveedor a veces corta la conexión o deja de mandar vídeo un momento.
-    // Si el canal ya se estaba viendo, se vuelve a conectar solo en vez de quedarse parado.
+    // Si el canal ya se estaba viendo, se vuelve a conectar solo, las veces que haga falta,
+    // esperando un poco más cada vez (1, 2, 4, 8 y luego 10 s) para no saturar al proveedor.
     let started = false;
     let retries = 0;
     let lastTime = -1;
     let stuckSince = Date.now();
     let goodSince = 0;
     let timer = 0;
-    const MAX_RETRIES = 5;
-    const fail = () => {
-      if (!live || !started || retries >= MAX_RETRIES) {
+    const fail = (reason: string) => {
+      if (!live || !started) {
         setError(live ? 'No se puede reproducir este canal ahora mismo.' : 'No se puede reproducir este vídeo ahora mismo.');
         return;
       }
       if (timer) return;
+      // Queda en la consola del navegador para averiguar por qué se cortó.
+      console.warn(`Directo cortado (${reason}); reconectando, intento ${retries + 1}`);
+      setReconnecting(true);
+      const wait = Math.min(1000 * 2 ** retries, 10000);
       retries++;
       timer = window.setTimeout(() => {
         timer = 0;
@@ -42,7 +49,14 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         cleanup();
         stuckSince = Date.now();
         start();
-      }, 1000);
+      }, wait);
+    };
+    const bufferedAhead = () => {
+      const b = video.buffered;
+      for (let i = 0; i < b.length; i++) {
+        if (b.start(i) <= video.currentTime + 0.5 && b.end(i) > video.currentTime) return b.end(i) - video.currentTime;
+      }
+      return 0;
     };
     // Vigila que la imagen avance: si lleva un rato parada sin que nadie la haya pausado, reconecta.
     // Solo en directo: en películas y series el vídeo se para al cargar o al adelantar.
@@ -55,11 +69,24 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         if (video.currentTime > 0) {
           if (!started) goodSince = now;
           started = true;
+          setReconnecting(false);
         }
         // Tras un rato viéndose bien se olvidan los cortes anteriores.
         if (retries && now - goodSince > 15000) retries = 0;
-      } else if (started && now - stuckSince > 12000) {
-        fail();
+      } else if (started && now - stuckSince > 4000 && !timer) {
+        const b = video.buffered;
+        const ahead = bufferedAhead();
+        if (ahead > 1) {
+          // Hay vídeo cargado pero no avanza (un salto en la señal): se empuja un poco.
+          video.currentTime += 0.1;
+          stuckSince = now;
+        } else if (b.length && b.start(b.length - 1) > video.currentTime) {
+          // Hay un hueco: se salta al siguiente trozo cargado.
+          video.currentTime = b.start(b.length - 1) + 0.1;
+          stuckSince = now;
+        } else if (now - stuckSince > 8000) {
+          fail('sin imagen nueva en 8 s');
+        }
       }
     }, 1000);
 
@@ -67,15 +94,16 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
       if (media.kind === 'file') {
         // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
         video.src = src;
-        video.addEventListener('error', fail);
+        const onError = () => fail('error del vídeo');
+        video.addEventListener('error', onError);
         play();
-        cleanup = () => video.removeEventListener('error', fail);
+        cleanup = () => video.removeEventListener('error', onError);
       } else if (media.kind === 'hls' && Hls.isSupported()) {
         const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-          else fail();
+          else fail(`HLS: ${data.details}`);
         });
         hls.loadSource(src);
         hls.attachMedia(video);
@@ -84,17 +112,18 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
       } else if (media.kind === 'hls') {
         // Safari reproduce HLS de forma nativa.
         video.src = src;
-        video.addEventListener('error', fail);
+        const onError = () => fail('error del vídeo');
+        video.addEventListener('error', onError);
         play();
-        cleanup = () => video.removeEventListener('error', fail);
+        cleanup = () => video.removeEventListener('error', onError);
       } else if (mpegts.isSupported()) {
         const p = mpegts.createPlayer(
           { type: 'mpegts', isLive: live, url: src },
           { autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30 },
         );
-        p.on(mpegts.Events.ERROR, fail);
+        p.on(mpegts.Events.ERROR, (type: string, detail: string) => fail(`MPEG-TS: ${type} ${detail}`));
         // En directo la conexión no debería terminar nunca: si termina, el proveedor la ha cortado.
-        if (live) p.on(mpegts.Events.LOADING_COMPLETE, fail);
+        if (live) p.on(mpegts.Events.LOADING_COMPLETE, () => fail('el proveedor cerró la conexión'));
         p.attachMediaElement(video);
         p.load();
         play();
@@ -137,6 +166,7 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
       {media && blocked && !error && (
         <p className="player-msg">{tv ? 'Pulsa OK para reproducir' : 'Pulsa para reproducir'}</p>
       )}
+      {media && reconnecting && !error && <p className="player-msg">Se ha cortado la señal. Volviendo a conectar…</p>}
       {error && <p className="player-msg error">{error}</p>}
     </div>
   );
