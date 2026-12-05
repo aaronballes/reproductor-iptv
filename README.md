@@ -113,6 +113,15 @@ Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.
 - Lo reproduce el propio navegador: algunos archivos con formatos que el navegador no admite
   (por ejemplo sonido AC3/DTS o vídeo HEVC en algunos aparatos) pueden verse sin sonido o no
   verse.
+- **Voz (idioma del audio).** Si una película o capítulo trae varias voces, se elige arriba a
+  la derecha del vídeo o, en la tele, con ▼ mientras se ve. Por defecto se pone la voz en
+  español, y cada aparato recuerda la última que eligiste. Chrome, Edge y el navegador de la
+  Fire TV no saben cambiar la voz de un archivo, así que lo hace el servidor con **ffmpeg**:
+  hay que tenerlo instalado en el equipo donde corre la app (en Windows: `winget install
+  Gyan.FFmpeg` y volver a abrir la app; con Docker ya viene). Sin ffmpeg todo funciona igual
+  pero se oye la voz que trae el archivo por defecto. Al cambiar de voz, el audio se pasa a
+  AAC (así también suenan las películas con sonido AC3/DTS) y adelantar tarda un par de
+  segundos más, porque el servidor vuelve a empezar desde ese punto.
 
 Funciona con el navegador de teles Samsung (Tizen), LG (webOS), Android TV / Google TV y
 Fire TV. Se genera una versión del código para navegadores antiguos (Chrome 53 en adelante,
@@ -154,7 +163,7 @@ Hace falta un servidor intermedio, no basta con una web estática, por tres moti
 | Vídeo | `hls.js` (HLS) y `mpegts.js` (MPEG-TS) | Cubren los dos formatos habituales en IPTV |
 | Backend | Node + Fastify + TypeScript | Mismo lenguaje en todo el proyecto, buen streaming |
 | Datos | Memoria + `localStorage` | Lista y guía se cachean en el servidor; favoritos y último canal, en el navegador |
-| Conversión (opcional) | `ffmpeg` | Solo si algún canal usa un códec que el navegador no admite |
+| Conversión (opcional) | `ffmpeg` | Cambiar la voz de películas y series; y si algún canal usa un códec que el navegador no admite |
 | Despliegue | Docker Compose | Un solo comando en un mini PC, Raspberry Pi, NAS o VPS |
 
 El vídeo pasa por el servidor, así que **no sirve un hosting gratuito tipo Vercel/Netlify**:

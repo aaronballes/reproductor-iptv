@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   Unauthorized,
@@ -14,8 +14,8 @@ import { Users } from './Users';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
-import { Player } from './Player';
-import { getLang, LANGS, setLang, t, type Lang } from './i18n';
+import { Player, type PlayerHandle } from './Player';
+import { getLang, LANGS, setLang, t, voiceLabel, type Lang } from './i18n';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -212,6 +212,15 @@ function Main({
   const [favs, setFavs] = useStored<string[]>(`iptv.favs.${user.name}`, []);
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
+  const player = useRef<PlayerHandle>(null);
+  // Viendo una película, el rótulo se refresca cada segundo (tiempo y voz al día).
+  const [, setSecond] = useState(0);
+  const watchingVod = watching && Boolean(current && !current.live);
+  useEffect(() => {
+    if (!watchingVod) return;
+    const t = setInterval(() => setSecond((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [watchingVod]);
 
   const guard = useCallback((err: unknown) => {
     if (err instanceof Unauthorized) onLogout();
@@ -331,11 +340,16 @@ function Main({
       const step = channelStep(e);
 
       if (watching && !dialog && current && !current.live) {
-        // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, lo demás vuelve a la lista.
+        // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, ▼ cambia la voz
+        // (si trae varias) y lo demás vuelve a la lista.
         const video = document.querySelector('video');
-        if (video && (dir === 'left' || dir === 'right')) {
-          const to = video.currentTime + (dir === 'left' ? -SEEK_STEP : SEEK_STEP);
-          video.currentTime = Math.max(0, isFinite(video.duration) ? Math.min(to, video.duration - 1) : to);
+        const p = player.current;
+        const voices = p ? p.voices() : { tracks: [], track: 0 };
+        if (p && (dir === 'left' || dir === 'right')) {
+          p.seek(p.time() + (dir === 'left' ? -SEEK_STEP : SEEK_STEP));
+          setOsdTick((n) => n + 1);
+        } else if (p && dir === 'down' && voices.tracks.length > 1) {
+          p.setVoice((voices.track + 1) % voices.tracks.length);
           setOsdTick((n) => n + 1);
         } else if (video && isOk(e)) {
           if (video.paused) void video.play();
@@ -448,6 +462,7 @@ function Main({
 
   const seasons = open ? [...new Set(open.episodes.map((ep) => ep.season))] : [];
   const video = watching && current && !current.live ? document.querySelector('video') : null;
+  const voices = video && player.current ? player.current.voices() : { tracks: [], track: 0 };
 
   return (
     <div className={watching ? 'app watching' : 'app'}>
@@ -508,7 +523,7 @@ function Main({
       </header>
 
       <main>
-        <Player media={current} tv={tv} />
+        <Player ref={player} media={current} tv={tv} />
         {watching && current && current.live && (
           <div className="osd" key={current.id}>
             <strong>{current.name}</strong>
@@ -531,14 +546,23 @@ function Main({
         {watching && current && !current.live && (
           <div className="osd" key={`${current.id}-${osdTick}`}>
             <strong>{current.name}</strong>
-            {video && (
+            {video && player.current && (
               <span className="time">
                 {video.paused ? t('En pausa · ') : ''}
-                {clock(video.currentTime)}
-                {isFinite(video.duration) ? ` / ${clock(video.duration)}` : ''}
+                {clock(player.current.time())}
+                {isFinite(player.current.duration()) ? ` / ${clock(player.current.duration())}` : ''}
               </span>
             )}
-            <span>{t('◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista')}</span>
+            {voices.tracks.length > 1 && (
+              <span className="time voice-now">
+                {t('Voz: {name}', { name: voiceLabel(voices.tracks[voices.track]) })}
+              </span>
+            )}
+            <span>
+              {voices.tracks.length > 1
+                ? t('◀▶ retroceder o adelantar 10 s · OK pausa · ▼ cambiar voz · ▲ volver a la lista')
+                : t('◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista')}
+            </span>
           </div>
         )}
 

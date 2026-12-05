@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import Fastify, { type FastifyReply } from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
@@ -16,6 +16,7 @@ import {
 } from './source.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, unseal } from './proxy.js';
+import { probeAudio, sendWithAudio } from './audio.js';
 import {
   authenticate,
   createUser,
@@ -215,12 +216,31 @@ app.get<{ Querystring: { ids?: string; limit?: string } }>('/api/epg', async (re
 
 // Canales en directo y películas.
 // Con ?f=hls se pide la versión HLS de un directo (para navegadores sin MPEG-TS, como el iPhone).
-app.get<{ Params: { id: string }; Querystring: { f?: string } }>('/api/stream/:id', async (req, reply) => {
+// En películas y capítulos, con ?audio=N se pide la voz N (y con &t=S, desde el segundo S).
+app.get<{ Params: { id: string }; Querystring: { f?: string; audio?: string; t?: string } }>('/api/stream/:id', async (req, reply) => {
   const c = await getCatalog().catch(() => null);
   const ch = c?.byId.get(req.params.id);
   if (!ch || ch.section === 'series') return reply.code(404).send({ error: 'Canal no encontrado' });
+  if (ch.section === 'movie' && req.query.audio) return withAudio(ch.url, req, reply);
   return pipeUpstream(req.query.f === 'hls' && ch.hlsUrl ? ch.hlsUrl : ch.url, req, reply);
 });
+
+// Voces que trae una película.
+app.get<{ Params: { id: string } }>('/api/stream/:id/audio', async (req, reply) => {
+  const c = await getCatalog().catch(() => null);
+  const ch = c?.byId.get(req.params.id);
+  if (!ch || ch.section !== 'movie') return reply.code(404).send({ error: 'Película no encontrada' });
+  return probeAudio(ch.url);
+});
+
+function withAudio(url: string, req: FastifyRequest<{ Querystring: { audio?: string; t?: string } }>, reply: FastifyReply) {
+  const track = Number(req.query.audio);
+  const from = Number(req.query.t ?? 0);
+  if (!Number.isInteger(track) || track < 0 || track > 50 || !(from >= 0)) {
+    return reply.code(400).send({ error: 'Voz no válida' });
+  }
+  return sendWithAudio(url, track, from, req, reply);
+}
 
 async function findSeries(id: string) {
   const c = await getCatalog().catch(() => null);
@@ -239,11 +259,23 @@ app.get<{ Params: { id: string } }>('/api/series/:id', async (req, reply) => {
   }
 });
 
-app.get<{ Params: { id: string; ep: string } }>('/api/series/:id/:ep', async (req, reply) => {
-  const s = await findSeries(req.params.id);
-  const ep = s && (await getEpisodes(s).catch(() => [])).find((e) => e.id === req.params.ep);
+async function findEpisode(id: string, epId: string) {
+  const s = await findSeries(id);
+  return s ? (await getEpisodes(s).catch(() => [])).find((e) => e.id === epId) : undefined;
+}
+
+app.get<{ Params: { id: string; ep: string }; Querystring: { audio?: string; t?: string } }>('/api/series/:id/:ep', async (req, reply) => {
+  const ep = await findEpisode(req.params.id, req.params.ep);
   if (!ep) return reply.code(404).send({ error: 'Capítulo no encontrado' });
+  if (req.query.audio) return withAudio(ep.url, req, reply);
   return pipeUpstream(ep.url, req, reply);
+});
+
+// Voces que trae un capítulo.
+app.get<{ Params: { id: string; ep: string } }>('/api/series/:id/:ep/audio', async (req, reply) => {
+  const ep = await findEpisode(req.params.id, req.params.ep);
+  if (!ep) return reply.code(404).send({ error: 'Capítulo no encontrado' });
+  return probeAudio(ep.url);
 });
 
 app.get<{ Querystring: { t?: string } }>('/api/proxy', async (req, reply) => {

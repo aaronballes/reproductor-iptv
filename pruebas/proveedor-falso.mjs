@@ -43,11 +43,14 @@ function liveTs(res, corteEn = 0) {
 }
 let cortes = 0;
 
-const movie = join(root, 'pelicula.mp4');
+// Con dos voces, como muchas películas de verdad: español (la primera) e inglés.
+const movie = join(root, 'pelicula-2voces.mp4');
 if (!existsSync(movie)) {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25',
-    '-f', 'lavfi', '-i', 'sine=frequency=330', '-t', '30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-    '-g', '25', '-c:a', 'aac', '-movflags', '+faststart', movie]);
+    '-f', 'lavfi', '-i', 'sine=frequency=330', '-f', 'lavfi', '-i', 'sine=frequency=660', '-t', '30',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-g', '25', '-c:a', 'aac', '-metadata:s:a:0', 'language=spa', '-metadata:s:a:1', 'language=eng',
+    '-movflags', '+faststart', movie]);
 }
 
 // Vídeo HLS con el audio en dos idiomas (inglés, el de por defecto, y español) para comprobar

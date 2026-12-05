@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
-import type { Media } from './api';
-import { t, trackMatches } from './i18n';
+import { api, type AudioTrack, type Media } from './api';
+import { setVoice, t, trackMatches, voiceLabel, voiceOf } from './i18n';
 
 interface NativeAudioTracks {
   length: number;
@@ -22,8 +22,126 @@ function preferNativeAudio(video: HTMLVideoElement) {
   for (let i = 0; i < list.length; i++) list[i].enabled = i === want;
 }
 
-export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
+/** Lo que la pantalla principal puede pedirle al reproductor (el mando en la tele). */
+export interface PlayerHandle {
+  /** Segundo de la película que se está viendo. */
+  time(): number;
+  duration(): number;
+  seek(to: number): void;
+  voices(): { tracks: AudioTrack[]; track: number };
+  setVoice(track: number): void;
+}
+
+/**
+ * Película o capítulo con sus voces. Con la voz 0 el navegador lee el archivo tal cual;
+ * con otra, el servidor lo manda con esa voz desde el segundo "from" y el vídeo empieza en 0,
+ * así que el tiempo real es from + currentTime.
+ */
+interface Vod {
+  media: Media;
+  tracks: AudioTrack[];
+  track: number;
+  from: number;
+  duration: number;
+}
+
+const pickTrack = (tracks: AudioTrack[]) => {
+  const i = tracks.findIndex((tr) => trackMatches(tr.lang, tr.title));
+  return i < 0 ? 0 : i;
+};
+
+const clock = (t: number) => {
+  if (!isFinite(t)) return '';
+  const s = Math.floor(t % 60);
+  const m = Math.floor(t / 60) % 60;
+  const h = Math.floor(t / 3600);
+  return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolean }>(function Player({ media, tv }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
+  const [vod, setVod] = useState<Vod | null>(null);
+  const vodRef = useRef<Vod | null>(null);
+  vodRef.current = vod;
+  // Al adelantar varias veces seguidas con el mando solo se pide al servidor el último salto.
+  const pending = useRef<{ to: number; timer: number } | null>(null);
+  const [, setTick] = useState(0);
+  // Películas y capítulos: antes de empezar se pregunta qué voces traen.
+  const isVod = (m: Media | null) => Boolean(m && m.kind === 'file' && !m.live);
+  const remux = Boolean(vod && vod.media === media && vod.track > 0);
+  // Solo las películas y capítulos dependen de la voz: un directo no se reinicia al cambiarla.
+  const vodDep = isVod(media) && vod && vod.media === media ? vod : null;
+
+  useEffect(() => {
+    setVod(null);
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = null;
+    if (!media || !isVod(media)) return;
+    let stale = false;
+    const none = { media, tracks: [], track: 0, from: 0, duration: 0 };
+    api
+      .audio(media.src)
+      .then((r) => !stale && setVod(r.tracks.length > 1 ? { ...none, tracks: r.tracks, track: pickTrack(r.tracks), duration: r.duration } : none))
+      .catch(() => !stale && setVod(none));
+    return () => {
+      stale = true;
+    };
+  }, [media]);
+
+  const now = () => {
+    const v = vodRef.current;
+    if (pending.current) return pending.current.to;
+    const video = ref.current;
+    if (!video) return 0;
+    return v && v.track > 0 ? v.from + video.currentTime : video.currentTime;
+  };
+  const total = () => {
+    const v = vodRef.current;
+    const video = ref.current;
+    if (v && v.track > 0) return v.duration;
+    return video && isFinite(video.duration) ? video.duration : (v?.duration ?? NaN);
+  };
+  const seek = (to: number) => {
+    const v = vodRef.current;
+    const video = ref.current;
+    if (!video) return;
+    const end = total();
+    to = Math.max(0, isFinite(end) && end > 0 ? Math.min(to, end - 1) : to);
+    if (!v || v.track === 0) {
+      video.currentTime = to;
+      return;
+    }
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = {
+      to,
+      timer: window.setTimeout(() => {
+        pending.current = null;
+        if (vodRef.current && vodRef.current.media === v.media) setVod({ ...vodRef.current, from: to });
+      }, 600),
+    };
+    setTick((n) => n + 1);
+  };
+  const changeVoice = (track: number) => {
+    const v = vodRef.current;
+    if (!v || track === v.track || !v.tracks[track]) return;
+    const tr = v.tracks[track];
+    // Se recuerda el idioma para las siguientes películas y capítulos.
+    setVoice(voiceOf(tr.lang, tr.title));
+    const at = Math.max(0, now() - 1);
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = null;
+    // Se actualiza ya para que el rótulo de la tele enseñe la voz nueva al momento.
+    vodRef.current = { ...v, track, from: at };
+    setVod(vodRef.current);
+  };
+
+  useImperativeHandle(handle, () => ({
+    time: now,
+    duration: total,
+    seek,
+    voices: () => ({ tracks: vodRef.current?.tracks ?? [], track: vodRef.current?.track ?? 0 }),
+    setVoice: changeVoice,
+  }));
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
   const [blocked, setBlocked] = useState(false);
@@ -33,13 +151,20 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   useEffect(() => {
     const video = ref.current;
     if (!video || !media) return;
+    // Película o capítulo: se espera a saber qué voz poner.
+    if (isVod(media) && !vodDep) return;
     setError('');
     setBlocked(false);
     setReconnecting(false);
     const { live } = media;
     // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
     const useHls = media.kind === 'mpegts' && live && !mpegts.isSupported();
-    const src = useHls ? `${media.src}?f=hls` : media.src;
+    const voice = vodDep;
+    const src = useHls
+      ? `${media.src}?f=hls`
+      : voice && voice.track > 0
+        ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}`
+        : media.src;
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
       if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
@@ -117,7 +242,11 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
         video.src = src;
         const onError = () => fail('error del vídeo');
-        const onMeta = () => preferNativeAudio(video);
+        const onMeta = () => {
+          preferNativeAudio(video);
+          // Se vuelve a la voz original en el punto en que se estaba.
+          if (voice && voice.track === 0 && voice.from > 0) video.currentTime = voice.from;
+        };
         video.addEventListener('error', onError);
         video.addEventListener('loadedmetadata', onMeta);
         play();
@@ -178,7 +307,24 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
       video.removeAttribute('src');
       video.load();
     };
-  }, [media]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media, vodDep]);
+
+  // Con la voz cambiada no sirven los controles del navegador (el archivo llega por partes):
+  // se ponen unos propios.
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !remux) return;
+    const update = () => setTick((n) => n + 1);
+    video.addEventListener('timeupdate', update);
+    video.addEventListener('play', update);
+    video.addEventListener('pause', update);
+    return () => {
+      video.removeEventListener('timeupdate', update);
+      video.removeEventListener('play', update);
+      video.removeEventListener('pause', update);
+    };
+  }, [remux]);
 
   useEffect(() => {
     if (!blocked) return;
@@ -198,7 +344,49 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   return (
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
-      <video ref={ref} controls={!tv} playsInline tabIndex={-1} />
+      <video ref={ref} controls={!tv && !remux} playsInline tabIndex={-1} />
+      {!tv && vodDep && vodDep.tracks.length > 1 && (
+        <select
+          className="voice"
+          aria-label={t('Voz')}
+          title={t('Voz')}
+          value={vodDep.track}
+          onChange={(e) => changeVoice(Number(e.target.value))}
+        >
+          {vodDep.tracks.map((tr) => (
+            <option key={tr.index} value={tr.index}>
+              {t('Voz: {name}', { name: voiceLabel(tr) })}
+            </option>
+          ))}
+        </select>
+      )}
+      {!tv && remux && (
+        <div className="vod-bar">
+          <button
+            className="ghost"
+            onClick={() => {
+              const video = ref.current;
+              if (!video) return;
+              if (video.paused) void video.play();
+              else video.pause();
+            }}
+          >
+            {ref.current?.paused ? t('Seguir') : t('Pausa')}
+          </button>
+          <input
+            type="range"
+            aria-label={t('Posición')}
+            min={0}
+            max={Math.max(1, Math.floor(total() || 0))}
+            value={Math.floor(now())}
+            onChange={(e) => seek(Number(e.target.value))}
+          />
+          <span className="vod-time">
+            {clock(now())}
+            {isFinite(total()) && total() > 0 ? ` / ${clock(total())}` : ''}
+          </span>
+        </div>
+      )}
       {!media && <p className="player-msg">{t('Elige un canal para empezar')}</p>}
       {media && blocked && !error && (
         <p className="player-msg">{tv ? t('Pulsa OK para reproducir') : t('Pulsa para reproducir')}</p>
@@ -207,4 +395,4 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
       {error && <p className="player-msg error">{error}</p>}
     </div>
   );
-}
+});
