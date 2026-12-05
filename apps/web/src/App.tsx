@@ -3,6 +3,7 @@ import { api, Unauthorized, type Category, type Channel, type User } from './api
 import { Users } from './Users';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
+import { install, onInstallChange } from './instalar';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -91,6 +92,8 @@ function Main({
 }) {
   const [showUsers, setShowUsers] = useState(false);
   const [tv, setTv] = useState(detectTv);
+  const [canInstall, setCanInstall] = useState(false);
+  useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -240,6 +243,11 @@ function Main({
       <header>
         <strong>Reproductor IPTV</strong>
         <span className="now">{current ? current.name : ''}</span>
+        {canInstall && (
+          <button className="ghost" title="Instalar en este aparato como una aplicación más" onClick={install}>
+            Instalar app
+          </button>
+        )}
         <button
           className="ghost"
           title="Volver a descargar la lista del proveedor"

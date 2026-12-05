@@ -5,7 +5,8 @@ Aplicación web para ver los canales de una suscripción IPTV propia desde el na
 
 > Estado: **fases 0–2 hechas** (lista de canales, buscador, favoritos, reproductor y cuentas de usuario).
 > Incluye modo tele para manejarla con el mando.
-> Pendiente: guía de programación, PWA instalable y películas/series.
+> También se instala como app en el móvil y el ordenador.
+> Pendiente: guía de programación y películas/series.
 
 ## Puesta en marcha
 
@@ -58,6 +59,23 @@ Para probar: `npm test` (usa un proveedor falso local; necesita `ffmpeg` y Playw
 - Favoritos y último canal son propios de cada usuario (se guardan en su navegador).
 - Si la app va a ser accesible desde fuera de casa, ponla detrás de HTTPS (por ejemplo con
   Caddy o un túnel): sin él las contraseñas viajan en claro.
+
+### Instalarla como app (móvil y ordenador)
+
+La app se puede instalar para que tenga su propio icono y se abra a pantalla completa, sin la
+barra del navegador. Cuando el navegador lo permite aparece el botón **Instalar app** arriba;
+si no, se hace desde su menú:
+
+- **Android (Chrome):** menú ⋮ → **Instalar aplicación** (o «Añadir a pantalla de inicio»).
+- **Windows (Chrome o Edge):** icono de instalar a la derecha de la barra de direcciones, o
+  menú → **Instalar Reproductor IPTV**. Queda en el menú Inicio y se puede anclar a la barra de tareas.
+- **iPhone/iPad (Safari):** botón Compartir → **Añadir a pantalla de inicio**.
+
+Importante: los navegadores solo instalan la app de verdad si la dirección es segura, es decir,
+`https://…` o `http://localhost:3000` en el mismo ordenador donde está funcionando. Con una
+dirección de casa del tipo `http://192.168.1.40:3000`, el móvil solo crea un acceso directo que
+abre el navegador normal. Para tenerla instalada en el móvil, ponla detrás de HTTPS (por ejemplo
+con Caddy o un túnel, igual que para usarla fuera de casa).
 
 ### En una Smart TV
 
@@ -146,7 +164,7 @@ tiene que ser una máquina propia o un VPS con ancho de banda suficiente.
 | 2 ✅ | Reproductor (HLS + MPEG-TS) a través del proxy | Se reproduce un canal en Chrome, Safari de iPhone y Android |
 | 3 (parcial) | Favoritos ✅, último canal visto ✅, cambio rápido | Se puede usar a diario sin pasar por la lista completa |
 | 4 | Guía de programación (EPG) | Cada canal muestra "ahora" y "después" |
-| 5 (parcial) | Mando/teclado para tele ✅, PWA instalable | Se instala en el móvil y se maneja con las flechas |
+| 5 ✅ | Mando/teclado para tele ✅, PWA instalable ✅ | Se instala en el móvil y se maneja con las flechas |
 | 6 | Películas y series (VOD), si la cuenta las tiene | Catálogo con carátulas y reanudación |
 
 Las fases 0–2 son el producto mínimo; a partir de ahí cada una es independiente.

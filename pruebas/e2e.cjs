@@ -68,6 +68,38 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
 
+  // --- App instalable (PWA) ---
+  const manifestUrl = await libre.getAttribute('link[rel=manifest]', 'href');
+  const mres = await libre.request.get(new URL(manifestUrl, M3U).href);
+  const man = await mres.json().catch(() => ({}));
+  const iconos = await Promise.all((man.icons || []).map(async (i) => {
+    const r = await libre.request.get(new URL(i.src, M3U).href);
+    return r.ok() && r.headers()['content-type'] === 'image/png' ? i.sizes : '';
+  }));
+  check('instalable: manifiesto con nombre, modo app e iconos de 192 y 512',
+    /manifest\+json/.test(mres.headers()['content-type']) && man.name && man.display === 'standalone' &&
+    man.start_url === '/' && iconos.includes('192x192') && iconos.includes('512x512') &&
+    (man.icons || []).some((i) => i.purpose === 'maskable'));
+  const swListo = await libre.evaluate(() => Promise.race([
+    navigator.serviceWorker.ready.then((r) => Boolean(r.active)),
+    new Promise((ok) => setTimeout(() => ok(false), 10000)),
+  ]));
+  await libre.reload();
+  await libre.waitForSelector('.channels li');
+  const controlada = await libre.evaluate(() => Boolean(navigator.serviceWorker.controller));
+  await libre.click('text=Canal HLS');
+  check('instalable: el service worker se activa y los canales siguen viéndose', swListo && controlada && (await plays(libre)));
+  await libre.evaluate(() => {
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = () => { window.__instalada = true; return Promise.resolve(); };
+    e.userChoice = Promise.resolve({ outcome: 'accepted' });
+    window.dispatchEvent(e);
+  });
+  const boton = await libre.waitForSelector('header >> text=Instalar app', { timeout: 3000 }).then(() => true, () => false);
+  if (boton) await libre.click('header >> text=Instalar app');
+  check('instalable: aparece el botón «Instalar app» y abre el aviso del navegador',
+    boton && (await libre.evaluate(() => window.__instalada === true)) && (await libre.locator('header >> text=Instalar app').count()) === 0);
+
   // --- Smart TV: navegador de tele, solo con las teclas del mando ---
   const TV_UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36';
   const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA });
