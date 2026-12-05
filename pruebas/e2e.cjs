@@ -74,6 +74,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
     await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
+  await admin.waitForTimeout(3500);
+  const saved = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.progress.admin') || '{}'));
+  check('seguir viendo: se apunta por dónde va la película', Object.values(saved).some((p) => p.t >= 20 && !p.done));
 
   // Voces: la película trae español (la primera) e inglés.
   const voces = await admin.locator('.player select.voice option').allTextContents();
@@ -108,8 +111,47 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
     (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
   check('películas y series: el navegador no recibe direcciones ni credenciales', !/4010|\/u\/p\//.test(vodText));
+
+  // Al terminar un capítulo se ofrece el siguiente (aquí, el primero de la temporada 2).
+  // Con otra voz el vídeo llega por partes y se mueve con la barra propia; si no, con el del navegador.
+  const toEnd = (page) => page.evaluate(() => {
+    const bar = document.querySelector('.vod-bar input[type=range]');
+    const v = document.querySelector('video');
+    if (bar) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(bar, String(Number(bar.max) - 1));
+      bar.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    v.currentTime = v.duration - 0.5;
+    return v.play();
+  }).catch(() => {});
+  const position = (page) => page.evaluate(() => {
+    const shown = document.querySelector('.vod-time');
+    if (!shown) return document.querySelector('video').currentTime;
+    return shown.textContent.split('/')[0].trim().split(':').reduce((a, n) => a * 60 + Number(n), 0);
+  });
+  await toEnd(admin);
+  check('siguiente capítulo: al terminar avisa del siguiente con cuenta atrás',
+    await admin.waitForSelector('.upnext', { timeout: 10000 }).then(async () => (await admin.textContent('.upnext strong')).includes('Nueva temporada'), () => false));
+  await admin.click('.upnext >> text=Ver ahora');
+  check('siguiente capítulo: «Ver ahora» pasa al siguiente aunque sea de otra temporada',
+    (await admin.waitForFunction(() => document.querySelector('header .now').textContent.includes('Nueva temporada'), null, { timeout: 5000 }).then(() => true, () => false)) &&
+    (await plays(admin)));
+  check('siguiente capítulo: el capítulo terminado queda marcado como visto',
+    (await admin.evaluate(() => Object.values(JSON.parse(localStorage.getItem('iptv.progress.admin'))).filter((p) => p.done).length)) === 1);
+
   await admin.click('text=← Series');
   await admin.waitForSelector('.channels li:not(.episodes li)');
+  await admin.click('.sections >> text=Películas');
+  await admin.click('.cats >> text=Cine español');
+  await admin.waitForSelector('.channels li .watched');
+  await admin.click('text=Película de Prueba');
+  check('seguir viendo: la película sigue donde se dejó y lo avisa',
+    (await admin.waitForSelector('.resume-note', { timeout: 5000 }).then(() => true, () => false)) &&
+    (await plays(admin)) && (await position(admin)) >= 19);
+  await admin.click('.resume-note >> text=Empezar desde el principio');
+  await admin.waitForTimeout(1500);
+  check('seguir viendo: se puede empezar desde el principio', (await position(admin)) < 5);
   await admin.click('.sections >> text=Canales');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
 
@@ -348,6 +390,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-series.png` });
   await press('Enter');
   check('tele: OK reproduce el capítulo', (await watching()) && (await plays(tv)));
+  // Con el mando: ▶ adelanta 10 s cada vez hasta el final del capítulo (dura 30 s).
+  const toEndTv = async () => { for (let i = 0; i < 4; i++) await press('ArrowRight'); };
+  await toEndTv();
+  await tv.waitForSelector('.upnext', { timeout: 10000 });
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-siguiente.png` });
+  await press('Escape');
+  check('tele: "atrás" cancela el siguiente capítulo sin salir del vídeo', (await tv.locator('.upnext').count()) === 0 && (await watching()));
+  await toEndTv();
+  await tv.waitForSelector('.upnext', { timeout: 10000 });
+  await press('Enter');
+  check('tele: OK pone ya el siguiente capítulo', (await tv.textContent('header .now')).includes('Capítulo 2') && (await plays(tv)));
   await press('Escape');
   await press('Escape');
   check('tele: "atrás" desde los capítulos vuelve a la lista de series',

@@ -63,6 +63,31 @@ const clock = (t: number) => {
   return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
+/** Por dónde va cada película o capítulo: segundo, duración y si se terminó. */
+interface Progress {
+  t: number;
+  d: number;
+  done?: boolean;
+}
+
+const MAX_PROGRESS = 300;
+const UP_NEXT_SECS = 10;
+
+/** Segundo por el que seguir, o 0 si apenas se empezó o ya se terminó. */
+const resumeAt = (p?: Progress) => (p && !p.done && p.t >= 10 ? Math.floor(p.t) : 0);
+
+const watchedPct = (p?: Progress) => (!p ? 0 : p.done ? 100 : p.d > 0 ? Math.min(100, (p.t / p.d) * 100) : 0);
+
+function Watched({ p }: { p?: Progress }) {
+  const pct = watchedPct(p);
+  if (pct < 1) return null;
+  return (
+    <span className="watched" title={p?.done ? t('Visto') : undefined}>
+      <span style={{ width: `${pct}%` }} />
+    </span>
+  );
+}
+
 interface OpenSeries {
   series: Channel;
   episodes: Episode[];
@@ -216,6 +241,11 @@ function Main({
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
   const player = useRef<PlayerHandle>(null);
+  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>(`iptv.progress.${user.name}`, {});
+  // Siguiente capítulo que va a empezar solo, con la cuenta atrás.
+  const [upNext, setUpNext] = useState<{ media: Media; secs: number } | null>(null);
+  // Aviso de que se sigue donde se dejó.
+  const [resumed, setResumed] = useState<{ id: string; at: number } | null>(null);
   // Viendo una película, el rótulo se refresca cada segundo (tiempo y voz al día).
   const [, setSecond] = useState(0);
   const watchingVod = watching && Boolean(current && !current.live);
@@ -302,10 +332,94 @@ function Main({
     setCategory(name);
   };
 
+  const saveProgress = useCallback(
+    (id: string, p: Progress) =>
+      setProgressMap((all) => {
+        const next = { ...all, [id]: p };
+        // Se guarda solo lo último que se ha visto para no llenar el almacenamiento.
+        const ids = Object.keys(next);
+        if (ids.length > MAX_PROGRESS) for (const old of ids.slice(0, ids.length - MAX_PROGRESS)) delete next[old];
+        return next;
+      }),
+    [setProgressMap],
+  );
+
+  // Seguir viendo: cada pocos segundos se apunta por dónde va la película o el capítulo.
+  useEffect(() => {
+    if (!current || current.live) return;
+    const id = current.id;
+    const timer = setInterval(() => {
+      const p = player.current;
+      const video = document.querySelector('video');
+      if (!p || !video || video.paused) return;
+      const time = p.time();
+      const d = p.duration();
+      if (!(time > 0)) return;
+      const dur = isFinite(d) && d > 0 ? d : 0;
+      saveProgress(id, { t: Math.floor(time), d: Math.floor(dur), done: dur > 0 && time >= dur * 0.95 });
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [current, saveProgress]);
+
+  const startAt = current && !current.live ? resumeAt(progressMap[current.id]) : 0;
+
+  // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
+  useEffect(() => {
+    setUpNext(null);
+    if (!current || current.live || !startAt) {
+      setResumed(null);
+      return;
+    }
+    setResumed({ id: current.id, at: startAt });
+    const timer = setTimeout(() => setResumed(null), 8000);
+    return () => clearTimeout(timer);
+    // Solo al cambiar de vídeo, no cada vez que se apunta el progreso.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
+
+  /** Al acabar un capítulo se busca el siguiente (también el primero de la temporada siguiente). */
+  const onEnded = () => {
+    if (!current || current.live) return;
+    const d = player.current ? player.current.duration() : 0;
+    saveProgress(current.id, { t: isFinite(d) ? Math.floor(d) : 0, d: isFinite(d) ? Math.floor(d) : 0, done: true });
+    const slash = current.id.indexOf('/');
+    if (slash < 0) return;
+    const sid = current.id.slice(0, slash);
+    const epId = current.id.slice(slash + 1);
+    const from = current;
+    const known = open && open.series.id === sid ? Promise.resolve({ episodes: open.episodes }) : api.series(sid);
+    known
+      .then(({ episodes }) => {
+        const i = episodes.findIndex((ep) => ep.id === epId);
+        const ep = i >= 0 ? episodes[i + 1] : undefined;
+        if (!ep) return;
+        const name = open && open.series.id === sid ? open.series.name : from.name.split(' · ')[0];
+        const media = episodeMedia({ id: sid, name } as Channel, ep);
+        setUpNext((u) => (u ? u : { media, secs: UP_NEXT_SECS }));
+      })
+      .catch(() => {});
+  };
+
   const play = (m: Media) => {
     setCurrent(m);
     if (tv) setWatching(true);
   };
+
+  // Cuenta atrás del siguiente capítulo.
+  useEffect(() => {
+    if (!upNext) return;
+    if (upNext.secs <= 0) {
+      setUpNext(null);
+      setCurrent(upNext.media);
+      if (open && upNext.media.id.startsWith(`${open.series.id}/`)) {
+        const ep = open.episodes.find((e) => upNext.media.id === `${open.series.id}/${e.id}`);
+        if (ep && ep.season !== open.season) setOpen({ ...open, season: ep.season });
+      }
+      return;
+    }
+    const timer = setTimeout(() => setUpNext((u) => (u ? { ...u, secs: u.secs - 1 } : u)), 1000);
+    return () => clearTimeout(timer);
+  }, [upNext, open, setCurrent]);
 
   const openSeries = (s: Channel) => {
     setError('');
@@ -342,6 +456,14 @@ function Main({
       const dir = keyDir(e);
       const step = channelStep(e);
 
+      if (upNext && !dialog && (watching || isBack(e))) {
+        // Con la cuenta atrás en pantalla: OK pone ya el siguiente; atrás o una flecha la cancelan.
+        if (isOk(e)) setUpNext({ ...upNext, secs: 0 });
+        else if (dir || isBack(e)) setUpNext(null);
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (watching && !dialog && current && !current.live) {
         // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, ▼ cambia la voz
         // (si trae varias) y lo demás vuelve a la lista.
@@ -408,7 +530,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, current, open, section, category]);
+  }, [tv, watching, zap, current, open, section, category, upNext]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
@@ -531,7 +653,37 @@ function Main({
       </header>
 
       <main>
-        <Player ref={player} media={current} tv={tv} />
+        <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded}>
+        {resumed && current && resumed.id === current.id && !upNext && (
+          <div className="resume-note">
+            <span>{t('Sigues donde lo dejaste ({time})', { time: clock(resumed.at) })}</span>
+            {!tv && (
+              <button
+                className="ghost"
+                onClick={() => {
+                  player.current?.seek(0);
+                  setResumed(null);
+                }}
+              >
+                {t('Empezar desde el principio')}
+              </button>
+            )}
+          </div>
+        )}
+        {upNext && (
+          <div className="upnext">
+            <span className="upnext-label">{t('Siguiente capítulo en {n} s', { n: upNext.secs })}</span>
+            <strong>{upNext.media.name}</strong>
+            <div className="upnext-actions">
+              <button onClick={() => setUpNext({ ...upNext, secs: 0 })}>{t('Ver ahora')}</button>
+              <button className="ghost" onClick={() => setUpNext(null)}>
+                {t('Cancelar')}
+              </button>
+            </div>
+            {tv && <span className="upnext-hint">{t('OK ver ahora · Atrás cancelar')}</span>}
+          </div>
+        )}
+        </Player>
         {watching && current && current.live && (
           <div className="osd" key={current.id}>
             <strong>{current.name}</strong>
@@ -551,7 +703,7 @@ function Main({
             <span>{t('▲▼ cambiar de canal · OK lista de canales')}</span>
           </div>
         )}
-        {watching && current && !current.live && (
+        {watching && current && !current.live && !upNext && (
           <div className="osd" key={`${current.id}-${osdTick}`}>
             <strong>{current.name}</strong>
             {video && player.current && (
@@ -654,6 +806,7 @@ function Main({
                       <button className="channel" onClick={() => play(m)}>
                         <span className="epnum">{ep.episode}</span>
                         <span className="name">{ep.name}</span>
+                        <Watched p={progressMap[m.id]} />
                       </button>
                     </li>
                   );
@@ -689,6 +842,7 @@ function Main({
                         <span className="nologo" />
                       )}
                       <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
+                      {ch.section === 'movie' && <Watched p={progressMap[ch.id]} />}
                     </button>
                     <button
                       className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}

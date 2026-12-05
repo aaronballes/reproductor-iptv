@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import { api, type AudioTrack, type Media } from './api';
@@ -58,8 +58,24 @@ const clock = (t: number) => {
   return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
-export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolean }>(function Player({ media, tv }, handle) {
+interface PlayerProps {
+  media: Media | null;
+  tv: boolean;
+  /** Segundo por el que empezar una película o capítulo (seguir donde se dejó). */
+  startAt?: number;
+  /** Al terminar una película o capítulo. */
+  onEnded?: () => void;
+  /** Avisos que van encima del vídeo. */
+  children?: ReactNode;
+}
+
+export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ media, tv, startAt, onEnded, children }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
+  // Solo cuentan al cambiar de vídeo: se leen en ese momento.
+  const startRef = useRef(0);
+  startRef.current = startAt || 0;
+  const endedRef = useRef(onEnded);
+  endedRef.current = onEnded;
   const [vod, setVod] = useState<Vod | null>(null);
   const vodRef = useRef<Vod | null>(null);
   vodRef.current = vod;
@@ -78,7 +94,7 @@ export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolea
     pending.current = null;
     if (!media || !isVod(media)) return;
     let stale = false;
-    const none = { media, tracks: [], track: 0, from: 0, duration: 0 };
+    const none = { media, tracks: [], track: 0, from: startRef.current, duration: 0 };
     api
       .audio(media.src)
       .then((r) => !stale && setVod(r.tracks.length > 1 ? { ...none, tracks: r.tracks, track: pickTrack(r.tracks), duration: r.duration } : none))
@@ -327,6 +343,14 @@ export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolea
   }, [remux]);
 
   useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const ended = () => endedRef.current?.();
+    video.addEventListener('ended', ended);
+    return () => video.removeEventListener('ended', ended);
+  }, []);
+
+  useEffect(() => {
     if (!blocked) return;
     const resume = () => {
       setBlocked(false);
@@ -393,6 +417,7 @@ export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolea
       )}
       {media && reconnecting && !error && <p className="player-msg">{t('Se ha cortado la señal. Volviendo a conectar…')}</p>}
       {error && <p className="player-msg error">{error}</p>}
+      {children}
     </div>
   );
 });

@@ -56,6 +56,13 @@ const EN: Record<string, string> = {
   'Película no encontrada': 'Movie not found',
   'Voz no válida': 'Invalid audio track',
   'Reproductor IPTV': 'IPTV Player',
+  'Visto': 'Watched',
+  'Sigues donde lo dejaste ({time})': 'Picking up where you left off ({time})',
+  'Empezar desde el principio': 'Start from the beginning',
+  'Siguiente capítulo en {n} s': 'Next episode in {n} s',
+  'Ver ahora': 'Watch now',
+  'Cancelar': 'Cancel',
+  'OK ver ahora · Atrás cancelar': 'OK watch now · Back cancel',
 
   // Cabecera
   'Instalar en este aparato como una aplicación más': 'Install on this device as an app',
