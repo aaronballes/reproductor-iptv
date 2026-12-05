@@ -122,6 +122,35 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
 }
 .player-msg.error { color: var(--warn); }
 
+/* Voz de películas y series (ratón): arriba a la derecha del vídeo. */
+.player select.voice {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: inline-block;
+  width: auto;
+  padding: 0.35rem 0.5rem;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+}
+.player select.voice option { background: var(--panel); color: var(--text); }
+/* Controles propios cuando la voz se ha cambiado en el servidor. */
+.vod-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+}
+.vod-bar > * + * { margin-left: 0.75rem; }
+.vod-bar button.ghost { color: #fff; }
+.vod-bar input[type=range] { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; }
+.vod-time { white-space: nowrap; font-size: 0.9rem; }
+
 aside {
   flex: none;
   width: 24rem;

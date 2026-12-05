@@ -43,6 +43,18 @@ const EN: Record<string, string> = {
   'Contraseña': 'Password',
   'Entrar': 'Sign in',
   'Idioma': 'Language',
+  'Voz': 'Audio',
+  'Voz {n}': 'Audio {n}',
+  'Voz: {name}': 'Audio: {name}',
+  'Cambiando la voz…': 'Changing the audio…',
+  'Pausa': 'Pause',
+  'Seguir': 'Play',
+  'Posición': 'Position',
+  '◀▶ retroceder o adelantar 10 s · OK pausa · ▼ cambiar voz · ▲ volver a la lista':
+    '◀▶ rewind or skip 10 s · OK pause · ▼ change audio · ▲ back to the list',
+  'No se ha podido cambiar la voz de este vídeo': "The audio of this video couldn't be changed",
+  'Película no encontrada': 'Movie not found',
+  'Voz no válida': 'Invalid audio track',
   'Reproductor IPTV': 'IPTV Player',
 
   // Cabecera
@@ -205,12 +217,57 @@ export function serverText(es: string): string {
   return es;
 }
 
-// Nombres con que los proveedores marcan cada idioma en las pistas de audio.
-const TRACK_NAMES: Record<Lang, RegExp> = {
-  es: /^(es|spa|esp)\b|spanish|español|espanol|castellano|latino/i,
-  en: /^(en|eng)\b|english|inglés|ingles/i,
+// ---- Voz (idioma del audio) de películas, series y canales ----
+
+// Cómo marcan los proveedores cada idioma en las pistas de audio (código o nombre).
+const VOICES: { id: string; es: string; en: string; re: RegExp }[] = [
+  { id: 'es', es: 'Español', en: 'Spanish', re: /^(es|spa|esp)\b|spanish|español|espanol|castellano|latino/i },
+  { id: 'en', es: 'Inglés', en: 'English', re: /^(en|eng)\b|english|inglés|ingles/i },
+  { id: 'fr', es: 'Francés', en: 'French', re: /^(fr|fra|fre)\b|french|français|frances|francés/i },
+  { id: 'it', es: 'Italiano', en: 'Italian', re: /^(it|ita)\b|italian/i },
+  { id: 'de', es: 'Alemán', en: 'German', re: /^(de|deu|ger)\b|german|deutsch|alemán|aleman/i },
+  { id: 'pt', es: 'Portugués', en: 'Portuguese', re: /^(pt|por)\b|portugu/i },
+  { id: 'ca', es: 'Catalán', en: 'Catalan', re: /^(ca|cat)\b|catal/i },
+  { id: 'ja', es: 'Japonés', en: 'Japanese', re: /^(ja|jpn)\b|japan|japon/i },
+];
+
+const VOICE_KEY = 'iptv.voz';
+
+/** Idioma de voz preferido en este aparato: el último elegido o, si no, español. */
+export function getVoice(): string {
+  try {
+    return localStorage.getItem(VOICE_KEY) || 'es';
+  } catch {
+    return 'es';
+  }
+}
+
+export function setVoice(id: string) {
+  try {
+    localStorage.setItem(VOICE_KEY, id);
+  } catch {
+    // No pasa nada: solo se pierde la preferencia.
+  }
+}
+
+/** Idioma de una pista ('es', 'en'…) por su código o su nombre, o su código tal cual si no se conoce. */
+export function voiceOf(code?: string, name?: string): string {
+  const v = VOICES.find((x) => x.re.test(code || '') || x.re.test(name || ''));
+  return v ? v.id : (code || '').toLowerCase();
+}
+
+/** Si una pista está en el idioma de voz preferido. */
+export const trackMatches = (code?: string, name?: string) => {
+  const want = getVoice();
+  return Boolean(want) && voiceOf(code, name) === want;
 };
 
-/** Si una pista de audio (por su código o su nombre) está en el idioma elegido. */
-export const trackMatches = (code?: string, name?: string) =>
-  TRACK_NAMES[lang].test(code || '') || TRACK_NAMES[lang].test(name || '');
+/** Nombre que se enseña de una pista: el que le puso el proveedor o el de su idioma. */
+export function voiceLabel(track: { index: number; lang: string; title: string }): string {
+  const v = VOICES.find((x) => x.re.test(track.lang) || x.re.test(track.title));
+  const name = v ? v[lang] : '';
+  if (!track.title) return name || track.lang || t('Voz {n}', { n: track.index + 1 });
+  // "Castellano", "Latino"… dicen más que "Español"; "AC3 5.1" se añade al idioma.
+  if (!v || v.re.test(track.title)) return track.title;
+  return `${name} · ${track.title}`;
+}

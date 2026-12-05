@@ -69,6 +69,13 @@ export interface SourceInput {
   m3u: string;
 }
 
+export interface AudioTrack {
+  index: number;
+  lang: string;
+  title: string;
+  codec: string;
+}
+
 export class Unauthorized extends Error {}
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -109,6 +116,8 @@ export const api = {
     call<{ available: boolean; guide: Record<string, Programme[]> }>(
       `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
     ),
+  /** Voces de una película o capítulo (src es su dirección de reproducción). */
+  audio: (src: string) => call<{ available: boolean; tracks: AudioTrack[]; duration: number }>(`${src}/audio`),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
   channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number }) => {
     const qs = new URLSearchParams();

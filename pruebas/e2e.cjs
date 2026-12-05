@@ -74,6 +74,21 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
     await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
+
+  // Voces: la película trae español (la primera) e inglés.
+  const voces = await admin.locator('.player select.voice option').allTextContents();
+  check('voces: se ve el selector con las voces de la película, en español por defecto',
+    voces.join('|') === 'Voz: Español|Voz: Inglés' && (await admin.inputValue('.player select.voice')) === '0');
+  const pideVoz = admin.waitForRequest((r) => /\/api\/stream\/[^/?]+\?audio=1&t=(19|2\d)$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+  await admin.selectOption('.player select.voice', '1');
+  check('voces: al elegir inglés se pide la película con esa voz desde donde iba', await pideVoz);
+  check('voces: con la voz cambiada se sigue viendo y el tiempo sigue donde iba',
+    (await plays(admin)) && /^0:(19|2\d)/.test(await admin.textContent('.vod-time')));
+  const movieId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id);
+  const vocesJson = await (await admin.request.get(`${XTREAM}/api/stream/${movieId}/audio`)).text();
+  check('voces: la lista de voces no lleva la dirección ni las credenciales del proveedor', /"eng"/.test(vocesJson) && !/4010|\/u\/p\//.test(vocesJson));
+  const anonVoces = await (await browser.newContext()).request.get(`${XTREAM}/api/stream/${movieId}/audio`);
+  check('voces: sin sesión no se pueden consultar', anonVoces.status() === 401);
   await admin.click('.sections >> text=Series');
   await admin.click('.cats >> text=Dramas');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
@@ -85,8 +100,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForFunction(() => document.querySelectorAll('.episodes li').length === 1);
   check('series: se cambia de temporada', (await names(admin)).join() === 'Nueva temporada');
   await admin.selectOption('aside select', '1');
+  const capEnIngles = admin.waitForRequest((r) => /\/api\/series\/[^?]+\?audio=1&t=0$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
   await admin.click('text=El regreso');
   check('series: se reproduce un capítulo', await plays(admin));
+  check('voces: se recuerda la voz elegida y el capítulo sale en inglés', await capEnIngles);
   const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id.split('/')[0]);
   const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
     (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
@@ -299,6 +316,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const paused = await tv.evaluate(() => document.querySelector('video').paused);
   await press('Enter');
   check('tele: OK pausa y reanuda la película', paused && !(await tv.evaluate(() => document.querySelector('video').paused)));
+  check('tele: el rótulo de la película dice qué voz se oye', /Voz: Español/.test(await tv.textContent('.osd')));
+  const vozTele = tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+  await press('ArrowDown');
+  check('tele: ▼ cambia la voz de la película y se sigue viendo',
+    (await vozTele) && /Voz: Inglés/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
+  const antesSalto = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
+  await press('ArrowLeft');
+  const trasSalto = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
+  const segs = (s) => { const m = /(\d+):(\d+)/.exec(s || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+  const pideSalto = await tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 5000 }).then(() => true, () => false);
+  check('tele: con la voz cambiada ◀ también retrocede', pideSalto && segs(antesSalto) - segs(trasSalto) >= 8 && (await plays(tv)));
   await press('ArrowUp');
   check('tele: flecha arriba vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
   await press('Escape');
@@ -373,7 +401,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   pistas.length = 0;
   await idioma.click('.channels >> text=Canal HLS');
   await idioma.waitForTimeout(500);
-  check('idioma: en inglés se escoge el audio en inglés', (await plays(idioma)) && pistas.includes('en') && !pistas.includes('es'));
+  check('idioma: cambiar el menú a inglés no cambia la voz, que sigue en español', (await plays(idioma)) && pistas.includes('es'));
   await idioma.reload();
   await idioma.waitForSelector('.channels li');
   check('idioma: se recuerda en este aparato', (await idioma.locator('header >> text=Refresh list').count()) === 1);

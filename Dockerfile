@@ -1,4 +1,6 @@
 FROM node:22-alpine
+# ffmpeg: para cambiar la voz de películas y series.
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
