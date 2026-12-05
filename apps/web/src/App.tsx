@@ -16,7 +16,7 @@ import { SourceSettings } from './Source';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
-import { getLang, LANGS, setLang, t, voiceLabel, type Lang } from './i18n';
+import { t, voiceLabel } from './i18n';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -82,26 +82,7 @@ function useStored<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-/** Selector de idioma. Los nombres de los idiomas se ven siempre en su propio idioma. */
-function LangPicker({ onChange }: { onChange: (lang: Lang) => void }) {
-  return (
-    <select
-      className="lang"
-      aria-label={t('Idioma')}
-      title={t('Idioma')}
-      value={getLang()}
-      onChange={(e) => onChange(e.target.value as Lang)}
-    >
-      {LANGS.map((l) => (
-        <option key={l.id} value={l.id} lang={l.id}>
-          {l.name}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function Login({ onDone, onLang }: { onDone: (user: User) => void; onLang: (lang: Lang) => void }) {
+function Login({ onDone }: { onDone: (user: User) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -135,7 +116,6 @@ function Login({ onDone, onLang }: { onDone: (user: User) => void; onLang: (lang
       />
       <button type="submit">{t('Entrar')}</button>
       {error && <p className="error">{error}</p>}
-      <LangPicker onChange={onLang} />
     </form>
   );
 }
@@ -143,12 +123,7 @@ function Login({ onDone, onLang }: { onDone: (user: User) => void; onLang: (lang
 export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [authRequired, setAuthRequired] = useState(true);
-  // Al cambiar de idioma se vuelve a pintar todo con los textos nuevos.
-  const [, setLangState] = useState(getLang);
-  const changeLang = (next: Lang) => {
-    setLang(next);
-    setLangState(next);
-  };
+
 
   useEffect(() => {
     api
@@ -161,7 +136,7 @@ export function App() {
   }, []);
 
   if (user === undefined) return null;
-  if (!user) return <Login onDone={setUser} onLang={changeLang} />;
+  if (!user) return <Login onDone={setUser} />;
   // La clave hace que favoritos y último canal sean propios de cada usuario.
   return (
     <Main
@@ -169,7 +144,6 @@ export function App() {
       user={user}
       authRequired={authRequired}
       onLogout={() => setUser(null)}
-      onLang={changeLang}
     />
   );
 }
@@ -178,12 +152,10 @@ function Main({
   user,
   authRequired,
   onLogout,
-  onLang,
 }: {
   user: User;
   authRequired: boolean;
   onLogout: () => void;
-  onLang: (lang: Lang) => void;
 }) {
   const [showUsers, setShowUsers] = useState(false);
   const [showSource, setShowSource] = useState(false);
@@ -633,7 +605,6 @@ function Main({
             {t('Salir')}
           </button>
         )}
-        <LangPicker onChange={onLang} />
       </header>
 
       <main>
