@@ -104,7 +104,8 @@ const EN: Record<string, string> = {
   // Rótulo al ver
   'Ahora': 'Now',
   'Después': 'Next',
-  '▲▼ cambiar de canal · OK lista de canales': '▲▼ change channel · OK channel list',
+  '▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales': '▲▼ change channel · 0-9 go to a number · OK channel list',
+  'No hay ningún canal con el número {n}': 'There is no channel number {n}',
   'En pausa · ': 'Paused · ',
   '◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista':
     '◀▶ rewind or skip 10 s · OK pause · ▲▼ back to the list',

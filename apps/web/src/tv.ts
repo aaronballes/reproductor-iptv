@@ -46,6 +46,14 @@ export const channelStep = (e: KeyboardEvent): -1 | 0 | 1 => {
   return 0;
 };
 
+/** Tecla numérica (fila de arriba, teclado numérico o mando). Devuelve la cifra o null. */
+export const digitOf = (e: KeyboardEvent): number | null => {
+  if (/^[0-9]$/.test(e.key)) return Number(e.key);
+  if (e.keyCode >= 48 && e.keyCode <= 57) return e.keyCode - 48;
+  if (e.keyCode >= 96 && e.keyCode <= 105) return e.keyCode - 96;
+  return null;
+};
+
 export const isTextInput = (el: EventTarget | null) =>
   el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
 

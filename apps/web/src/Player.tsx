@@ -179,7 +179,21 @@ export const Player = forwardRef<PlayerHandle, { media: Media | null; tv: boolea
     let stuckSince = Date.now();
     let goodSince = 0;
     let timer = 0;
+    // Al cambiar de canal, el proveedor puede tardar un momento en soltar la conexión anterior
+    // (muchos solo permiten una): antes de dar el canal por perdido se prueba otras dos veces.
+    let startTries = 0;
     const fail = (reason: string) => {
+      if (live && !started && startTries < 2) {
+        if (timer) return;
+        startTries++;
+        timer = window.setTimeout(() => {
+          timer = 0;
+          cleanup();
+          stuckSince = Date.now();
+          start();
+        }, 1500);
+        return;
+      }
       if (!live || !started) {
         setError(live ? t('No se puede reproducir este canal ahora mismo.') : t('No se puede reproducir este vídeo ahora mismo.'));
         return;

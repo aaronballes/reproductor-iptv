@@ -13,7 +13,7 @@ import {
 import { Users } from './Users';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { SourceSettings } from './Source';
-import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getLang, LANGS, setLang, t, voiceLabel, type Lang } from './i18n';
@@ -324,20 +324,124 @@ function Main({
     if (!tv) setWatching(false);
   }, [tv]);
 
-  // Cambia al canal anterior o siguiente de la lista de canales que se está viendo.
+  // Cambio rápido de canal. El canal elegido sale al momento en pantalla, pero el vídeo solo
+  // se abre cuando se deja de pulsar: así, al pasar varios canales seguidos, no se abre y
+  // cierra una conexión con el proveedor por cada uno (muchos solo permiten una).
+  const [pending, setPending] = useState<Channel | null>(null);
+  const pendingRef = useRef<Channel | null>(null);
+  const zapTimer = useRef(0);
+  const goTo = useCallback(
+    (ch: Channel, fullScreen: boolean) => {
+      pendingRef.current = ch;
+      setPending(ch);
+      window.clearTimeout(zapTimer.current);
+      zapTimer.current = window.setTimeout(() => {
+        pendingRef.current = null;
+        setPending(null);
+        setCurrent(channelMedia(ch));
+        if (fullScreen && tv) setWatching(true);
+      }, 600);
+    },
+    [setCurrent, tv],
+  );
+  useEffect(() => () => window.clearTimeout(zapTimer.current), []);
+  // Aplica ya el cambio de canal pendiente (al salir de pantalla completa, por ejemplo).
+  const flushPending = useCallback(() => {
+    const ch = pendingRef.current;
+    if (!ch) return;
+    window.clearTimeout(zapTimer.current);
+    pendingRef.current = null;
+    setPending(null);
+    setCurrent(channelMedia(ch));
+  }, [setCurrent]);
+
+  // Cambia al canal anterior o siguiente de la lista que se está viendo (la categoría elegida).
   const zap = useCallback(
     (step: number) => {
       if (section !== 'live' || items.length === 0 || (current && !current.live)) return;
-      const i = items.findIndex((ch) => ch.id === current?.id);
+      const from = pendingRef.current ? pendingRef.current.id : current?.id;
+      const i = items.findIndex((ch) => ch.id === from);
       const next = i < 0 ? 0 : (i + step + items.length) % items.length;
-      setCurrent(channelMedia(items[next]));
+      goTo(items[next], false);
     },
-    [section, items, current, setCurrent],
+    [section, items, current, goTo],
   );
+
+  // Ir a un canal escribiendo su número (su posición en la lista). Se espera un momento por
+  // si llegan más cifras; OK lo confirma antes.
+  const [typed, setTyped] = useState('');
+  const [zapMsg, setZapMsg] = useState('');
+  const typedRef = useRef('');
+  const typedTimer = useRef(0);
+  const jumpTo = useCallback(
+    async (n: number) => {
+      let ch: Channel | undefined = items[n - 1];
+      if (!ch && n > 0) {
+        const r = await api.channels({ ...query, offset: n - 1, limit: 1 }).catch(() => null);
+        ch = r ? r.items[0] : undefined;
+      }
+      if (ch && ch.section === 'live') goTo(ch, true);
+      else {
+        setZapMsg(t('No hay ningún canal con el número {n}', { n }));
+        window.setTimeout(() => setZapMsg(''), 2500);
+      }
+    },
+    [items, query, goTo],
+  );
+  const commitNumber = useCallback(() => {
+    window.clearTimeout(typedTimer.current);
+    const n = Number(typedRef.current);
+    typedRef.current = '';
+    setTyped('');
+    if (n) void jumpTo(n);
+  }, [jumpTo]);
+  const typeDigit = useCallback(
+    (d: number) => {
+      const next = (typedRef.current + d).slice(-4);
+      typedRef.current = next;
+      setTyped(next);
+      setZapMsg('');
+      window.clearTimeout(typedTimer.current);
+      typedTimer.current = window.setTimeout(commitNumber, 1500);
+    },
+    [commitNumber],
+  );
+  useEffect(() => () => window.clearTimeout(typedTimer.current), []);
+
+  // Teclas de cambio de canal, con mando o teclado. Devuelve true si la ha usado.
+  const channelKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (section !== 'live' || (current && !current.live) || isTextInput(e.target)) return false;
+      if (document.querySelector('dialog[open]')) return false;
+      const digit = digitOf(e);
+      if (digit !== null) typeDigit(digit);
+      else if (typedRef.current && isOk(e)) commitNumber();
+      else return false;
+      e.preventDefault();
+      return true;
+    },
+    [section, current, typeDigit, commitNumber],
+  );
+
+  // Fuera del modo tele (ordenador): RePág/AvPág cambian de canal y las cifras saltan a uno.
+  useEffect(() => {
+    if (tv) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (channelKey(e)) return;
+      const step = channelStep(e);
+      if (!step || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
+      if (section !== 'live' || (current && !current.live)) return;
+      e.preventDefault();
+      zap(step);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [tv, channelKey, zap, section, current]);
 
   useEffect(() => {
     if (!tv) return;
     const onKey = (e: KeyboardEvent) => {
+      if (channelKey(e)) return;
       const dialog = document.querySelector('dialog[open]');
       const dir = keyDir(e);
       const step = channelStep(e);
@@ -365,8 +469,10 @@ function Main({
       }
       if (watching && !dialog) {
         if (dir === 'up' || dir === 'down' || step) zap(step || (dir === 'up' ? -1 : 1));
-        else if (dir || isOk(e) || isBack(e)) setWatching(false);
-        else return;
+        else if (dir || isOk(e) || isBack(e)) {
+          flushPending();
+          setWatching(false);
+        } else return;
         e.preventDefault();
         return;
       }
@@ -408,7 +514,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, current, open, section, category]);
+  }, [tv, watching, zap, channelKey, flushPending, current, open, section, category]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
@@ -532,9 +638,14 @@ function Main({
 
       <main>
         <Player ref={player} media={current} tv={tv} />
+        {(typed || zapMsg || (pending && !watching)) && (
+          <div className="zap-box" role="status">
+            {typed ? <strong>{typed}</strong> : zapMsg || (pending ? pending.name : '')}
+          </div>
+        )}
         {watching && current && current.live && (
-          <div className="osd" key={current.id}>
-            <strong>{current.name}</strong>
+          <div className="osd" key={pending ? pending.id : current.id}>
+            <strong>{pending ? pending.name : current.name}</strong>
             {air.live && (
               <p className="osd-prog">
                 <b>{t('Ahora')}</b> {hhmm(air.live.start)} {air.live.title}
@@ -548,7 +659,7 @@ function Main({
                 <b>{t('Después')}</b> {hhmm(air.next.start)} {air.next.title}
               </p>
             )}
-            <span>{t('▲▼ cambiar de canal · OK lista de canales')}</span>
+            <span>{t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}</span>
           </div>
         )}
         {watching && current && !current.live && (
@@ -674,7 +785,7 @@ function Main({
             </ul>
           ) : (
             <ul className="channels">
-              {items.map((ch) => {
+              {items.map((ch, i) => {
                 const active =
                   ch.section === 'series' ? Boolean(current?.id.startsWith(`${ch.id}/`)) : current?.id === ch.id;
                 return (
@@ -683,6 +794,8 @@ function Main({
                       className="channel"
                       onClick={() => (ch.section === 'series' ? openSeries(ch) : play(channelMedia(ch)))}
                     >
+                      {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
+                      {ch.section === 'live' && <span className="num" data-n={i + 1} />}
                       {ch.logo ? (
                         <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
                       ) : (

@@ -119,13 +119,14 @@ export const api = {
   /** Voces de una película o capítulo (src es su dirección de reproducción). */
   audio: (src: string) => call<{ available: boolean; tracks: AudioTrack[]; duration: number }>(`${src}/audio`),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
-  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number }) => {
+  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number; limit?: number }) => {
     const qs = new URLSearchParams();
     qs.set('section', p.section);
     if (p.category) qs.set('category', p.category);
     if (p.q) qs.set('q', p.q);
     if (p.ids) qs.set('ids', p.ids.join(','));
     if (p.offset) qs.set('offset', String(p.offset));
+    if (p.limit) qs.set('limit', String(p.limit));
     return call<{ total: number; items: Channel[] }>(`/api/channels?${qs}`);
   },
 };
