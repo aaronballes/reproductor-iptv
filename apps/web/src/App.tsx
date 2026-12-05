@@ -15,6 +15,7 @@ import { Guide, hhmm, onAir, progress } from './Guide';
 import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
+import { install, onInstallChange } from './instalar';
 import { getLang, LANGS, setLang, t, type Lang } from './i18n';
 
 const FAVS = '★ Favoritos';
@@ -192,6 +193,8 @@ function Main({
   const [now, setNow] = useState(Date.now);
   const epgRequested = useMemo(() => new Map<string, number>(), []);
   const [tv, setTv] = useState(detectTv);
+  const [canInstall, setCanInstall] = useState(false);
+  useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
   const [section, setSection] = useStored<Section>(`iptv.section.${user.name}`, 'live');
@@ -457,6 +460,11 @@ function Main({
           {current ? current.name : ''}
           {air.live && <span className="now-prog"> · {air.live.title}</span>}
         </span>
+        {canInstall && (
+          <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
+            {t('Instalar app')}
+          </button>
+        )}
         {liveCurrent && (
           <button className="ghost" title={t('Programación del canal actual')} onClick={() => setShowGuide(true)}>
             {t('Guía')}

@@ -46,6 +46,8 @@ const EN: Record<string, string> = {
   'Reproductor IPTV': 'IPTV Player',
 
   // Cabecera
+  'Instalar en este aparato como una aplicación más': 'Install on this device as an app',
+  'Instalar app': 'Install app',
   'Programación del canal actual': "Current channel's schedule",
   'Guía': 'Guide',
   'Volver a descargar la lista del proveedor': "Download the provider's list again",
