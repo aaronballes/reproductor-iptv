@@ -141,6 +141,19 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('lista M3U: separa películas y agrupa los capítulos de una serie',
     (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
 
+  // --- Directo largo: tiene que seguir viéndose pasado el minuto ---
+  // El canal TS del proveedor falso corta la conexión cada 20 s y el HLS abre una sesión
+  // nueva cada vez que se pide su lista. Se dejan reproduciendo mientras corren las demás pruebas.
+  const directoHls = await open(M3U);
+  let sesiones = 0;
+  directoHls.on('request', (r) => r.url().includes('/api/stream/') && sesiones++);
+  await directoHls.waitForSelector('.channels li');
+  await directoHls.click('text=Canal HLS');
+  const directoTs = await open(M3U);
+  await directoTs.waitForSelector('.channels li');
+  await directoTs.click('text=Canal TS');
+  const directoDesde = Date.now();
+
   // --- Smart TV: navegador de tele, solo con las teclas del mando ---
   const TV_UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36';
   const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA });
@@ -235,6 +248,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   });
   await old.goto(M3U + '/');
   check('tele: la versión para navegadores antiguos carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
+
+  const avanza = async (page) => {
+    const t0 = await page.evaluate(() => document.querySelector('video').currentTime);
+    await page.waitForTimeout(3000);
+    const t1 = await page.evaluate(() => document.querySelector('video').currentTime);
+    return t1 > t0 && (await page.locator('.player-msg.error').count()) === 0;
+  };
+  await directoTs.waitForTimeout(Math.max(0, 70000 - (Date.now() - directoDesde)));
+  check('directo MPEG-TS: si el proveedor corta, se reconecta solo y sigue pasado el minuto', await avanza(directoTs));
+  check('directo HLS: sigue viéndose pasado el minuto', await avanza(directoHls));
+  check('directo HLS: no abre una conexión nueva con el proveedor cada vez que refresca', sesiones === 1);
 
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);

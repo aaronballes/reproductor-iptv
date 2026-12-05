@@ -67,6 +67,13 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
   const isManifest = /mpegurl/i.test(type) || /\.m3u8($|\?)/i.test(finalUrl);
 
   reply.header('cache-control', 'no-store');
+  if (isManifest && finalUrl !== url) {
+    // El proveedor ha redirigido a la lista de una sesión concreta (Xtream lo hace así).
+    // Se manda al reproductor allí, para que al refrescar el directo siga en la misma sesión
+    // y no abra una conexión nueva cada pocos segundos (suele haber límite de conexiones).
+    abort.abort();
+    return reply.redirect(proxied(finalUrl));
+  }
   if (isManifest) {
     const text = await res.text();
     return reply
