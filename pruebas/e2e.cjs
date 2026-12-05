@@ -9,8 +9,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--no-proxy-server'] });
   const errors = [];
-  const open = async (url, viewport = { width: 1280, height: 720 }) => {
-    const page = await (await browser.newContext({ viewport })).newPage();
+  // opts.serviceWorkers = 'block' cuando la prueba cambia peticiones con page.route: Playwright
+  // no ve las que pasan por el service worker de la app instalable.
+  const open = async (url, viewport = { width: 1280, height: 720 }, opts = {}) => {
+    const page = await (await browser.newContext({ viewport, ...opts })).newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(url);
     return page;
@@ -198,6 +200,39 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const avisoReconexion = directoTs.waitForSelector('.player-msg >> text=Volviendo a conectar', { timeout: 40000 }).then(() => true, () => false);
   const directoDesde = Date.now();
 
+  // --- App instalable (PWA) ---
+  const manifestUrl = await libre.getAttribute('link[rel=manifest]', 'href');
+  const mres = await libre.request.get(new URL(manifestUrl, M3U).href);
+  const man = await mres.json().catch(() => ({}));
+  const iconos = await Promise.all((man.icons || []).map(async (i) => {
+    const r = await libre.request.get(new URL(i.src, M3U).href);
+    return r.ok() && r.headers()['content-type'] === 'image/png' ? i.sizes : '';
+  }));
+  check('instalable: manifiesto con nombre, modo app e iconos de 192 y 512',
+    /manifest\+json/.test(mres.headers()['content-type']) && man.name && man.display === 'standalone' &&
+    man.start_url === '/' && iconos.includes('192x192') && iconos.includes('512x512') &&
+    (man.icons || []).some((i) => i.purpose === 'maskable'));
+  const swListo = await libre.evaluate(() => Promise.race([
+    navigator.serviceWorker.ready.then((r) => Boolean(r.active)),
+    new Promise((ok) => setTimeout(() => ok(false), 10000)),
+  ]));
+  await libre.reload();
+  await libre.click('.sections >> text=Canales');
+  await libre.waitForSelector('.channels >> text=Canal HLS');
+  const controlada = await libre.evaluate(() => Boolean(navigator.serviceWorker.controller));
+  await libre.click('.channels >> text=Canal HLS');
+  check('instalable: el service worker se activa y los canales siguen viéndose', swListo && controlada && (await plays(libre)));
+  await libre.evaluate(() => {
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = () => { window.__instalada = true; return Promise.resolve(); };
+    e.userChoice = Promise.resolve({ outcome: 'accepted' });
+    window.dispatchEvent(e);
+  });
+  const boton = await libre.waitForSelector('header >> text=Instalar app', { timeout: 3000 }).then(() => true, () => false);
+  if (boton) await libre.click('header >> text=Instalar app');
+  check('instalable: aparece el botón «Instalar app» y abre el aviso del navegador',
+    boton && (await libre.evaluate(() => window.__instalada === true)) && (await libre.locator('header >> text=Instalar app').count()) === 0);
+
   // --- Smart TV: navegador de tele, solo con las teclas del mando ---
   const TV_UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36';
   const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA });
@@ -333,7 +368,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: la versión para navegadores antiguos carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
 
   // --- Idioma: español por defecto, inglés a elegir, y el audio del idioma elegido ---
-  const idioma = await open(M3U);
+  const idioma = await open(M3U, undefined, { serviceWorkers: 'block' });
   await idioma.waitForSelector('.channels li');
   check('idioma: por defecto la app está en español',
     (await idioma.getAttribute('html', 'lang')) === 'es' && (await idioma.inputValue('header select.lang')) === 'es'
@@ -356,6 +391,13 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     (await idioma.getAttribute('html', 'lang')) === 'en' && (await idioma.locator('header >> text=Refresh list').count()) === 1
     && (await idioma.getAttribute('input[type=search]', 'placeholder')) === 'Search channels…'
     && (await idioma.locator('.sections >> text=Movies').count()) === 1);
+  await idioma.evaluate(() => {
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = () => Promise.resolve();
+    window.dispatchEvent(e);
+  });
+  check('idioma: el botón de instalar también se traduce',
+    await idioma.waitForSelector('header >> text=Install app', { timeout: 3000 }).then(() => true, () => false));
   pistas.length = 0;
   await idioma.click('.channels >> text=Canal HLS');
   await idioma.waitForTimeout(500);
