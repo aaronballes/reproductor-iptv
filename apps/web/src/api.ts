@@ -21,6 +21,23 @@ export interface Account {
   createdAt: number;
 }
 
+export interface SourceInfo {
+  kind: 'xtream' | 'm3u' | '';
+  host: string;
+  user: string;
+  hasPass: boolean;
+  m3uSite: string;
+  hasM3u: boolean;
+}
+
+export interface SourceInput {
+  kind: 'xtream' | 'm3u';
+  host: string;
+  user: string;
+  pass: string;
+  m3u: string;
+}
+
 export class Unauthorized extends Error {}
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -48,6 +65,9 @@ export const api = {
     call<{ users: Account[] }>(`/api/users/${encodeURIComponent(name)}/password`, json('PUT', { password })),
   deleteUser: (name: string) =>
     call<{ users: Account[] }>(`/api/users/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  source: () => call<{ source: SourceInfo }>('/api/settings/source'),
+  setSource: (s: SourceInput) =>
+    call<{ source: SourceInfo; total: number }>('/api/settings/source', json('PUT', s)),
   logout: () => call<{ ok: true }>('/api/logout', { method: 'POST' }),
   refresh: () => call<{ total: number }>('/api/refresh', { method: 'POST' }),
   categories: () => call<{ total: number; categories: Category[] }>('/api/categories'),
