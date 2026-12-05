@@ -265,3 +265,7 @@ html.tv .sections .tab:focus { outline: none; background: var(--accent); color: 
 html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
 
 .osd .time { display: block; color: var(--text); font-size: 1rem; }
+
+.cats .channel .name { flex: 1; }
+.cats .count { flex: none; margin-left: 0.65rem; color: var(--muted); font-weight: 400; }
+html.tv .cats .channel:focus .count { color: var(--on-accent); }
