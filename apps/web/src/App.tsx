@@ -16,6 +16,8 @@ import { Player } from './Player';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
+// En películas y series se empieza eligiendo categoría.
+const PICK = '';
 
 const SECTIONS: { id: Section; label: string; search: string; none: string }[] = [
   { id: 'live', label: 'Canales', search: 'Buscar canal…', none: 'canales' },
@@ -150,7 +152,9 @@ function Main({
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(0);
-  const [category, setCategory] = useState(ALL);
+  const [category, setCategory] = useState(() => (section === 'live' ? ALL : PICK));
+  // Categoría de la que se viene, para dejar el foco en ella al volver.
+  const [lastCategory, setLastCategory] = useState('');
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Channel[]>([]);
   const [found, setFound] = useState(0);
@@ -190,7 +194,7 @@ function Main({
   const changeSection = (next: Section) => {
     if (next === section) return;
     setSection(next);
-    setCategory(ALL);
+    setCategory(next === 'live' ? ALL : PICK);
     setQ('');
     setItems([]);
     setOpen(null);
@@ -198,7 +202,7 @@ function Main({
 
   const query = useMemo(() => {
     if (category === FAVS) return { section, ids: favs, q };
-    return { section, category: category === ALL ? undefined : category, q };
+    return { section, category: category === ALL || category === PICK ? undefined : category, q };
     // Los favoritos solo cambian la consulta cuando se está viendo esa lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section, category, q, category === FAVS ? favs : null]);
@@ -231,6 +235,14 @@ function Main({
 
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
+
+  const browsing = section !== 'live' && category === PICK && !q;
+
+  const pickCategory = (name: string) => {
+    setLastCategory(name);
+    setItems([]);
+    setCategory(name);
+  };
 
   const play = (m: Media) => {
     setCurrent(m);
@@ -313,6 +325,13 @@ function Main({
         setOpen(null);
         return;
       }
+      if (isBack(e) && section !== 'live' && category !== PICK) {
+        // Desde una categoría de películas o series, "atrás" vuelve a las categorías.
+        e.preventDefault();
+        setQ('');
+        setCategory(PICK);
+        return;
+      }
       if (isBack(e) && current) {
         e.preventDefault();
         setWatching(true);
@@ -326,7 +345,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, current, open]);
+  }, [tv, watching, zap, current, open, section, category]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
@@ -337,7 +356,7 @@ function Main({
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, showSource, items, open]);
+  }, [tv, watching, showUsers, showSource, items, open, browsing]);
 
   const tabs = [
     { name: ALL, count: total },
@@ -458,6 +477,21 @@ function Main({
                 ))}
               </select>
             )
+          ) : section !== 'live' ? (
+            !browsing && (
+              <div className="series-head">
+                <button
+                  className="ghost back"
+                  onClick={() => {
+                    setQ('');
+                    setCategory(PICK);
+                  }}
+                >
+                  ← Categorías
+                </button>
+                <strong>{category === PICK ? 'Resultados' : category}</strong>
+              </div>
+            )
           ) : (
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
               {tabs.map((c) => (
@@ -485,6 +519,19 @@ function Main({
                     </li>
                   );
                 })}
+            </ul>
+          ) : browsing ? (
+            <ul className="channels cats">
+              {[{ name: 'Todas', value: ALL, count: total }, { name: FAVS, value: FAVS, count: -1 }]
+                .concat(categories.map((c) => ({ ...c, value: c.name })))
+                .map((c) => (
+                  <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
+                    <button className="channel" onClick={() => pickCategory(c.value)}>
+                      <span className="name">{c.name}</span>
+                      {c.count >= 0 && <span className="count">{c.count}</span>}
+                    </button>
+                  </li>
+                ))}
             </ul>
           ) : (
             <ul className="channels">
@@ -520,16 +567,17 @@ function Main({
           {open && open.episodes.length === 0 && (
             <p className="empty">El proveedor no tiene capítulos de esta serie.</p>
           )}
-          {!open && !busy && !error && items.length === 0 && (
+          {browsing && !error && total === 0 && <p className="empty">Tu lista no incluye {info.none}.</p>}
+          {!open && !browsing && !busy && !error && items.length === 0 && (
             <p className="empty">
-              {total === 0 && category === ALL && !q
+              {total === 0 && (category === ALL || category === PICK) && !q
                 ? `Tu lista no incluye ${info.none}.`
                 : category === FAVS && !q
                   ? 'Aún no tienes favoritos aquí. Márcalos con la estrella.'
                   : `No hay ${info.none} que coincidan.`}
             </p>
           )}
-          {!open && items.length < found && (
+          {!open && !browsing && items.length < found && (
             <button className="more" onClick={more}>
               Ver más ({found - items.length})
             </button>
@@ -538,7 +586,11 @@ function Main({
             <p className="hint">
               {open
                 ? '▲▼ moverse · OK ver capítulo · Atrás volver a las series'
-                : '▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa'}
+                : browsing
+                  ? '▲▼ moverse · OK abrir categoría'
+                  : section !== 'live'
+                    ? '▲▼ moverse · OK ver · ▶ favorito · Atrás categorías'
+                    : '▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa'}
             </p>
           )}
         </aside>
@@ -551,7 +603,7 @@ function Main({
           onSaved={() => {
             // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
             setCurrent(null);
-            setCategory(ALL);
+            setCategory(section === 'live' ? ALL : PICK);
             void loadCategories();
           }}
         />
