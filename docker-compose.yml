@@ -1,0 +1,11 @@
+services:
+  iptv:
+    build: .
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "${PORT:-3000}:${PORT:-3000}"
+    restart: unless-stopped
