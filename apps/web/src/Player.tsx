@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
-import type { Channel } from './api';
+import type { Media } from './api';
 
-export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }) {
+export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
@@ -11,10 +11,10 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
 
   useEffect(() => {
     const video = ref.current;
-    if (!video || !channel) return;
+    if (!video || !media) return;
     setError('');
     setBlocked(false);
-    const src = `/api/stream/${channel.id}`;
+    const { src, live } = media;
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
       if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
@@ -30,8 +30,8 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
     let timer = 0;
     const MAX_RETRIES = 5;
     const fail = () => {
-      if (!started || retries >= MAX_RETRIES) {
-        setError('No se puede reproducir este canal ahora mismo.');
+      if (!live || !started || retries >= MAX_RETRIES) {
+        setError(live ? 'No se puede reproducir este canal ahora mismo.' : 'No se puede reproducir este vídeo ahora mismo.');
         return;
       }
       if (timer) return;
@@ -45,8 +45,9 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
       }, 1000);
     };
     // Vigila que la imagen avance: si lleva un rato parada sin que nadie la haya pausado, reconecta.
+    // Solo en directo: en películas y series el vídeo se para al cargar o al adelantar.
     const watchdog = window.setInterval(() => {
-      if (video.paused && started) return;
+      if (!live || (video.paused && started)) return;
       const now = Date.now();
       if (video.currentTime !== lastTime) {
         lastTime = video.currentTime;
@@ -63,8 +64,14 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
     }, 1000);
 
     const start = () => {
-      if (channel.kind === 'hls' && Hls.isSupported()) {
-        const hls = new Hls({ liveSyncDurationCount: 3, backBufferLength: 60 });
+      if (media.kind === 'file') {
+        // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
+        video.src = src;
+        video.addEventListener('error', fail);
+        play();
+        cleanup = () => video.removeEventListener('error', fail);
+      } else if (media.kind === 'hls' && Hls.isSupported()) {
+        const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
@@ -74,7 +81,7 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
         cleanup = () => hls.destroy();
-      } else if (channel.kind === 'hls') {
+      } else if (media.kind === 'hls') {
         // Safari reproduce HLS de forma nativa.
         video.src = src;
         video.addEventListener('error', fail);
@@ -82,12 +89,12 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
         cleanup = () => video.removeEventListener('error', fail);
       } else if (mpegts.isSupported()) {
         const p = mpegts.createPlayer(
-          { type: 'mpegts', isLive: true, url: src },
+          { type: 'mpegts', isLive: live, url: src },
           { autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30 },
         );
         p.on(mpegts.Events.ERROR, fail);
         // En directo la conexión no debería terminar nunca: si termina, el proveedor la ha cortado.
-        p.on(mpegts.Events.LOADING_COMPLETE, fail);
+        if (live) p.on(mpegts.Events.LOADING_COMPLETE, fail);
         p.attachMediaElement(video);
         p.load();
         play();
@@ -105,7 +112,7 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
       video.removeAttribute('src');
       video.load();
     };
-  }, [channel]);
+  }, [media]);
 
   useEffect(() => {
     if (!blocked) return;
@@ -126,8 +133,8 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv} playsInline tabIndex={-1} />
-      {!channel && <p className="player-msg">Elige un canal para empezar</p>}
-      {channel && blocked && !error && (
+      {!media && <p className="player-msg">Elige un canal para empezar</p>}
+      {media && blocked && !error && (
         <p className="player-msg">{tv ? 'Pulsa OK para reproducir' : 'Pulsa para reproducir'}</p>
       )}
       {error && <p className="player-msg error">{error}</p>}
