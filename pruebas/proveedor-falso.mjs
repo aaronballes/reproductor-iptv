@@ -1,7 +1,7 @@
 // Proveedor IPTV de mentira para probar sin tocar ningún servicio real.
 // Sirve una lista M3U, la API de Xtream Codes (usuario "u", contraseña "p") y dos canales
 // en directo (HLS y MPEG-TS) que no se acaban, como los de verdad, una película y una serie
-// de dos capítulos (mp4 con saltos por rangos), y una guía de programación XMLTV con horas
+// de dos capítulos (mp4 con saltos por rangos), un vídeo con audio en dos idiomas y una guía de programación XMLTV con horas
 // relativas al momento en que se pide.
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
@@ -48,6 +48,19 @@ if (!existsSync(movie)) {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25',
     '-f', 'lavfi', '-i', 'sine=frequency=330', '-t', '30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
     '-g', '25', '-c:a', 'aac', '-movflags', '+faststart', movie]);
+}
+
+// Vídeo HLS con el audio en dos idiomas (inglés, el de por defecto, y español) para comprobar
+// que el reproductor escoge el del idioma de la app. Se sirve en /multiaudio/.
+const multi = join(root, 'multiaudio');
+if (!existsSync(join(multi, 'master.m3u8'))) {
+  mkdirSync(multi, { recursive: true });
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25',
+    '-f', 'lavfi', '-i', 'sine=frequency=440', '-f', 'lavfi', '-i', 'sine=frequency=880', '-t', '30',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-g', '50', '-c:a', 'aac', '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8',
+    '-var_stream_map', 'v:0,agroup:aud a:0,agroup:aud,language:eng,name:en,default:yes a:1,agroup:aud,language:spa,name:es',
+    '-hls_segment_filename', join(multi, 's%v_%d.ts'), join(multi, 'p%v.m3u8')]);
 }
 
 // Película y capítulos: todos son el mismo mp4, servido con rangos como un proveedor real.
