@@ -85,7 +85,8 @@ nano .env
 ```
 
 Al clonar, de usuario pones `aaronballes` y de contraseña el token.
-En `.env` rellena los datos de tu IPTV, una **contraseña de administrador larga** (la app va a
+En `.env` rellena los datos de tu IPTV (o déjalos vacíos y ponlos luego desde la app con el
+botón **Proveedor**), una **contraseña de administrador larga** (la app va a
 estar en internet), `APP_SECRET` con lo que salió arriba y `TRUST_PROXY=1`.
 Para guardar en nano: `Ctrl+O`, `Intro`, `Ctrl+X`.
 
