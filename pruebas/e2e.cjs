@@ -228,6 +228,19 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('lista M3U: separa películas y agrupa los capítulos de una serie',
     (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
 
+  // --- Cambio rápido de canal en el ordenador: al pasar varios seguidos solo se abre el último ---
+  const zapping = await open(M3U);
+  await zapping.waitForSelector('.channels li');
+  await zapping.click('text=Canal HLS');
+  await plays(zapping);
+  let aperturas = 0;
+  zapping.on('request', (r) => r.url().includes('/api/stream/') && aperturas++);
+  for (let i = 0; i < 3; i++) { await zapping.keyboard.press('PageDown'); await zapping.waitForTimeout(100); }
+  await zapping.waitForTimeout(1500);
+  check('ordenador: AvPág cambia de canal y, al pasar varios seguidos, solo abre el último', aperturas === 1
+    && (await zapping.textContent('.channels li.active .name')) === 'Canal TS');
+  await zapping.close();
+
   // --- Directo largo: tiene que seguir viéndose pasado el minuto ---
   // El canal TS del proveedor falso corta la conexión cada 20 s y el HLS abre una sesión
   // nueva cada vez que se pide su lista. Se dejan reproduciendo mientras corren las demás pruebas.
@@ -314,6 +327,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowLeft');
   await press('ArrowLeft');
   check('tele: flecha izquierda desde la lista va a pantalla completa', await watching());
+  const numeroEnLista = await tv.getAttribute('.channels li:first-child .num', 'data-n');
+  await press('1');
+  const tecleado = await tv.textContent('.zap-box strong').catch(() => '');
+  await tv.waitForTimeout(2300);
+  check('tele: escribiendo el número de un canal se cambia a ese canal', numeroEnLista === '1' && tecleado === '1'
+    && (await tv.textContent('.osd strong')) === 'Canal HLS');
+  await press('9');
+  check('tele: avisa si no hay ningún canal con ese número',
+    await tv.waitForSelector('.zap-box >> text=No hay ningún canal con el número 9', { timeout: 5000 }).then(() => true, () => false));
+  await press('2');
+  await tv.waitForTimeout(2300);
   await press('Escape');
   check('tele: "atrás" vuelve a la lista', !(await watching()));
   await press('ArrowUp'); await press('ArrowUp');
@@ -321,9 +345,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowUp'); await press('ArrowUp');
   const onTab = (await focused()).startsWith('tab');
   await press('ArrowUp');
-  check('tele: se llega con las flechas a categorías, buscador, secciones y botones de arriba', onSelect === 'SELECT' && onTab && /^(ghost|lang):/.test(await focused()));
-  for (let i = 0; i < 8 && !(await focused()).startsWith('lang'); i++) await press('ArrowRight');
-  check('tele: se llega con las flechas al selector de idioma', (await focused()).startsWith('lang:'));
+  check('tele: se llega con las flechas a categorías, buscador, secciones y botones de arriba', onSelect === 'SELECT' && onTab && (await focused()).startsWith('ghost:'));
 
   await tv.focus('header >> text=Guía');
   await press('Enter');
@@ -420,11 +442,14 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await old.goto(M3U + '/');
   check('tele: la versión para navegadores antiguos carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
 
-  // --- Idioma: español por defecto, inglés a elegir, y el audio del idioma elegido ---
+  // --- Idioma: la app siempre en español, sin selector; voz en español si el canal trae varias ---
   const idioma = await open(M3U, undefined, { serviceWorkers: 'block' });
+  // Un aparato que eligió inglés con la versión anterior vuelve a verla en español.
+  await idioma.evaluate(() => localStorage.setItem('iptv.lang', 'en'));
+  await idioma.reload();
   await idioma.waitForSelector('.channels li');
-  check('idioma: por defecto la app está en español',
-    (await idioma.getAttribute('html', 'lang')) === 'es' && (await idioma.inputValue('header select.lang')) === 'es'
+  check('idioma: la app está en español y ya no hay selector de idioma del menú',
+    (await idioma.getAttribute('html', 'lang')) === 'es' && (await idioma.locator('select.lang').count()) === 0
     && (await idioma.locator('header >> text=Actualizar lista').count()) === 1);
   // El canal HLS se sustituye por un vídeo con audio en inglés (el de por defecto) y en español.
   const PROVEEDOR = 'http://127.0.0.1:4010';
@@ -438,41 +463,24 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await idioma.route(`${M3U}/multiaudio/**`, async (route) =>
     route.fulfill({ response: await route.fetch({ url: route.request().url().replace(M3U, PROVEEDOR) }) }));
   await idioma.click('text=Canal HLS');
-  check('idioma: si el vídeo trae audio en varios idiomas, se escoge el español', (await plays(idioma)) && pistas.includes('es'));
-  await idioma.selectOption('header select.lang', 'en');
-  check('idioma: al elegir inglés la app cambia al momento',
-    (await idioma.getAttribute('html', 'lang')) === 'en' && (await idioma.locator('header >> text=Refresh list').count()) === 1
-    && (await idioma.getAttribute('input[type=search]', 'placeholder')) === 'Search channels…'
-    && (await idioma.locator('.sections >> text=Movies').count()) === 1);
-  await idioma.evaluate(() => {
-    const e = new Event('beforeinstallprompt', { cancelable: true });
-    e.prompt = () => Promise.resolve();
-    window.dispatchEvent(e);
-  });
-  check('idioma: el botón de instalar también se traduce',
-    await idioma.waitForSelector('header >> text=Install app', { timeout: 3000 }).then(() => true, () => false));
-  pistas.length = 0;
-  await idioma.click('.channels >> text=Canal HLS');
-  await idioma.waitForTimeout(500);
-  check('idioma: cambiar el menú a inglés no cambia la voz, que sigue en español', (await plays(idioma)) && pistas.includes('es'));
-  await idioma.reload();
-  await idioma.waitForSelector('.channels li');
-  check('idioma: se recuerda en este aparato', (await idioma.locator('header >> text=Refresh list').count()) === 1);
+  check('voces: si un canal trae audio en varios idiomas, se escoge el español', (await plays(idioma)) && pistas.includes('es'));
   await idioma.close();
   const entrada = await open(XTREAM);
-  await entrada.selectOption('.login select.lang', 'en');
-  await entrada.fill('input[placeholder=Username]', 'admin');
-  await entrada.fill('input[type=password]', 'incorrecta');
-  await entrada.click('text=Sign in');
-  check('idioma: la pantalla de entrada y los avisos del servidor también se traducen',
-    /Wrong username or password/.test(await entrada.textContent('.login .error', { timeout: 5000 }).catch(() => '')));
+  check('idioma: la pantalla de entrada no tiene selector de idioma',
+    (await entrada.locator('.login select').count()) === 0 && (await entrada.locator('.login >> text=Entrar').count()) === 1);
   await entrada.close();
 
+  // ¿Se está viendo? Si justo coincide con un corte del proveedor falso (cada 20 s), se le da
+  // tiempo a reconectar: lo que importa es que vuelva solo, sin quedarse en un error.
   const avanza = async (page) => {
-    const t0 = await page.evaluate(() => document.querySelector('video').currentTime);
-    await page.waitForTimeout(3000);
-    const t1 = await page.evaluate(() => document.querySelector('video').currentTime);
-    return t1 > t0 && (await page.locator('.player-msg.error').count()) === 0;
+    const now = () => page.evaluate(() => document.querySelector('video').currentTime);
+    for (let i = 0; i < 20; i++) {
+      const t0 = await now();
+      await page.waitForTimeout(1000);
+      if ((await page.locator('.player-msg.error').count()) > 0) return false;
+      if ((await now()) > t0) return true;
+    }
+    return false;
   };
   const sesionesProveedor = async () => Number(await (await fetch('http://127.0.0.1:4010/sesiones')).text());
   const antes = await sesionesProveedor();

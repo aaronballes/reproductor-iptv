@@ -1,5 +1,3 @@
-import { serverText } from './i18n';
-
 export type Section = 'live' | 'movie' | 'series';
 export type Kind = 'hls' | 'mpegts' | 'file';
 
@@ -88,7 +86,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') throw new Unauthorized();
-  if (!res.ok) throw new Error(serverText(body.error ?? `Error ${res.status}`));
+  if (!res.ok) throw new Error(body.error ?? `Error ${res.status}`);
   return body as T;
 }
 
@@ -119,13 +117,14 @@ export const api = {
   /** Voces de una película o capítulo (src es su dirección de reproducción). */
   audio: (src: string) => call<{ available: boolean; tracks: AudioTrack[]; duration: number }>(`${src}/audio`),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
-  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number }) => {
+  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number; limit?: number }) => {
     const qs = new URLSearchParams();
     qs.set('section', p.section);
     if (p.category) qs.set('category', p.category);
     if (p.q) qs.set('q', p.q);
     if (p.ids) qs.set('ids', p.ids.join(','));
     if (p.offset) qs.set('offset', String(p.offset));
+    if (p.limit) qs.set('limit', String(p.limit));
     return call<{ total: number; items: Channel[] }>(`/api/channels?${qs}`);
   },
 };
