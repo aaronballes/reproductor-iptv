@@ -28,14 +28,18 @@ process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 
 // Canal MPEG-TS en directo: una conexión que no termina mientras el cliente siga conectado.
-// Con "corteEn" el proveedor la cierra a los pocos segundos, como hacen algunos de verdad.
+// Con "corteEn" el proveedor la corta a los pocos segundos, como hacen algunos de verdad.
 function liveTs(res, corteEn = 0) {
   res.setHeader('content-type', 'video/mp2t');
   const ff = spawn('ffmpeg', [...src, ...enc, '-f', 'mpegts', 'pipe:1'], { stdio: ['ignore', 'pipe', 'inherit'] });
   ff.stdout.pipe(res);
   res.on('close', () => ff.kill('SIGKILL'));
-  if (corteEn) setTimeout(() => res.destroy(), corteEn * 1000);
+  if (!corteEn) return;
+  // Una vez cierra la conexión y la siguiente la deja abierta pero sin mandar nada más.
+  const congela = ++cortes % 2 === 0;
+  setTimeout(() => (congela ? ff.stdout.unpipe(res) : res.destroy()), corteEn * 1000);
 }
+let cortes = 0;
 
 const movie = join(root, 'pelicula.mp4');
 if (!existsSync(movie)) {
