@@ -24,13 +24,16 @@ demás aparatos se conectan a ese ordenador por la wifi.
 4. Al terminar muestra la dirección que hay que abrir en la tele o el móvil, del tipo
    `http://192.168.1.40:3000`. Entra con el usuario `admin`.
 5. Con el botón **Usuarios** crea una cuenta para cada persona.
+6. Si cambias de proveedor o te cambian el usuario o la contraseña, usa el botón **Proveedor**:
+   comprueba que los datos funcionan antes de guardarlos y carga la lista nueva al momento.
 
 Mientras esa ventana esté abierta, la aplicación funciona; al cerrarla o apagar el ordenador,
 se para. Si falta Node.js (el programa que la hace funcionar), el instalador de Windows intenta
 instalarlo; en Mac y Linux se descarga de <https://nodejs.org> (versión 22 o superior).
 
-Para cambiar la configuración edita el archivo `.env`; para empezar de cero, bórralo y vuelve
-a ejecutar el instalador.
+Los datos del proveedor se cambian desde la app (botón **Proveedor**). El resto de la
+configuración está en el archivo `.env`; para empezar de cero, bórralo y vuelve a ejecutar el
+instalador.
 
 ### A mano o con Docker
 
@@ -179,8 +182,9 @@ Las fases 0–2 son el producto mínimo; a partir de ahí cada una es independie
   para esos habría que convertir con `ffmpeg`, lo que consume CPU.
 - **Bloqueos del proveedor**: algunos restringen por IP o por tipo de cliente; puede hacer falta
   que el servidor esté en la misma red de casa.
-- **Seguridad**: las credenciales viven solo en `.env` (ignorado por git). No se suben al
-  repositorio ni se escriben en el código.
+- **Seguridad**: las credenciales viven solo en el servidor: en `.env` o, si se cambian desde la
+  app, en `data/fuente.json` (los dos ignorados por git, y el segundo manda sobre el primero).
+  La contraseña del proveedor nunca se envía al navegador, ni siquiera al administrador.
 
 ## 6. Datos que necesito para empezar
 

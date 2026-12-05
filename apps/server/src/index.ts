@@ -4,7 +4,16 @@ import Fastify, { type FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
-import { getCatalog, getEpisodes, SECTIONS, type Section } from './source.js';
+import {
+  getCatalog,
+  getEpisodes,
+  loadSourceSettings,
+  publicSource,
+  SECTIONS,
+  setSource,
+  SourceError,
+  type Section,
+} from './source.js';
 import { pipeUpstream, unseal } from './proxy.js';
 import {
   authenticate,
@@ -28,6 +37,7 @@ if (!authRequired) {
   app.log.warn('ADMIN_PASSWORD está vacío: la app queda abierta, sin cuentas, a cualquiera que llegue a este puerto.');
 }
 await loadUsers();
+await loadSourceSettings();
 
 const OPEN_USER: SessionUser = { name: '', admin: false };
 
@@ -45,6 +55,9 @@ app.addHook('onRequest', async (req, reply) => {
   if (!user) return reply.code(401).send({ error: 'No autorizado' });
   if (path.startsWith('/api/users') && !user.admin) {
     return reply.code(403).send({ error: 'Solo el administrador puede gestionar usuarios' });
+  }
+  if (path.startsWith('/api/settings') && !user.admin) {
+    return reply.code(403).send({ error: 'Solo el administrador puede cambiar los datos del proveedor' });
   }
 });
 
@@ -114,6 +127,19 @@ app.put<{ Params: { name: string }; Body: { password?: string } }>(
 app.delete<{ Params: { name: string } }>('/api/users/:name', (req, reply) =>
   userAction(reply, () => deleteUser(req.params.name)),
 );
+
+// Datos del proveedor: la contraseña nunca se devuelve, solo si está puesta.
+app.get('/api/settings/source', async () => ({ source: publicSource() }));
+
+app.put<{ Body: Record<string, unknown> }>('/api/settings/source', async (req, reply) => {
+  try {
+    const { total } = await setSource(req.body ?? {});
+    return { source: publicSource(), total };
+  } catch (err) {
+    if (err instanceof SourceError) return reply.code(400).send({ error: err.message });
+    throw err;
+  }
+});
 
 const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
 
