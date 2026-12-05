@@ -184,6 +184,15 @@ aside > * + * { margin-top: 0.5rem; }
   border-radius: 0.25rem;
   background: var(--bg);
 }
+.channel .num {
+  flex: none;
+  min-width: 1.8rem;
+  margin-right: 0.45rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: right;
+}
+.channel .num::before { content: attr(data-n); }
 .channel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .fav { flex: none; background: none; color: var(--line); padding: 0.5rem 0.65rem; font-size: 1.2rem; }
@@ -304,6 +313,21 @@ html.tv .channels li.active:hover { background: #1d2a40; }
 .osd-prog { margin: 0.4rem 0 0; font-size: 1.05rem; }
 .osd-prog b { display: inline-block; width: 5.5rem; color: var(--accent); font-weight: 600; }
 .osd-prog .bar { width: 22rem; max-width: 100%; margin: 0.35rem 0 0.4rem 5.5rem; }
+/* Número tecleado o canal al que se va a cambiar. */
+.zap-box {
+  position: fixed;
+  top: 1.5rem;
+  right: 1.5rem;
+  z-index: 20;
+  max-width: 24rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 0.6rem;
+  background: rgba(0, 0, 0, 0.8);
+  color: var(--text);
+  font-size: 1.1rem;
+  pointer-events: none;
+}
+.zap-box strong { font-size: 2.4rem; letter-spacing: 0.1rem; color: var(--accent); }
 @keyframes osd {
   0%, 80% { opacity: 1; }
   100% { opacity: 0; }
