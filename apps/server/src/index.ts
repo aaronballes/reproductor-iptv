@@ -4,7 +4,7 @@ import Fastify, { type FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
-import { getCatalog } from './source.js';
+import { getCatalog, getEpisodes, SECTIONS, type Section } from './source.js';
 import { pipeUpstream, unseal } from './proxy.js';
 import {
   authenticate,
@@ -115,10 +115,13 @@ app.delete<{ Params: { name: string } }>('/api/users/:name', (req, reply) =>
   userAction(reply, () => deleteUser(req.params.name)),
 );
 
-app.get('/api/categories', async (_req, reply) => {
+const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
+
+app.get<{ Querystring: { section?: string } }>('/api/categories', async (req, reply) => {
   try {
     const c = await getCatalog();
-    return { total: c.channels.length, categories: c.categories, loadedAt: c.loadedAt };
+    const section = sectionOf(req.query.section);
+    return { total: c.totals[section], totals: c.totals, categories: c.categories[section], loadedAt: c.loadedAt };
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
   }
@@ -134,7 +137,7 @@ app.post('/api/refresh', async (_req, reply) => {
 });
 
 app.get<{
-  Querystring: { category?: string; q?: string; ids?: string; offset?: string; limit?: string };
+  Querystring: { section?: string; category?: string; q?: string; ids?: string; offset?: string; limit?: string };
 }>('/api/channels', async (req, reply) => {
   let c;
   try {
@@ -143,11 +146,12 @@ app.get<{
     return reply.code(502).send({ error: (err as Error).message });
   }
   const { category, ids } = req.query;
+  const section = sectionOf(req.query.section);
   const q = (req.query.q ?? '').trim().toLowerCase();
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
 
-  let list = c.channels;
+  let list = c.channels.filter((ch) => ch.section === section);
   if (ids !== undefined) {
     const wanted = new Set(ids.split(',').filter(Boolean));
     list = list.filter((ch) => wanted.has(ch.id));
@@ -158,15 +162,40 @@ app.get<{
   return {
     total: list.length,
     // La URL real no sale del servidor.
-    items: list.slice(offset, offset + limit).map(({ url: _url, ...pub }) => pub),
+    items: list.slice(offset, offset + limit).map(({ url: _u, seriesId: _s, episodes: _e, ...pub }) => pub),
   };
 });
 
+// Canales en directo y películas.
 app.get<{ Params: { id: string } }>('/api/stream/:id', async (req, reply) => {
   const c = await getCatalog().catch(() => null);
   const ch = c?.byId.get(req.params.id);
-  if (!ch) return reply.code(404).send({ error: 'Canal no encontrado' });
+  if (!ch || ch.section === 'series') return reply.code(404).send({ error: 'Canal no encontrado' });
   return pipeUpstream(ch.url, req, reply);
+});
+
+async function findSeries(id: string) {
+  const c = await getCatalog().catch(() => null);
+  const s = c?.byId.get(id);
+  return s && s.section === 'series' ? s : null;
+}
+
+app.get<{ Params: { id: string } }>('/api/series/:id', async (req, reply) => {
+  const s = await findSeries(req.params.id);
+  if (!s) return reply.code(404).send({ error: 'Serie no encontrada' });
+  try {
+    const episodes = await getEpisodes(s);
+    return { episodes: episodes.map(({ url: _u, ...pub }) => pub) };
+  } catch {
+    return reply.code(502).send({ error: 'No se pudieron cargar los capítulos de esta serie' });
+  }
+});
+
+app.get<{ Params: { id: string; ep: string } }>('/api/series/:id/:ep', async (req, reply) => {
+  const s = await findSeries(req.params.id);
+  const ep = s && (await getEpisodes(s).catch(() => [])).find((e) => e.id === req.params.ep);
+  if (!ep) return reply.code(404).send({ error: 'Capítulo no encontrado' });
+  return pipeUpstream(ep.url, req, reply);
 });
 
 app.get<{ Querystring: { t?: string } }>('/api/proxy', async (req, reply) => {

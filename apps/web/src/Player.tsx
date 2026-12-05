@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
-import type { Channel } from './api';
+import type { Media } from './api';
 
-export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }) {
+export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
@@ -11,19 +11,26 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
 
   useEffect(() => {
     const video = ref.current;
-    if (!video || !channel) return;
+    if (!video || !media) return;
     setError('');
     setBlocked(false);
-    const src = `/api/stream/${channel.id}`;
-    const fail = () => setError('No se puede reproducir este canal ahora mismo.');
+    const { src, live } = media;
+    const fail = () =>
+      setError(live ? 'No se puede reproducir este canal ahora mismo.' : 'No se puede reproducir este vídeo ahora mismo.');
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
       if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
     };
     let cleanup = () => {};
 
-    if (channel.kind === 'hls' && Hls.isSupported()) {
-      const hls = new Hls({ liveSyncDurationCount: 3 });
+    if (media.kind === 'file') {
+      // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
+      video.src = src;
+      video.addEventListener('error', fail);
+      play();
+      cleanup = () => video.removeEventListener('error', fail);
+    } else if (media.kind === 'hls' && Hls.isSupported()) {
+      const hls = new Hls(live ? { liveSyncDurationCount: 3 } : {});
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
@@ -33,14 +40,14 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, play);
       cleanup = () => hls.destroy();
-    } else if (channel.kind === 'hls') {
+    } else if (media.kind === 'hls') {
       // Safari reproduce HLS de forma nativa.
       video.src = src;
       video.addEventListener('error', fail);
       play();
       cleanup = () => video.removeEventListener('error', fail);
     } else if (mpegts.isSupported()) {
-      const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: src });
+      const p = mpegts.createPlayer({ type: 'mpegts', isLive: live, url: src });
       p.on(mpegts.Events.ERROR, fail);
       p.attachMediaElement(video);
       p.load();
@@ -55,7 +62,7 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
       video.removeAttribute('src');
       video.load();
     };
-  }, [channel]);
+  }, [media]);
 
   useEffect(() => {
     if (!blocked) return;
@@ -76,8 +83,8 @@ export function Player({ channel, tv }: { channel: Channel | null; tv: boolean }
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv} playsInline tabIndex={-1} />
-      {!channel && <p className="player-msg">Elige un canal para empezar</p>}
-      {channel && blocked && !error && (
+      {!media && <p className="player-msg">Elige un canal para empezar</p>}
+      {media && blocked && !error && (
         <p className="player-msg">{tv ? 'Pulsa OK para reproducir' : 'Pulsa para reproducir'}</p>
       )}
       {error && <p className="player-msg error">{error}</p>}

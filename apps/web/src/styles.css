@@ -227,3 +227,36 @@ html.tv .channels li.active:hover { background: #1d2a40; }
   0%, 80% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* ---- Canales, películas y series ---- */
+
+.sections { display: flex; }
+.sections .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sections .tab + .tab { margin-left: 0.35rem; }
+.sections .tab.on { background: #1d2a40; color: var(--text); border-color: var(--accent); }
+html.tv .sections .tab:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+
+.series-head { display: flex; align-items: center; }
+.series-head strong { flex: 1; min-width: 0; margin-left: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.episodes .epnum {
+  flex: none;
+  width: 2.2rem;
+  margin-right: 0.65rem;
+  color: var(--muted);
+  text-align: right;
+}
+html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
+
+.osd .time { display: block; color: var(--text); font-size: 1rem; }

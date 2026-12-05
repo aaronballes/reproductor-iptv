@@ -1,9 +1,31 @@
+export type Section = 'live' | 'movie' | 'series';
+export type Kind = 'hls' | 'mpegts' | 'file';
+
 export interface Channel {
   id: string;
   name: string;
   logo: string;
   category: string;
-  kind: 'hls' | 'mpegts';
+  section: Section;
+  kind: Kind;
+}
+
+export interface Episode {
+  id: string;
+  name: string;
+  season: number;
+  episode: number;
+  kind: Kind;
+}
+
+/** Lo que está sonando: un canal, una película o un capítulo. */
+export interface Media {
+  id: string;
+  name: string;
+  kind: Kind;
+  src: string;
+  /** En directo se cambia de canal con el mando; lo demás se puede adelantar y pausar. */
+  live: boolean;
 }
 
 export interface Category {
@@ -50,9 +72,14 @@ export const api = {
     call<{ users: Account[] }>(`/api/users/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   logout: () => call<{ ok: true }>('/api/logout', { method: 'POST' }),
   refresh: () => call<{ total: number }>('/api/refresh', { method: 'POST' }),
-  categories: () => call<{ total: number; categories: Category[] }>('/api/categories'),
-  channels: (p: { category?: string; q?: string; ids?: string[]; offset?: number }) => {
+  categories: (section: Section) =>
+    call<{ total: number; totals: Record<Section, number>; categories: Category[] }>(
+      `/api/categories?section=${section}`,
+    ),
+  series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
+  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number }) => {
     const qs = new URLSearchParams();
+    qs.set('section', p.section);
     if (p.category) qs.set('category', p.category);
     if (p.q) qs.set('q', p.q);
     if (p.ids) qs.set('ids', p.ids.join(','));

@@ -4,8 +4,8 @@ Aplicación web para ver los canales de una suscripción IPTV propia desde el na
 (ordenador, móvil y tele), instalable como app (PWA).
 
 > Estado: **fases 0–2 hechas** (lista de canales, buscador, favoritos, reproductor y cuentas de usuario).
-> Incluye modo tele para manejarla con el mando.
-> Pendiente: guía de programación, PWA instalable y películas/series.
+> Incluye modo tele para manejarla con el mando, y películas y series si el proveedor las ofrece.
+> Pendiente: guía de programación y PWA instalable.
 
 ## Puesta en marcha
 
@@ -75,6 +75,25 @@ Para probar: `npm test` (usa un proveedor falso local; necesita `ffmpeg` y Playw
 | ◀ | Pantalla completa | Volver a la lista |
 | Canal + / − | Cambiar de canal | Cambiar de canal |
 | Atrás | Pantalla completa | Volver a la lista |
+
+Viendo una película o un capítulo: ◀ ▶ retroceden y adelantan 10 segundos, OK pausa y
+reanuda, y ▲ ▼ o Atrás vuelven a la lista. En una serie, Atrás vuelve de los capítulos a la
+lista de series.
+
+### Películas y series
+
+Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.
+
+- Con Xtream Codes se cargan las películas y series del proveedor con sus categorías; los
+  capítulos de una serie se piden al abrirla, separados por temporadas.
+- Con una lista M3U, las entradas con `/movie/` en la dirección o que son archivos de vídeo
+  (`.mp4`, `.mkv`…) van a Películas, y las que tienen `/series/` y un nombre del tipo
+  `S01 E02` se agrupan como capítulos de su serie.
+- El vídeo pasa por el servidor igual que los canales, así que tampoco aquí ve el navegador
+  tus credenciales. Se puede adelantar y retroceder.
+- Lo reproduce el propio navegador: algunos archivos con formatos que el navegador no admite
+  (por ejemplo sonido AC3/DTS o vídeo HEVC en algunos aparatos) pueden verse sin sonido o no
+  verse.
 
 Funciona con el navegador de teles Samsung (Tizen), LG (webOS), Android TV / Google TV y
 Fire TV. Se genera una versión del código para navegadores antiguos (Chrome 53 en adelante,
