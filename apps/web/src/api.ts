@@ -6,6 +6,13 @@ export interface Channel {
   kind: 'hls' | 'mpegts';
 }
 
+export interface Programme {
+  start: number;
+  stop: number;
+  title: string;
+  desc: string;
+}
+
 export interface Category {
   name: string;
   count: number;
@@ -51,6 +58,10 @@ export const api = {
   logout: () => call<{ ok: true }>('/api/logout', { method: 'POST' }),
   refresh: () => call<{ total: number }>('/api/refresh', { method: 'POST' }),
   categories: () => call<{ total: number; categories: Category[] }>('/api/categories'),
+  epg: (ids: string[], limit = 2) =>
+    call<{ available: boolean; guide: Record<string, Programme[]> }>(
+      `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
+    ),
   channels: (p: { category?: string; q?: string; ids?: string[]; offset?: number }) => {
     const qs = new URLSearchParams();
     if (p.category) qs.set('category', p.category);

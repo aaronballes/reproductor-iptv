@@ -4,8 +4,8 @@ Aplicación web para ver los canales de una suscripción IPTV propia desde el na
 (ordenador, móvil y tele), instalable como app (PWA).
 
 > Estado: **fases 0–2 hechas** (lista de canales, buscador, favoritos, reproductor y cuentas de usuario).
-> Incluye modo tele para manejarla con el mando.
-> Pendiente: guía de programación, PWA instalable y películas/series.
+> Incluye modo tele para manejarla con el mando y guía de programación.
+> Pendiente: PWA instalable y películas/series.
 
 ## Puesta en marcha
 
@@ -58,6 +58,20 @@ Para probar: `npm test` (usa un proveedor falso local; necesita `ffmpeg` y Playw
 - Favoritos y último canal son propios de cada usuario (se guardan en su navegador).
 - Si la app va a ser accesible desde fuera de casa, ponla detrás de HTTPS (por ejemplo con
   Caddy o un túnel): sin él las contraseñas viajan en claro.
+
+### Guía de programación
+
+Si el proveedor ofrece guía (formato XMLTV), la app la descarga sola: la de la cabecera de la
+lista M3U (`url-tvg`) o la del servidor Xtream. Para usar otra, pon su dirección en
+`IPTV_EPG_URL` en `.env` (también vale comprimida, `.xml.gz`).
+
+- En la lista, cada canal muestra el programa que se emite ahora y una barra de lo que lleva.
+- Arriba aparece lo que echan en el canal actual, y el botón **Guía** abre su programación.
+- En la tele, al cambiar de canal se ve qué echan ahora y después.
+
+Los canales se buscan en la guía por su identificador (`tvg-id` o `epg_channel_id`) y, si no lo
+tienen, por el nombre. La guía se renueva con la lista (`IPTV_REFRESH_HOURS`) y con el botón
+«Actualizar lista». El servidor solo guarda en memoria desde dos horas antes hasta dos días después.
 
 ### En una Smart TV
 
@@ -115,7 +129,7 @@ Hace falta un servidor intermedio, no basta con una web estática, por tres moti
 | Frontend | React + Vite + TypeScript | Rápido de desarrollar, buen soporte PWA |
 | Vídeo | `hls.js` (HLS) y `mpegts.js` (MPEG-TS) | Cubren los dos formatos habituales en IPTV |
 | Backend | Node + Fastify + TypeScript | Mismo lenguaje en todo el proyecto, buen streaming |
-| Datos | Memoria + `localStorage` (SQLite cuando llegue el EPG) | La lista se cachea en el servidor; favoritos y último canal, en el navegador |
+| Datos | Memoria + `localStorage` | Lista y guía se cachean en el servidor; favoritos y último canal, en el navegador |
 | Conversión (opcional) | `ffmpeg` | Solo si algún canal usa un códec que el navegador no admite |
 | Despliegue | Docker Compose | Un solo comando en un mini PC, Raspberry Pi, NAS o VPS |
 
@@ -145,7 +159,7 @@ tiene que ser una máquina propia o un VPS con ancho de banda suficiente.
 | 1 ✅ | Importar la lista y mostrar canales por categoría con buscador | Se ven todos los canales de la cuenta con su logo |
 | 2 ✅ | Reproductor (HLS + MPEG-TS) a través del proxy | Se reproduce un canal en Chrome, Safari de iPhone y Android |
 | 3 (parcial) | Favoritos ✅, último canal visto ✅, cambio rápido | Se puede usar a diario sin pasar por la lista completa |
-| 4 | Guía de programación (EPG) | Cada canal muestra "ahora" y "después" |
+| 4 ✅ | Guía de programación (EPG) | Cada canal muestra "ahora" y "después" |
 | 5 (parcial) | Mando/teclado para tele ✅, PWA instalable | Se instala en el móvil y se maneja con las flechas |
 | 6 | Películas y series (VOD), si la cuenta las tiene | Catálogo con carátulas y reanudación |
 

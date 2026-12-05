@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, Unauthorized, type Category, type Channel, type User } from './api';
+import { api, Unauthorized, type Category, type Channel, type Programme, type User } from './api';
+import { Guide, hhmm, onAir, progress } from './Guide';
 import { Users } from './Users';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
@@ -90,6 +91,10 @@ function Main({
   onLogout: () => void;
 }) {
   const [showUsers, setShowUsers] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
+  const [epg, setEpg] = useState<Record<string, Programme[]>>({});
+  const [now, setNow] = useState(Date.now);
   const [tv, setTv] = useState(detectTv);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
@@ -158,6 +163,40 @@ function Main({
       .then((r) => setItems((prev) => [...prev, ...r.items]))
       .catch(guard);
 
+  // La hora avanza sola para que el programa y la barra de progreso estén al día.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Se pide la guía de los canales que faltan o cuyo programa ya ha terminado.
+  const guideIds = useMemo(() => {
+    const ids = items.map((ch) => ch.id);
+    if (current && ids.indexOf(current.id) < 0) ids.push(current.id);
+    return ids;
+  }, [items, current]);
+  const epgRequested = useMemo(() => new Map<string, number>(), []);
+  useEffect(() => {
+    const t = Date.now();
+    const missing = guideIds.filter((id) => {
+      const next = onAir(epg[id], t);
+      if (next.live && next.next) return false;
+      // Sin datos, se vuelve a preguntar como mucho cada 10 minutos.
+      return t - (epgRequested.get(id) ?? 0) > 10 * 60_000;
+    });
+    if (missing.length === 0) return;
+    for (const id of missing) epgRequested.set(id, t);
+    for (let i = 0; i < missing.length; i += 200) {
+      api
+        .epg(missing.slice(i, i + 200))
+        .then((r) => setEpg((prev) => ({ ...prev, ...r.guide })))
+        .catch((e) => e instanceof Unauthorized && onLogout());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideIds, now]);
+
+  const air = current ? onAir(epg[current.id], now) : { live: undefined, next: undefined };
+
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
 
@@ -220,14 +259,14 @@ function Main({
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || showUsers) return;
+    if (!tv || watching || showUsers || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, items]);
+  }, [tv, watching, showUsers, showGuide, items]);
 
   const tabs = [
     { name: ALL, count: total },
@@ -239,7 +278,15 @@ function Main({
     <div className={watching ? 'app watching' : 'app'}>
       <header>
         <strong>Reproductor IPTV</strong>
-        <span className="now">{current ? current.name : ''}</span>
+        <span className="now">
+          {current ? current.name : ''}
+          {air.live && <span className="now-prog"> · {air.live.title}</span>}
+        </span>
+        {current && (
+          <button className="ghost" title="Programación del canal actual" onClick={() => setShowGuide(true)}>
+            Guía
+          </button>
+        )}
         <button
           className="ghost"
           title="Volver a descargar la lista del proveedor"
@@ -273,6 +320,19 @@ function Main({
         {watching && current && (
           <div className="osd" key={current.id}>
             <strong>{current.name}</strong>
+            {air.live && (
+              <p className="osd-prog">
+                <b>Ahora</b> {hhmm(air.live.start)} {air.live.title}
+                <span className="bar">
+                  <span style={{ width: `${progress(air.live, now)}%` }} />
+                </span>
+              </p>
+            )}
+            {air.next && (
+              <p className="osd-prog">
+                <b>Después</b> {hhmm(air.next.start)} {air.next.title}
+              </p>
+            )}
             <span>▲▼ cambiar de canal · OK lista de canales</span>
           </div>
         )}
@@ -310,7 +370,7 @@ function Main({
                   ) : (
                     <span className="nologo" />
                   )}
-                  <span className="name">{ch.name}</span>
+                  <ChannelInfo name={ch.name} list={epg[ch.id]} now={now} />
                 </button>
                 <button
                   className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
@@ -338,7 +398,29 @@ function Main({
           {tv && <p className="hint">▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa</p>}
         </aside>
       </main>
+      {showGuide && current && (
+        <Guide channel={current} onClose={() => setShowGuide(false)} onExpired={onLogout} />
+      )}
       {showUsers && <Users onClose={() => setShowUsers(false)} onExpired={onLogout} />}
     </div>
+  );
+}
+
+function ChannelInfo({ name, list, now }: { name: string; list?: Programme[]; now: number }) {
+  const { live } = onAir(list, now);
+  return (
+    <span className="info">
+      <span className="name">{name}</span>
+      {live && (
+        <span className="prog">
+          <span className="prog-title">
+            {hhmm(live.start)} {live.title}
+          </span>
+          <span className="bar">
+            <span style={{ width: `${progress(live, now)}%` }} />
+          </span>
+        </span>
+      )}
+    </span>
   );
 }

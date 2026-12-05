@@ -163,7 +163,7 @@ aside > * + * { margin-top: 0.5rem; }
 
 .more { background: var(--line); color: var(--text); }
 
-dialog.users {
+dialog.panel {
   width: 34rem;
   max-width: 94%;
   padding: 1.25rem;
@@ -172,15 +172,58 @@ dialog.users {
   background: var(--panel);
   color: var(--text);
 }
-dialog.users::backdrop { background: rgba(0, 0, 0, 0.6); }
-dialog.users h2 { margin: 0 0 0.75rem; font-size: 1.2rem; }
-dialog.users ul { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 40vh; overflow-y: auto; }
+dialog.panel::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog.panel h2 { margin: 0 0 0.75rem; font-size: 1.2rem; }
+dialog.panel ul { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 40vh; overflow-y: auto; }
 dialog.users li { display: flex; align-items: center; padding: 0.25rem 0; border-bottom: 1px solid var(--line); }
 dialog.users li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 dialog.users form { margin-bottom: 0.75rem; }
 dialog.users form > * + * { margin-top: 0.5rem; }
 dialog.users form button { display: block; width: 100%; }
-dialog.users .close { display: block; margin: 0.75rem 0 0 auto; }
+dialog.panel .close { display: block; margin: 0.75rem 0 0 auto; }
+
+/* Guía de programación */
+.channel .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.channel .prog { display: block; margin-top: 0.15rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.prog-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { display: block; height: 0.2rem; margin-top: 0.2rem; border-radius: 0.1rem; background: var(--line); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+html.tv .channel:focus .prog { color: var(--on-accent); }
+html.tv .channel:focus .bar { background: rgba(0, 0, 0, 0.25); }
+html.tv .channel:focus .bar > span { background: var(--on-accent); }
+header .now-prog { color: var(--text); }
+
+dialog.guide { width: 40rem; }
+dialog.guide ul { max-height: 60vh; }
+dialog.guide li + li { margin-top: 0.25rem; }
+.prog-row {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.prog-row:hover { background: var(--line); }
+.prog-row.live { background: #1d2a40; }
+.prog-row .time { display: block; color: var(--muted); font-size: 0.8rem; }
+.prog-row .title { display: block; font-weight: 600; }
+.prog-row em { font-style: normal; color: var(--accent); }
+.prog-row .desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.prog-row.open .desc { display: block; }
+html.tv .prog-row:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+html.tv .prog-row:focus .time,
+html.tv .prog-row:focus .desc,
+html.tv .prog-row:focus em { color: var(--on-accent); }
 
 /* Móvil: vídeo arriba y lista debajo. */
 @media (max-width: 800px) {
@@ -222,7 +265,10 @@ html.tv .channels li.active:hover { background: #1d2a40; }
   animation: osd 5s forwards;
 }
 .osd strong { display: block; font-size: 1.5rem; }
-.osd span { color: var(--muted); font-size: 0.85rem; }
+.osd > span { color: var(--muted); font-size: 0.85rem; }
+.osd-prog { margin: 0.4rem 0 0; font-size: 1.05rem; }
+.osd-prog b { display: inline-block; width: 5.5rem; color: var(--accent); font-weight: 600; }
+.osd-prog .bar { width: 22rem; max-width: 100%; margin: 0.35rem 0 0.4rem 5.5rem; }
 @keyframes osd {
   0%, 80% { opacity: 1; }
   100% { opacity: 0; }

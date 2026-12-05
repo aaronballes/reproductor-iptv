@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
 import { getCatalog } from './source.js';
 import { pipeUpstream, unseal } from './proxy.js';
+import { getGuide, upcoming, type Programme } from './epg.js';
 import {
   authenticate,
   createUser,
@@ -127,6 +128,8 @@ app.get('/api/categories', async (_req, reply) => {
 app.post('/api/refresh', async (_req, reply) => {
   try {
     const c = await getCatalog(true);
+    // La guía puede tardar en bajar: se renueva en segundo plano.
+    void getGuide(true);
     return { total: c.channels.length };
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
@@ -158,8 +161,24 @@ app.get<{
   return {
     total: list.length,
     // La URL real no sale del servidor.
-    items: list.slice(offset, offset + limit).map(({ url: _url, ...pub }) => pub),
+    items: list.slice(offset, offset + limit).map(({ url: _url, epgId: _e, ...pub }) => pub),
   };
+});
+
+// Guía de programación de varios canales: lo que se emite ahora y lo siguiente.
+app.get<{ Querystring: { ids?: string; limit?: string } }>('/api/epg', async (req) => {
+  const c = await getCatalog().catch(() => null);
+  const g = c && (await getGuide());
+  const guide: Record<string, Programme[]> = {};
+  if (!c || !g) return { available: false, guide };
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 2));
+  const ids = (req.query.ids ?? '').split(',').filter(Boolean).slice(0, 500);
+  for (const id of ids) {
+    const ch = c.byId.get(id);
+    const list = ch ? upcoming(g, ch, limit) : [];
+    if (list.length) guide[id] = list;
+  }
+  return { available: true, guide };
 });
 
 app.get<{ Params: { id: string } }>('/api/stream/:id', async (req, reply) => {

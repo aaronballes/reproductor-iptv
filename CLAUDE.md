@@ -6,9 +6,9 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
 ## Estructura
 
 - `apps/server` — Node + Fastify + TypeScript.
-  - `source.ts` carga y cachea la lista · `proxy.ts` proxy de vídeo y reescritura de HLS
+  - `source.ts` carga y cachea la lista · `epg.ts` guía XMLTV · `proxy.ts` proxy de vídeo y reescritura de HLS
   - `users.ts` cuentas y sesiones · `index.ts` rutas de la API · `config.ts` variables de entorno
-- `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo,
+- `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo, `Guide.tsx` guía,
   `Users.tsx` gestión de usuarios, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
 
