@@ -28,6 +28,13 @@ export interface Media {
   live: boolean;
 }
 
+export interface Programme {
+  start: number;
+  stop: number;
+  title: string;
+  desc: string;
+}
+
 export interface Category {
   name: string;
   count: number;
@@ -95,6 +102,10 @@ export const api = {
   categories: (section: Section) =>
     call<{ total: number; totals: Record<Section, number>; categories: Category[] }>(
       `/api/categories?section=${section}`,
+    ),
+  epg: (ids: string[], limit = 2) =>
+    call<{ available: boolean; guide: Record<string, Programme[]> }>(
+      `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
     ),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
   channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number }) => {

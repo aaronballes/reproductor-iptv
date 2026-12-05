@@ -6,10 +6,12 @@ import {
   type Channel,
   type Episode,
   type Media,
+  type Programme,
   type Section,
   type User,
 } from './api';
 import { Users } from './Users';
+import { Guide, hhmm, onAir, progress } from './Guide';
 import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
@@ -145,6 +147,11 @@ function Main({
 }) {
   const [showUsers, setShowUsers] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
+  const [epg, setEpg] = useState<Record<string, Programme[]>>({});
+  const [now, setNow] = useState(Date.now);
+  const epgRequested = useMemo(() => new Map<string, number>(), []);
   const [tv, setTv] = useState(detectTv);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
@@ -349,14 +356,50 @@ function Main({
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || showUsers || showSource) return;
+    if (!tv || watching || showUsers || showSource || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, showSource, items, open, browsing]);
+  }, [tv, watching, showUsers, showSource, showGuide, items, open, browsing]);
+
+  // La hora avanza sola para que el programa y la barra de progreso estén al día.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // La guía solo existe para los canales en directo (no para películas ni capítulos).
+  const liveCurrent = current && current.live && current.id.indexOf('/') < 0 ? current : null;
+  const guideIds = useMemo(() => {
+    const ids = section === 'live' ? items.map((ch) => ch.id) : [];
+    if (liveCurrent && ids.indexOf(liveCurrent.id) < 0) ids.push(liveCurrent.id);
+    return ids;
+  }, [section, items, liveCurrent?.id]);
+
+  // Se pide la guía de los canales que faltan o cuyo programa ya ha terminado.
+  useEffect(() => {
+    const t = Date.now();
+    const missing = guideIds.filter((id) => {
+      const air = onAir(epg[id], t);
+      if (air.live && air.next) return false;
+      // Sin datos, se vuelve a preguntar como mucho cada 10 minutos.
+      return t - (epgRequested.get(id) ?? 0) > 10 * 60_000;
+    });
+    if (missing.length === 0) return;
+    for (const id of missing) epgRequested.set(id, t);
+    for (let i = 0; i < missing.length; i += 200) {
+      api
+        .epg(missing.slice(i, i + 200))
+        .then((r) => setEpg((prev) => ({ ...prev, ...r.guide })))
+        .catch((e) => e instanceof Unauthorized && onLogout());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideIds, now]);
+
+  const air = liveCurrent ? onAir(epg[liveCurrent.id], now) : { live: undefined, next: undefined };
 
   const tabs = [
     { name: ALL, count: total },
@@ -371,7 +414,15 @@ function Main({
     <div className={watching ? 'app watching' : 'app'}>
       <header>
         <strong>Reproductor IPTV</strong>
-        <span className="now">{current ? current.name : ''}</span>
+        <span className="now">
+          {current ? current.name : ''}
+          {air.live && <span className="now-prog"> · {air.live.title}</span>}
+        </span>
+        {liveCurrent && (
+          <button className="ghost" title="Programación del canal actual" onClick={() => setShowGuide(true)}>
+            Guía
+          </button>
+        )}
         <button
           className="ghost"
           title="Volver a descargar la lista del proveedor"
@@ -380,6 +431,9 @@ function Main({
               .refresh()
               .then(() => {
                 setOpen(null);
+                // Los números de canal pueden cambiar: la guía se vuelve a pedir.
+                setEpg({});
+                epgRequested.clear();
                 return loadCategories();
               })
               .catch(guard)
@@ -418,6 +472,19 @@ function Main({
         {watching && current && current.live && (
           <div className="osd" key={current.id}>
             <strong>{current.name}</strong>
+            {air.live && (
+              <p className="osd-prog">
+                <b>Ahora</b> {hhmm(air.live.start)} {air.live.title}
+                <span className="bar">
+                  <span style={{ width: `${progress(air.live, now)}%` }} />
+                </span>
+              </p>
+            )}
+            {air.next && (
+              <p className="osd-prog">
+                <b>Después</b> {hhmm(air.next.start)} {air.next.title}
+              </p>
+            )}
             <span>▲▼ cambiar de canal · OK lista de canales</span>
           </div>
         )}
@@ -549,7 +616,7 @@ function Main({
                       ) : (
                         <span className="nologo" />
                       )}
-                      <span className="name">{ch.name}</span>
+                      <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
                     </button>
                     <button
                       className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
@@ -595,6 +662,9 @@ function Main({
           )}
         </aside>
       </main>
+      {showGuide && liveCurrent && (
+        <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={onLogout} />
+      )}
       {showUsers && <Users onClose={() => setShowUsers(false)} onExpired={onLogout} />}
       {showSource && (
         <SourceSettings
@@ -604,10 +674,31 @@ function Main({
             // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
             setCurrent(null);
             setCategory(section === 'live' ? ALL : PICK);
+            setEpg({});
+            epgRequested.clear();
             void loadCategories();
           }}
         />
       )}
     </div>
+  );
+}
+
+function ChannelInfo({ name, list, now }: { name: string; list?: Programme[]; now: number }) {
+  const { live } = onAir(list, now);
+  return (
+    <span className="info">
+      <span className="name">{name}</span>
+      {live && (
+        <span className="prog">
+          <span className="prog-title">
+            {hhmm(live.start)} {live.title}
+          </span>
+          <span className="bar">
+            <span style={{ width: `${progress(live, now)}%` }} />
+          </span>
+        </span>
+      )}
+    </span>
   );
 }

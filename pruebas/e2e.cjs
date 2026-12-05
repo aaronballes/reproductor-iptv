@@ -32,9 +32,25 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await login(admin, 'admin', 'adminadmin');
   await admin.waitForSelector('.channels li');
   check('el administrador ve los 3 canales', (await admin.locator('.channels li').count()) === 3);
+  const progOf = (page, name) => page.locator('.channels li', { hasText: name }).locator('.prog-title').textContent({ timeout: 10000 }).catch(() => '');
+  check('guía: la lista muestra el programa de ahora (Xtream)', /Gran Premio/.test(await progOf(admin, 'Canal Uno HD')));
+  check('guía: encuentra por el nombre los canales sin identificador de guía', /Debate & actualidad/.test(await progOf(admin, 'Canal Dos')));
+  check('guía: un canal sin guía no muestra programa', (await admin.locator('.channels li', { hasText: 'Canal Roto' }).locator('.prog').count()) === 0);
   await admin.click('text=Canal Uno HD');
   check('reproduce el directo de Xtream en MPEG-TS, una sola conexión continua', await plays(admin)
     && (await (await admin.request.get(`${XTREAM}/api/channels?ids=1`)).json()).items[0].kind === 'mpegts');
+  check('guía: la cabecera muestra el programa del canal actual', /Gran Premio/.test(await admin.textContent('header .now')));
+  await admin.click('header >> text=Guía');
+  await admin.waitForSelector('dialog.guide .prog-row');
+  const rows = await admin.locator('dialog.guide .prog-row .title').allTextContents();
+  check('guía: la programación del canal muestra lo de ahora y lo siguiente, no lo ya emitido', rows.length === 2 && /Gran Premio/.test(rows[0]) && /Tertulia deportiva/.test(rows[1]));
+  const horas = await admin.locator('dialog.guide .prog-row .time').allTextContents();
+  check('guía: las horas de otra zona horaria se convierten bien', horas[0].split('–')[1] === horas[1].split('–')[0]);
+  await admin.click('dialog.guide >> text=Cerrar');
+  const anon = await (await browser.newContext()).request.get(`${XTREAM}/api/epg?ids=1`);
+  check('guía: sin sesión no se puede consultar', anon.status() === 401);
+  const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
+  check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   await admin.fill('input[type=search]', 'dos');
@@ -174,7 +190,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tv.waitForSelector('.channels li');
   const focused = () => tv.evaluate(() => {
     const el = document.activeElement;
-    return `${el.className || el.tagName.toLowerCase()}:${(el.textContent || el.placeholder || '').trim()}`;
+    // El programa de la guía que se ve debajo del nombre no cuenta.
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll('.prog').forEach((p) => p.remove());
+    return `${el.className || el.tagName.toLowerCase()}:${(copy.textContent || el.placeholder || '').trim()}`;
   });
   const watching = () => tv.evaluate(() => document.querySelector('.app').classList.contains('watching'));
   const press = async (key) => { await tv.keyboard.press(key); await tv.waitForTimeout(150); };
@@ -182,9 +201,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: se activa sola y enfoca el primer canal', (await tv.evaluate(() => document.documentElement.classList.contains('tv'))) && (await focused()) === 'channel:Canal HLS');
   await press('ArrowDown');
   check('tele: flecha abajo pasa al canal siguiente', (await focused()) === 'channel:Canal TS');
+  check('tele: la lista muestra el programa de ahora (guía comprimida de la M3U)', /Telediario/.test(await tv.evaluate(() => document.activeElement.textContent)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-lista.png` });
   await press('Enter');
   check('tele: OK pone el canal a pantalla completa', (await watching()) && (await plays(tv)));
+  const osd = await tv.textContent('.osd');
+  check('tele: al ver un canal se ve qué echan ahora y después', /Ahora.*Telediario/.test(osd) && /Después.*El tiempo/.test(osd));
   await press('ArrowUp');
   check('tele: flecha arriba cambia de canal viendo la tele', (await tv.textContent('.osd strong')) === 'Canal HLS' && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-viendo.png` });
@@ -206,6 +228,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const onTab = (await focused()).startsWith('tab');
   await press('ArrowUp');
   check('tele: se llega con las flechas a categorías, buscador, secciones y botones de arriba', onSelect === 'SELECT' && onTab && (await focused()).startsWith('ghost:'));
+
+  await tv.focus('header >> text=Guía');
+  await press('Enter');
+  await tv.waitForSelector('dialog.guide .prog-row');
+  await press('ArrowUp');
+  const enGuia = await focused();
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-guia.png` });
+  await press('Escape');
+  check('tele: la guía del canal se abre y se recorre con el mando', enGuia.startsWith('prog-row') && (await tv.locator('dialog[open]').count()) === 0);
 
   // Películas y series con el mando.
   const pressUntil = async (key, want, max = 10) => {

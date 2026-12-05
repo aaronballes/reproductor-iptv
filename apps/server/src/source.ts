@@ -50,6 +50,8 @@ export interface Channel {
   kind: Kind;
   /** URL real del proveedor. Contiene credenciales: nunca se envía al navegador. Vacía en series. */
   url: string;
+  /** Identificador del canal en la guía de programación (tvg-id o epg_channel_id). */
+  epgId?: string;
   /** Directo de Xtream en HLS, para navegadores que no pueden con MPEG-TS (iPhone). */
   hlsUrl?: string;
   /** Series de Xtream: los capítulos se piden al abrirla. */
@@ -65,6 +67,8 @@ interface Catalog {
   byId: Map<string, Channel>;
   categories: Record<Section, { name: string; count: number }[]>;
   totals: Record<Section, number>;
+  /** Dirección de la guía XMLTV. Puede llevar credenciales: nunca se envía al navegador. */
+  epgUrl: string;
   loadedAt: number;
 }
 
@@ -172,7 +176,7 @@ const EPISODE = /^(.*?)[\s._-]*(?:S(\d{1,2})\s*E(\d{1,3})|\b(\d{1,2})x(\d{1,3}))
 export function parseM3u(text: string): Item[] {
   const out: Item[] = [];
   const series = new Map<string, Item>();
-  let pending: { name: string; logo: string; category: string } | null = null;
+  let pending: { name: string; logo: string; category: string; epgId: string } | null = null;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('#EXTINF')) {
@@ -182,6 +186,7 @@ export function parseM3u(text: string): Item[] {
         name: (comma >= 0 ? line.slice(comma + 1).trim() : '') || attr('tvg-name') || 'Sin nombre',
         logo: attr('tvg-logo'),
         category: attr('group-title') || 'Sin categoría',
+        epgId: attr('tvg-id'),
       };
     } else if (line && !line.startsWith('#') && pending) {
       const kind = kindOf(line);
@@ -208,7 +213,8 @@ export function parseM3u(text: string): Item[] {
         });
       } else {
         const section: Section = /\/movie\//i.test(line) || kind === 'file' ? 'movie' : 'live';
-        out.push({ ...pending, section, url: line, kind });
+        const { epgId, ...rest } = pending;
+        out.push(section === 'live' ? { ...pending, section, url: line, kind } : { ...rest, section, url: line, kind });
       }
       pending = null;
     }
@@ -217,6 +223,14 @@ export function parseM3u(text: string): Item[] {
     s.episodes!.sort((a, b) => a.season - b.season || a.episode - b.episode);
   }
   return out;
+}
+
+/** Guía que anuncia la cabecera de la lista: #EXTM3U url-tvg="…" (o x-tvg-url). */
+export function m3uGuideUrl(text: string): string {
+  const head = text.slice(0, 4096).split(/\r?\n/).find((l) => l.trim().startsWith('#EXTM3U')) ?? '';
+  const url = head.match(/(?:url-tvg|x-tvg-url)="([^"]*)"/)?.[1] ?? '';
+  // Algunas listas ponen varias guías separadas por comas: se usa la primera.
+  return url.split(',')[0].trim();
 }
 
 async function getText(url: string): Promise<string> {
@@ -292,6 +306,7 @@ async function loadXtream(src: Source): Promise<Item[]> {
       section: 'live' as const,
       kind: ext === 'ts' ? ('mpegts' as const) : ('hls' as const),
       url: xtreamFile(src, 'live', s.stream_id, ext),
+      epgId: String(s.epg_channel_id ?? ''),
       hlsUrl: xtreamFile(src, 'live', s.stream_id, 'm3u8'),
     })),
     ...movies.map(({ s, category }) => {
@@ -322,9 +337,15 @@ async function load(source: Source): Promise<Catalog> {
     throw new Error('Todavía no hay proveedor configurado. El administrador puede añadirlo en el botón "Proveedor".');
   }
   let items: Item[];
-  if (source.kind === 'xtream') items = await loadXtream(source);
-  else {
-    items = parseM3u(await getText(source.m3u));
+  let epgUrl = '';
+  if (source.kind === 'xtream') {
+    items = await loadXtream(source);
+    const { host, user, pass } = source;
+    epgUrl = `${host}/xmltv.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
+  } else {
+    const text = await getText(source.m3u);
+    items = parseM3u(text);
+    epgUrl = m3uGuideUrl(text);
     if (items.length === 0) throw new Error('La dirección no contiene una lista de canales válida. Revísala.');
   }
 
@@ -349,6 +370,7 @@ async function load(source: Source): Promise<Catalog> {
     byId: new Map(channels.map((c) => [c.id, c])),
     categories,
     totals,
+    epgUrl: config.epgUrl || epgUrl,
     loadedAt: Date.now(),
   };
 }
