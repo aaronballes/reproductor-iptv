@@ -188,16 +188,17 @@ app.get<{
   return {
     total: list.length,
     // La URL real no sale del servidor.
-    items: list.slice(offset, offset + limit).map(({ url: _u, seriesId: _s, episodes: _e, ...pub }) => pub),
+    items: list.slice(offset, offset + limit).map(({ url: _u, hlsUrl: _h, seriesId: _s, episodes: _e, ...pub }) => pub),
   };
 });
 
 // Canales en directo y películas.
-app.get<{ Params: { id: string } }>('/api/stream/:id', async (req, reply) => {
+// Con ?f=hls se pide la versión HLS de un directo (para navegadores sin MPEG-TS, como el iPhone).
+app.get<{ Params: { id: string }; Querystring: { f?: string } }>('/api/stream/:id', async (req, reply) => {
   const c = await getCatalog().catch(() => null);
   const ch = c?.byId.get(req.params.id);
   if (!ch || ch.section === 'series') return reply.code(404).send({ error: 'Canal no encontrado' });
-  return pipeUpstream(ch.url, req, reply);
+  return pipeUpstream(req.query.f === 'hls' && ch.hlsUrl ? ch.hlsUrl : ch.url, req, reply);
 });
 
 async function findSeries(id: string) {
