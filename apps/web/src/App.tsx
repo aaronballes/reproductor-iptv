@@ -1,12 +1,68 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, Unauthorized, type Category, type Channel, type User } from './api';
+import {
+  api,
+  Unauthorized,
+  type Category,
+  type Channel,
+  type Episode,
+  type Media,
+  type Programme,
+  type Section,
+  type User,
+} from './api';
 import { Users } from './Users';
+import { Guide, hhmm, onAir, progress } from './Guide';
+import { SourceSettings } from './Source';
 import { channelStep, detectTv, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player } from './Player';
 import { install, onInstallChange } from './instalar';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
+// En películas y series se empieza eligiendo categoría.
+const PICK = '';
+
+const SECTIONS: { id: Section; label: string; search: string; none: string }[] = [
+  { id: 'live', label: 'Canales', search: 'Buscar canal…', none: 'canales' },
+  { id: 'movie', label: 'Películas', search: 'Buscar película…', none: 'películas' },
+  { id: 'series', label: 'Series', search: 'Buscar serie…', none: 'series' },
+];
+
+const SEEK_STEP = 10;
+
+const channelMedia = (ch: Channel): Media => ({
+  id: ch.id,
+  name: ch.name,
+  kind: ch.kind,
+  src: `/api/stream/${ch.id}`,
+  live: ch.section !== 'movie',
+});
+
+const episodeMedia = (s: Channel, ep: Episode): Media => ({
+  id: `${s.id}/${ep.id}`,
+  name: `${s.name} · T${ep.season} E${ep.episode} · ${ep.name}`,
+  kind: ep.kind,
+  src: `/api/series/${s.id}/${ep.id}`,
+  live: false,
+});
+
+/** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
+const normalize = (m: Partial<Media> | null): Media | null =>
+  m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
+
+const clock = (t: number) => {
+  if (!isFinite(t)) return '';
+  const s = Math.floor(t % 60);
+  const m = Math.floor(t / 60) % 60;
+  const h = Math.floor(t / 3600);
+  return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+interface OpenSeries {
+  series: Channel;
+  episodes: Episode[];
+  season: number;
+}
 
 function useStored<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
@@ -91,21 +147,35 @@ function Main({
   onLogout: () => void;
 }) {
   const [showUsers, setShowUsers] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
+  const [epg, setEpg] = useState<Record<string, Programme[]>>({});
+  const [now, setNow] = useState(Date.now);
+  const epgRequested = useMemo(() => new Map<string, number>(), []);
   const [tv, setTv] = useState(detectTv);
   const [canInstall, setCanInstall] = useState(false);
   useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
+  const [section, setSection] = useStored<Section>(`iptv.section.${user.name}`, 'live');
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
-  const [category, setCategory] = useState(ALL);
+  const [loaded, setLoaded] = useState(0);
+  const [category, setCategory] = useState(() => (section === 'live' ? ALL : PICK));
+  // Categoría de la que se viene, para dejar el foco en ella al volver.
+  const [lastCategory, setLastCategory] = useState('');
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Channel[]>([]);
   const [found, setFound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [current, setCurrent] = useStored<Channel | null>(`iptv.current.${user.name}`, null);
+  const [open, setOpen] = useState<OpenSeries | null>(null);
+  const [stored, setCurrent] = useStored<Media | null>(`iptv.current.${user.name}`, null);
+  const current = useMemo(() => normalize(stored), [stored]);
   const [favs, setFavs] = useStored<string[]>(`iptv.favs.${user.name}`, []);
+  // Hace reaparecer el rótulo al adelantar o pausar una película.
+  const [osdTick, setOsdTick] = useState(0);
 
   const guard = useCallback((err: unknown) => {
     if (err instanceof Unauthorized) onLogout();
@@ -113,27 +183,39 @@ function Main({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const info = SECTIONS.find((x) => x.id === section) ?? SECTIONS[0];
+
   const loadCategories = useCallback(() => {
     setError('');
     return api
-      .categories()
+      .categories(section)
       .then((r) => {
         setCategories(r.categories);
         setTotal(r.total);
+        setLoaded((n) => n + 1);
       })
       .catch(guard);
-  }, [guard]);
+  }, [guard, section]);
 
   useEffect(() => {
     void loadCategories();
   }, [loadCategories]);
 
+  const changeSection = (next: Section) => {
+    if (next === section) return;
+    setSection(next);
+    setCategory(next === 'live' ? ALL : PICK);
+    setQ('');
+    setItems([]);
+    setOpen(null);
+  };
+
   const query = useMemo(() => {
-    if (category === FAVS) return { ids: favs, q };
-    return { category: category === ALL ? undefined : category, q };
+    if (category === FAVS) return { section, ids: favs, q };
+    return { section, category: category === ALL || category === PICK ? undefined : category, q };
     // Los favoritos solo cambian la consulta cuando se está viendo esa lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, q, category === FAVS ? favs : null]);
+  }, [section, category, q, category === FAVS ? favs : null]);
 
   useEffect(() => {
     let stale = false;
@@ -153,7 +235,7 @@ function Main({
       stale = true;
       clearTimeout(t);
     };
-  }, [query, guard, total]);
+  }, [query, guard, loaded]);
 
   const more = () =>
     api
@@ -164,20 +246,45 @@ function Main({
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
 
+  const browsing = section !== 'live' && category === PICK && !q;
+
+  const pickCategory = (name: string) => {
+    setLastCategory(name);
+    setItems([]);
+    setCategory(name);
+  };
+
+  const play = (m: Media) => {
+    setCurrent(m);
+    if (tv) setWatching(true);
+  };
+
+  const openSeries = (s: Channel) => {
+    setError('');
+    api
+      .series(s.id)
+      .then((r) => {
+        const playing = r.episodes.find((ep) => current?.id === `${s.id}/${ep.id}`);
+        const first = playing ?? r.episodes[0];
+        setOpen({ series: s, episodes: r.episodes, season: first ? first.season : 1 });
+      })
+      .catch(guard);
+  };
+
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
     if (!tv) setWatching(false);
   }, [tv]);
 
-  // Cambia al canal anterior o siguiente de la lista que se está viendo.
+  // Cambia al canal anterior o siguiente de la lista de canales que se está viendo.
   const zap = useCallback(
     (step: number) => {
-      if (items.length === 0) return;
+      if (section !== 'live' || items.length === 0 || (current && !current.live)) return;
       const i = items.findIndex((ch) => ch.id === current?.id);
       const next = i < 0 ? 0 : (i + step + items.length) % items.length;
-      setCurrent(items[next]);
+      setCurrent(channelMedia(items[next]));
     },
-    [items, current, setCurrent],
+    [section, items, current, setCurrent],
   );
 
   useEffect(() => {
@@ -187,6 +294,22 @@ function Main({
       const dir = keyDir(e);
       const step = channelStep(e);
 
+      if (watching && !dialog && current && !current.live) {
+        // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, lo demás vuelve a la lista.
+        const video = document.querySelector('video');
+        if (video && (dir === 'left' || dir === 'right')) {
+          const to = video.currentTime + (dir === 'left' ? -SEEK_STEP : SEEK_STEP);
+          video.currentTime = Math.max(0, isFinite(video.duration) ? Math.min(to, video.duration - 1) : to);
+          setOsdTick((n) => n + 1);
+        } else if (video && isOk(e)) {
+          if (video.paused) void video.play();
+          else video.pause();
+          setOsdTick((n) => n + 1);
+        } else if (dir || isBack(e)) setWatching(false);
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (watching && !dialog) {
         if (dir === 'up' || dir === 'down' || step) zap(step || (dir === 'up' ? -1 : 1));
         else if (dir || isOk(e) || isBack(e)) setWatching(false);
@@ -206,6 +329,19 @@ function Main({
         zap(step);
         return;
       }
+      if (isBack(e) && open) {
+        // Desde los capítulos, "atrás" vuelve a la lista de series.
+        e.preventDefault();
+        setOpen(null);
+        return;
+      }
+      if (isBack(e) && section !== 'live' && category !== PICK) {
+        // Desde una categoría de películas o series, "atrás" vuelve a las categorías.
+        e.preventDefault();
+        setQ('');
+        setCategory(PICK);
+        return;
+      }
       if (isBack(e) && current) {
         e.preventDefault();
         setWatching(true);
@@ -219,39 +355,97 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, current]);
+  }, [tv, watching, zap, current, open, section, category]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || showUsers) return;
+    if (!tv || watching || showUsers || showSource || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, items]);
+  }, [tv, watching, showUsers, showSource, showGuide, items, open, browsing]);
+
+  // La hora avanza sola para que el programa y la barra de progreso estén al día.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // La guía solo existe para los canales en directo (no para películas ni capítulos).
+  const liveCurrent = current && current.live && current.id.indexOf('/') < 0 ? current : null;
+  const guideIds = useMemo(() => {
+    const ids = section === 'live' ? items.map((ch) => ch.id) : [];
+    if (liveCurrent && ids.indexOf(liveCurrent.id) < 0) ids.push(liveCurrent.id);
+    return ids;
+  }, [section, items, liveCurrent?.id]);
+
+  // Se pide la guía de los canales que faltan o cuyo programa ya ha terminado.
+  useEffect(() => {
+    const t = Date.now();
+    const missing = guideIds.filter((id) => {
+      const air = onAir(epg[id], t);
+      if (air.live && air.next) return false;
+      // Sin datos, se vuelve a preguntar como mucho cada 10 minutos.
+      return t - (epgRequested.get(id) ?? 0) > 10 * 60_000;
+    });
+    if (missing.length === 0) return;
+    for (const id of missing) epgRequested.set(id, t);
+    for (let i = 0; i < missing.length; i += 200) {
+      api
+        .epg(missing.slice(i, i + 200))
+        .then((r) => setEpg((prev) => ({ ...prev, ...r.guide })))
+        .catch((e) => e instanceof Unauthorized && onLogout());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideIds, now]);
+
+  const air = liveCurrent ? onAir(epg[liveCurrent.id], now) : { live: undefined, next: undefined };
 
   const tabs = [
     { name: ALL, count: total },
-    { name: FAVS, count: favs.length },
+    { name: FAVS, count: -1 },
     ...categories,
   ];
+
+  const seasons = open ? [...new Set(open.episodes.map((ep) => ep.season))] : [];
+  const video = watching && current && !current.live ? document.querySelector('video') : null;
 
   return (
     <div className={watching ? 'app watching' : 'app'}>
       <header>
         <strong>Reproductor IPTV</strong>
-        <span className="now">{current ? current.name : ''}</span>
+        <span className="now">
+          {current ? current.name : ''}
+          {air.live && <span className="now-prog"> · {air.live.title}</span>}
+        </span>
         {canInstall && (
           <button className="ghost" title="Instalar en este aparato como una aplicación más" onClick={install}>
             Instalar app
           </button>
         )}
+        {liveCurrent && (
+          <button className="ghost" title="Programación del canal actual" onClick={() => setShowGuide(true)}>
+            Guía
+          </button>
+        )}
         <button
           className="ghost"
           title="Volver a descargar la lista del proveedor"
-          onClick={() => api.refresh().then(loadCategories).catch(guard)}
+          onClick={() =>
+            api
+              .refresh()
+              .then(() => {
+                setOpen(null);
+                // Los números de canal pueden cambiar: la guía se vuelve a pedir.
+                setEpg({});
+                epgRequested.clear();
+                return loadCategories();
+              })
+              .catch(guard)
+          }
         >
           Actualizar lista
         </button>
@@ -269,6 +463,11 @@ function Main({
             Usuarios
           </button>
         )}
+        {user.admin && (
+          <button className="ghost" onClick={() => setShowSource(true)}>
+            Proveedor
+          </button>
+        )}
         {authRequired && (
           <button className="ghost" title={`Sesión de ${user.name}`} onClick={() => api.logout().then(onLogout)}>
             Salir
@@ -277,76 +476,237 @@ function Main({
       </header>
 
       <main>
-        <Player channel={current} tv={tv} />
-        {watching && current && (
+        <Player media={current} tv={tv} />
+        {watching && current && current.live && (
           <div className="osd" key={current.id}>
             <strong>{current.name}</strong>
+            {air.live && (
+              <p className="osd-prog">
+                <b>Ahora</b> {hhmm(air.live.start)} {air.live.title}
+                <span className="bar">
+                  <span style={{ width: `${progress(air.live, now)}%` }} />
+                </span>
+              </p>
+            )}
+            {air.next && (
+              <p className="osd-prog">
+                <b>Después</b> {hhmm(air.next.start)} {air.next.title}
+              </p>
+            )}
             <span>▲▼ cambiar de canal · OK lista de canales</span>
           </div>
         )}
-
+        {watching && current && !current.live && (
+          <div className="osd" key={`${current.id}-${osdTick}`}>
+            <strong>{current.name}</strong>
+            {video && (
+              <span className="time">
+                {video.paused ? 'En pausa · ' : ''}
+                {clock(video.currentTime)}
+                {isFinite(video.duration) ? ` / ${clock(video.duration)}` : ''}
+              </span>
+            )}
+            <span>◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista</span>
+          </div>
+        )}
 
         <aside>
-          <input
-            type="search"
-            placeholder="Buscar canal…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {tabs.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name} ({c.count})
-              </option>
+          <div className="sections">
+            {SECTIONS.map((x) => (
+              <button
+                key={x.id}
+                className={x.id === section ? 'tab on' : 'tab'}
+                aria-pressed={x.id === section}
+                onClick={() => changeSection(x.id)}
+              >
+                {x.label}
+              </button>
             ))}
-          </select>
+          </div>
+
+          {open ? (
+            <div className="series-head">
+              <button className="ghost back" onClick={() => setOpen(null)}>
+                ← Series
+              </button>
+              <strong>{open.series.name}</strong>
+            </div>
+          ) : (
+            <input
+              type="search"
+              placeholder={info.search}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          )}
+          {open ? (
+            seasons.length > 1 && (
+              <select
+                value={open.season}
+                onChange={(e) => setOpen({ ...open, season: Number(e.target.value) })}
+              >
+                {seasons.map((n) => (
+                  <option key={n} value={n}>
+                    Temporada {n}
+                  </option>
+                ))}
+              </select>
+            )
+          ) : section !== 'live' ? (
+            !browsing && (
+              <div className="series-head">
+                <button
+                  className="ghost back"
+                  onClick={() => {
+                    setQ('');
+                    setCategory(PICK);
+                  }}
+                >
+                  ← Categorías
+                </button>
+                <strong>{category === PICK ? 'Resultados' : category}</strong>
+              </div>
+            )
+          ) : (
+            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {tabs.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.count >= 0 ? `${c.name} (${c.count})` : c.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           {error && <p className="error">{error}</p>}
 
-          <ul className="channels">
-            {items.map((ch) => (
-              <li key={ch.id} className={current?.id === ch.id ? 'active' : ''}>
-                <button
-                  className="channel"
-                  onClick={() => {
-                    setCurrent(ch);
-                    if (tv) setWatching(true);
-                  }}
-                >
-                  {ch.logo ? (
-                    <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                  ) : (
-                    <span className="nologo" />
-                  )}
-                  <span className="name">{ch.name}</span>
-                </button>
-                <button
-                  className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
-                  aria-label={favs.includes(ch.id) ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-                  onClick={() => toggleFav(ch.id)}
-                >
-                  ★
-                </button>
-              </li>
-            ))}
-          </ul>
+          {open ? (
+            <ul className="channels episodes">
+              {open.episodes
+                .filter((ep) => ep.season === open.season)
+                .map((ep) => {
+                  const m = episodeMedia(open.series, ep);
+                  return (
+                    <li key={ep.id} className={current?.id === m.id ? 'active' : ''}>
+                      <button className="channel" onClick={() => play(m)}>
+                        <span className="epnum">{ep.episode}</span>
+                        <span className="name">{ep.name}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          ) : browsing ? (
+            <ul className="channels cats">
+              {[{ name: 'Todas', value: ALL, count: total }, { name: FAVS, value: FAVS, count: -1 }]
+                .concat(categories.map((c) => ({ ...c, value: c.name })))
+                .map((c) => (
+                  <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
+                    <button className="channel" onClick={() => pickCategory(c.value)}>
+                      <span className="name">{c.name}</span>
+                      {c.count >= 0 && <span className="count">{c.count}</span>}
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <ul className="channels">
+              {items.map((ch) => {
+                const active =
+                  ch.section === 'series' ? Boolean(current?.id.startsWith(`${ch.id}/`)) : current?.id === ch.id;
+                return (
+                  <li key={ch.id} className={active ? 'active' : ''}>
+                    <button
+                      className="channel"
+                      onClick={() => (ch.section === 'series' ? openSeries(ch) : play(channelMedia(ch)))}
+                    >
+                      {ch.logo ? (
+                        <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      ) : (
+                        <span className="nologo" />
+                      )}
+                      <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
+                    </button>
+                    <button
+                      className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
+                      aria-label={favs.includes(ch.id) ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+                      onClick={() => toggleFav(ch.id)}
+                    >
+                      ★
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
-          {!busy && !error && items.length === 0 && (
+          {open && open.episodes.length === 0 && (
+            <p className="empty">El proveedor no tiene capítulos de esta serie.</p>
+          )}
+          {browsing && !error && total === 0 && <p className="empty">Tu lista no incluye {info.none}.</p>}
+          {!open && !browsing && !busy && !error && items.length === 0 && (
             <p className="empty">
-              {category === FAVS && !q
-                ? 'Aún no tienes favoritos. Márcalos con la estrella.'
-                : 'No hay canales que coincidan.'}
+              {total === 0 && (category === ALL || category === PICK) && !q
+                ? `Tu lista no incluye ${info.none}.`
+                : category === FAVS && !q
+                  ? 'Aún no tienes favoritos aquí. Márcalos con la estrella.'
+                  : `No hay ${info.none} que coincidan.`}
             </p>
           )}
-          {items.length < found && (
+          {!open && !browsing && items.length < found && (
             <button className="more" onClick={more}>
               Ver más ({found - items.length})
             </button>
           )}
-          {tv && <p className="hint">▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa</p>}
+          {tv && (
+            <p className="hint">
+              {open
+                ? '▲▼ moverse · OK ver capítulo · Atrás volver a las series'
+                : browsing
+                  ? '▲▼ moverse · OK abrir categoría'
+                  : section !== 'live'
+                    ? '▲▼ moverse · OK ver · ▶ favorito · Atrás categorías'
+                    : '▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa'}
+            </p>
+          )}
         </aside>
       </main>
+      {showGuide && liveCurrent && (
+        <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={onLogout} />
+      )}
       {showUsers && <Users onClose={() => setShowUsers(false)} onExpired={onLogout} />}
+      {showSource && (
+        <SourceSettings
+          onClose={() => setShowSource(false)}
+          onExpired={onLogout}
+          onSaved={() => {
+            // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
+            setCurrent(null);
+            setCategory(section === 'live' ? ALL : PICK);
+            setEpg({});
+            epgRequested.clear();
+            void loadCategories();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function ChannelInfo({ name, list, now }: { name: string; list?: Programme[]; now: number }) {
+  const { live } = onAir(list, now);
+  return (
+    <span className="info">
+      <span className="name">{name}</span>
+      {live && (
+        <span className="prog">
+          <span className="prog-title">
+            {hhmm(live.start)} {live.title}
+          </span>
+          <span className="bar">
+            <span style={{ width: `${progress(live, now)}%` }} />
+          </span>
+        </span>
+      )}
+    </span>
   );
 }

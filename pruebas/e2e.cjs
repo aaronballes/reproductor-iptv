@@ -32,13 +32,67 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await login(admin, 'admin', 'adminadmin');
   await admin.waitForSelector('.channels li');
   check('el administrador ve los 3 canales', (await admin.locator('.channels li').count()) === 3);
+  const progOf = (page, name) => page.locator('.channels li', { hasText: name }).locator('.prog-title').textContent({ timeout: 10000 }).catch(() => '');
+  check('guía: la lista muestra el programa de ahora (Xtream)', /Gran Premio/.test(await progOf(admin, 'Canal Uno HD')));
+  check('guía: encuentra por el nombre los canales sin identificador de guía', /Debate & actualidad/.test(await progOf(admin, 'Canal Dos')));
+  check('guía: un canal sin guía no muestra programa', (await admin.locator('.channels li', { hasText: 'Canal Roto' }).locator('.prog').count()) === 0);
   await admin.click('text=Canal Uno HD');
-  check('reproduce HLS (fuente Xtream)', await plays(admin));
+  check('reproduce el directo de Xtream en MPEG-TS, una sola conexión continua', await plays(admin)
+    && (await (await admin.request.get(`${XTREAM}/api/channels?ids=1`)).json()).items[0].kind === 'mpegts');
+  check('guía: la cabecera muestra el programa del canal actual', /Gran Premio/.test(await admin.textContent('header .now')));
+  await admin.click('header >> text=Guía');
+  await admin.waitForSelector('dialog.guide .prog-row');
+  const rows = await admin.locator('dialog.guide .prog-row .title').allTextContents();
+  check('guía: la programación del canal muestra lo de ahora y lo siguiente, no lo ya emitido', rows.length === 2 && /Gran Premio/.test(rows[0]) && /Tertulia deportiva/.test(rows[1]));
+  const horas = await admin.locator('dialog.guide .prog-row .time').allTextContents();
+  check('guía: las horas de otra zona horaria se convierten bien', horas[0].split('–')[1] === horas[1].split('–')[0]);
+  await admin.click('dialog.guide >> text=Cerrar');
+  const anon = await (await browser.newContext()).request.get(`${XTREAM}/api/epg?ids=1`);
+  check('guía: sin sesión no se puede consultar', anon.status() === 401);
+  const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
+  check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
   check('el buscador filtra', true);
+
+  // --- Películas y series (Xtream) ---
+  const names = (page) => page.locator('.channels li .name').allTextContents();
+  await admin.click('.sections >> text=Películas');
+  await admin.waitForSelector('.cats >> text=Cine español');
+  check('películas: se empieza por las categorías del proveedor, con cuántas hay',
+    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|Cine español 1');
+  await admin.click('.cats >> text=Cine español');
+  await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba');
+  check('películas: al abrir una categoría se ven sus películas', (await admin.textContent('.series-head strong')) === 'Cine español');
+  check('películas: aparece la sección con las películas del proveedor', (await names(admin)).join() === 'Película de Prueba');
+  await admin.click('text=Película de Prueba');
+  check('películas: se reproduce una película (mp4)', await plays(admin));
+  await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
+  check('películas: se puede adelantar (saltos por rangos a través del servidor)',
+    await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
+  await admin.click('.sections >> text=Series');
+  await admin.click('.cats >> text=Dramas');
+  await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
+  check('series: tienen sus propias categorías', true);
+  await admin.click('text=Serie de Prueba');
+  await admin.waitForSelector('.episodes li');
+  check('series: abre los capítulos de la primera temporada en orden', (await names(admin)).join() === 'El comienzo,El regreso');
+  await admin.selectOption('aside select', '2');
+  await admin.waitForFunction(() => document.querySelectorAll('.episodes li').length === 1);
+  check('series: se cambia de temporada', (await names(admin)).join() === 'Nueva temporada');
+  await admin.selectOption('aside select', '1');
+  await admin.click('text=El regreso');
+  check('series: se reproduce un capítulo', await plays(admin));
+  const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id.split('/')[0]);
+  const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
+    (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
+  check('películas y series: el navegador no recibe direcciones ni credenciales', !/4010|\/u\/p\//.test(vodText));
+  await admin.click('text=← Series');
+  await admin.waitForSelector('.channels li:not(.episodes li)');
+  await admin.click('.sections >> text=Canales');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
 
   await admin.click('text=Usuarios');
   await admin.fill('dialog input[placeholder="Nombre de usuario"]', 'ana');
@@ -55,7 +109,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await ana.waitForSelector('.channels li');
   check('el usuario nuevo entra y no ve la gestión de usuarios', (await ana.locator('header >> text=Usuarios').count()) === 0);
   check('un usuario normal no puede llamar a la API de usuarios', (await ana.request.get(`${XTREAM}/api/users`)).status() === 403);
-  const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1`)).text();
+  check('un usuario normal no puede ver ni cambiar el proveedor', (await ana.request.get(`${XTREAM}/api/settings/source`)).status() === 403
+    && (await ana.request.put(`${XTREAM}/api/settings/source`, { data: { kind: 'm3u', m3u: 'http://127.0.0.1:4010/list.m3u' } })).status() === 403);
+  const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1?f=hls`)).text();
   check('el navegador no recibe la dirección ni las credenciales del proveedor', !/4010|\/u\/p\//.test(manifest));
 
   admin.on('dialog', (d) => d.accept());
@@ -63,10 +119,67 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForFunction(() => document.querySelectorAll('dialog li').length === 0);
   check('al eliminar al usuario se le cierra la sesión', (await ana.request.get(`${XTREAM}/api/channels`)).status() === 401);
 
+  // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
+  await admin.click('dialog >> text=Cerrar');
+  await admin.fill('input[type=search]', '');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
+  await admin.click('header >> text=Proveedor');
+  await admin.waitForFunction(() => document.querySelector('dialog input[name=host]')?.value === 'http://127.0.0.1:4010');
+  const ajustes = await (await admin.request.get(`${XTREAM}/api/settings/source`)).text();
+  check('ajustes del proveedor: muestra servidor y usuario pero nunca la contraseña', /"user":"u"/.test(ajustes) && !/"pass"\s*:/.test(ajustes)
+    && (await admin.inputValue('dialog input[name=pass]')) === '');
+  await admin.fill('dialog input[name=pass]', 'mala');
+  await admin.click('dialog button[type=submit]');
+  check('ajustes del proveedor: con una contraseña incorrecta avisa y no cambia nada', await admin.waitForSelector('dialog .error').then(() => true, () => false)
+    && (await admin.locator('.channels li').count()) === 3);
+  await admin.selectOption('dialog select', 'm3u');
+  await admin.fill('dialog input[name=m3u]', 'http://127.0.0.1:4010/list.m3u');
+  await admin.click('dialog button[type=submit]');
+  await admin.waitForSelector('dialog .notice >> text=Guardado');
+  await admin.click('dialog >> text=Cerrar');
+  check('ajustes del proveedor: al cambiar a una lista M3U se cargan sus canales', await admin.waitForFunction(() =>
+    [...document.querySelectorAll('.channels .name')].map((e) => e.textContent).join() === 'Canal HLS,Canal TS', null, { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('header >> text=Proveedor');
+  await admin.waitForSelector('dialog input[name=m3u][placeholder^=Guardada]');
+  await admin.selectOption('dialog select', 'xtream');
+  await admin.fill('dialog input[name=host]', 'http://127.0.0.1:4010/');
+  await admin.fill('dialog input[name=user]', 'u');
+  await admin.fill('dialog input[name=pass]', 'p');
+  await admin.click('dialog button[type=submit]');
+  await admin.waitForSelector('dialog .notice >> text=Guardado');
+  await admin.click('dialog >> text=Cerrar');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
+  await admin.click('text=Canal Uno HD');
+  check('ajustes del proveedor: vuelta a servidor con usuario y contraseña, y se ve', await plays(admin));
+
   const libre = await open(M3U);
   await libre.waitForSelector('.channels li');
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
+  await libre.click('.sections >> text=Películas');
+  await libre.click('.cats >> text=Cine');
+  await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
+  await libre.click('.sections >> text=Series');
+  await libre.click('.cats >> text=Series');
+  await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
+  await libre.click('text=Serie M3U');
+  await libre.waitForSelector('.episodes li');
+  check('lista M3U: separa películas y agrupa los capítulos de una serie',
+    (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
+
+  // --- Directo largo: tiene que seguir viéndose pasado el minuto ---
+  // El canal TS del proveedor falso corta la conexión cada 20 s y el HLS abre una sesión
+  // nueva cada vez que se pide su lista. Se dejan reproduciendo mientras corren las demás pruebas.
+  const directoHls = await open(M3U);
+  let sesiones = 0;
+  directoHls.on('request', (r) => r.url().includes('/api/stream/') && sesiones++);
+  await directoHls.waitForSelector('.channels li');
+  await directoHls.click('text=Canal HLS');
+  const directoTs = await open(M3U);
+  await directoTs.waitForSelector('.channels li');
+  await directoTs.click('text=Canal TS');
+  const avisoReconexion = directoTs.waitForSelector('.player-msg >> text=Volviendo a conectar', { timeout: 40000 }).then(() => true, () => false);
+  const directoDesde = Date.now();
 
   // --- App instalable (PWA) ---
   const manifestUrl = await libre.getAttribute('link[rel=manifest]', 'href');
@@ -85,9 +198,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     new Promise((ok) => setTimeout(() => ok(false), 10000)),
   ]));
   await libre.reload();
-  await libre.waitForSelector('.channels li');
+  await libre.click('.sections >> text=Canales');
+  await libre.waitForSelector('.channels >> text=Canal HLS');
   const controlada = await libre.evaluate(() => Boolean(navigator.serviceWorker.controller));
-  await libre.click('text=Canal HLS');
+  await libre.click('.channels >> text=Canal HLS');
   check('instalable: el service worker se activa y los canales siguen viéndose', swListo && controlada && (await plays(libre)));
   await libre.evaluate(() => {
     const e = new Event('beforeinstallprompt', { cancelable: true });
@@ -109,7 +223,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tv.waitForSelector('.channels li');
   const focused = () => tv.evaluate(() => {
     const el = document.activeElement;
-    return `${el.className || el.tagName.toLowerCase()}:${(el.textContent || el.placeholder || '').trim()}`;
+    // El programa de la guía que se ve debajo del nombre no cuenta.
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll('.prog').forEach((p) => p.remove());
+    return `${el.className || el.tagName.toLowerCase()}:${(copy.textContent || el.placeholder || '').trim()}`;
   });
   const watching = () => tv.evaluate(() => document.querySelector('.app').classList.contains('watching'));
   const press = async (key) => { await tv.keyboard.press(key); await tv.waitForTimeout(150); };
@@ -117,9 +234,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: se activa sola y enfoca el primer canal', (await tv.evaluate(() => document.documentElement.classList.contains('tv'))) && (await focused()) === 'channel:Canal HLS');
   await press('ArrowDown');
   check('tele: flecha abajo pasa al canal siguiente', (await focused()) === 'channel:Canal TS');
+  check('tele: la lista muestra el programa de ahora (guía comprimida de la M3U)', /Telediario/.test(await tv.evaluate(() => document.activeElement.textContent)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-lista.png` });
   await press('Enter');
   check('tele: OK pone el canal a pantalla completa', (await watching()) && (await plays(tv)));
+  const osd = await tv.textContent('.osd');
+  check('tele: al ver un canal se ve qué echan ahora y después', /Ahora.*Telediario/.test(osd) && /Después.*El tiempo/.test(osd));
   await press('ArrowUp');
   check('tele: flecha arriba cambia de canal viendo la tele', (await tv.textContent('.osd strong')) === 'Canal HLS' && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-viendo.png` });
@@ -138,7 +258,68 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowUp'); await press('ArrowUp');
   const onSelect = await tv.evaluate(() => document.activeElement.tagName);
   await press('ArrowUp'); await press('ArrowUp');
-  check('tele: se llega con las flechas a categorías, buscador y botones de arriba', onSelect === 'SELECT' && (await focused()).startsWith('ghost:'));
+  const onTab = (await focused()).startsWith('tab');
+  await press('ArrowUp');
+  check('tele: se llega con las flechas a categorías, buscador, secciones y botones de arriba', onSelect === 'SELECT' && onTab && (await focused()).startsWith('ghost:'));
+
+  await tv.focus('header >> text=Guía');
+  await press('Enter');
+  await tv.waitForSelector('dialog.guide .prog-row');
+  await press('ArrowUp');
+  const enGuia = await focused();
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-guia.png` });
+  await press('Escape');
+  check('tele: la guía del canal se abre y se recorre con el mando', enGuia.startsWith('prog-row') && (await tv.locator('dialog[open]').count()) === 0);
+
+  // Películas y series con el mando.
+  const pressUntil = async (key, want, max = 10) => {
+    for (let i = 0; i < max && !(await focused()).startsWith(want); i++) await press(key);
+    return (await focused()).startsWith(want);
+  };
+  await pressUntil('ArrowDown', 'tab');
+  const toMovies = await pressUntil('ArrowRight', 'tab:Películas', 3);
+  await press('Enter');
+  await tv.waitForSelector('.cats');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-categorias.png` });
+  const toCat = await pressUntil('ArrowDown', 'channel:Cine');
+  await press('Enter');
+  await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
+  check('tele: se llega a Películas y a una categoría con las flechas', toMovies && toCat && (await pressUntil('ArrowDown', 'channel:Película M3U')));
+  await press('Enter');
+  const okMovie = (await watching()) && (await plays(tv));
+  const before = await tv.evaluate(() => document.querySelector('video').currentTime);
+  await press('ArrowRight');
+  const after = await tv.evaluate(() => document.querySelector('video').currentTime);
+  check('tele: OK pone la película y ▶ adelanta 10 segundos', okMovie && after - before > 8);
+  await press('Enter');
+  const paused = await tv.evaluate(() => document.querySelector('video').paused);
+  await press('Enter');
+  check('tele: OK pausa y reanuda la película', paused && !(await tv.evaluate(() => document.querySelector('video').paused)));
+  await press('ArrowUp');
+  check('tele: flecha arriba vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
+  await press('Escape');
+  await tv.waitForSelector('.cats');
+  await tv.waitForTimeout(200);
+  check('tele: "atrás" vuelve a las categorías con el foco en la de antes', (await focused()).startsWith('channel:Cine'));
+  await pressUntil('ArrowUp', 'tab');
+  await pressUntil('ArrowRight', 'tab:Series');
+  await press('Enter');
+  await tv.waitForSelector('.cats');
+  await pressUntil('ArrowDown', 'channel:Series');
+  await press('Enter');
+  await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
+  await pressUntil('ArrowDown', 'channel:Serie M3U');
+  await press('Enter');
+  await tv.waitForSelector('.episodes li');
+  await tv.waitForTimeout(200);
+  check('tele: OK en una serie abre sus capítulos con el foco en el primero', (await focused()) === 'channel:1Capítulo 1');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-series.png` });
+  await press('Enter');
+  check('tele: OK reproduce el capítulo', (await watching()) && (await plays(tv)));
+  await press('Escape');
+  await press('Escape');
+  check('tele: "atrás" desde los capítulos vuelve a la lista de series',
+    !(await watching()) && (await tv.locator('.episodes').count()) === 0);
 
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();
@@ -153,6 +334,26 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   });
   await old.goto(M3U + '/');
   check('tele: la versión para navegadores antiguos carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
+
+  const avanza = async (page) => {
+    const t0 = await page.evaluate(() => document.querySelector('video').currentTime);
+    await page.waitForTimeout(3000);
+    const t1 = await page.evaluate(() => document.querySelector('video').currentTime);
+    return t1 > t0 && (await page.locator('.player-msg.error').count()) === 0;
+  };
+  const sesionesProveedor = async () => Number(await (await fetch('http://127.0.0.1:4010/sesiones')).text());
+  const antes = await sesionesProveedor();
+  const otro = await open(M3U);
+  await otro.waitForSelector('.channels li');
+  await otro.click('text=Canal HLS');
+  check('directo HLS: otro dispositivo en el mismo canal reutiliza la sesión con el proveedor', await plays(otro)
+    && (await sesionesProveedor()) === antes);
+  await otro.close();
+  await directoTs.waitForTimeout(Math.max(0, 70000 - (Date.now() - directoDesde)));
+  check('directo MPEG-TS: si el proveedor corta o se congela, se reconecta solo y sigue pasado el minuto', await avanza(directoTs));
+  check('directo: mientras reconecta avisa de que se ha cortado la señal', await avisoReconexion);
+  check('directo HLS: sigue viéndose pasado el minuto', await avanza(directoHls));
+  check('directo HLS: no abre una conexión nueva con el proveedor cada vez que refresca', sesiones === 1);
 
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);

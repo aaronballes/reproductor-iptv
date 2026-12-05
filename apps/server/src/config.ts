@@ -19,8 +19,7 @@ export const config = {
   dataDir: env('DATA_DIR') || fileURLToPath(new URL('../../../data', import.meta.url)),
   // Firma las cookies de sesión y cifra las URLs del proxy. Si no se fija, cambia en cada arranque.
   secret: env('APP_SECRET') || randomBytes(32).toString('hex'),
+  // Guía XMLTV propia. Si se deja vacía se usa la que indique la lista o el servidor Xtream.
+  epgUrl: env('IPTV_EPG_URL'),
   refreshHours: Number(env('IPTV_REFRESH_HOURS') || 6),
 };
-
-export const usesXtream = () =>
-  Boolean(config.xtream.host && config.xtream.user && config.xtream.pass);

@@ -4,7 +4,17 @@ import Fastify, { type FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
-import { getCatalog } from './source.js';
+import {
+  getCatalog,
+  getEpisodes,
+  loadSourceSettings,
+  publicSource,
+  SECTIONS,
+  setSource,
+  SourceError,
+  type Section,
+} from './source.js';
+import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, unseal } from './proxy.js';
 import {
   authenticate,
@@ -28,6 +38,7 @@ if (!authRequired) {
   app.log.warn('ADMIN_PASSWORD está vacío: la app queda abierta, sin cuentas, a cualquiera que llegue a este puerto.');
 }
 await loadUsers();
+await loadSourceSettings();
 
 const OPEN_USER: SessionUser = { name: '', admin: false };
 
@@ -45,6 +56,9 @@ app.addHook('onRequest', async (req, reply) => {
   if (!user) return reply.code(401).send({ error: 'No autorizado' });
   if (path.startsWith('/api/users') && !user.admin) {
     return reply.code(403).send({ error: 'Solo el administrador puede gestionar usuarios' });
+  }
+  if (path.startsWith('/api/settings') && !user.admin) {
+    return reply.code(403).send({ error: 'Solo el administrador puede cambiar los datos del proveedor' });
   }
 });
 
@@ -115,10 +129,26 @@ app.delete<{ Params: { name: string } }>('/api/users/:name', (req, reply) =>
   userAction(reply, () => deleteUser(req.params.name)),
 );
 
-app.get('/api/categories', async (_req, reply) => {
+// Datos del proveedor: la contraseña nunca se devuelve, solo si está puesta.
+app.get('/api/settings/source', async () => ({ source: publicSource() }));
+
+app.put<{ Body: Record<string, unknown> }>('/api/settings/source', async (req, reply) => {
+  try {
+    const { total } = await setSource(req.body ?? {});
+    return { source: publicSource(), total };
+  } catch (err) {
+    if (err instanceof SourceError) return reply.code(400).send({ error: err.message });
+    throw err;
+  }
+});
+
+const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
+
+app.get<{ Querystring: { section?: string } }>('/api/categories', async (req, reply) => {
   try {
     const c = await getCatalog();
-    return { total: c.channels.length, categories: c.categories, loadedAt: c.loadedAt };
+    const section = sectionOf(req.query.section);
+    return { total: c.totals[section], totals: c.totals, categories: c.categories[section], loadedAt: c.loadedAt };
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
   }
@@ -127,6 +157,8 @@ app.get('/api/categories', async (_req, reply) => {
 app.post('/api/refresh', async (_req, reply) => {
   try {
     const c = await getCatalog(true);
+    // La guía puede tardar en bajar: se renueva en segundo plano.
+    void getGuide(true);
     return { total: c.channels.length };
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
@@ -134,7 +166,7 @@ app.post('/api/refresh', async (_req, reply) => {
 });
 
 app.get<{
-  Querystring: { category?: string; q?: string; ids?: string; offset?: string; limit?: string };
+  Querystring: { section?: string; category?: string; q?: string; ids?: string; offset?: string; limit?: string };
 }>('/api/channels', async (req, reply) => {
   let c;
   try {
@@ -143,11 +175,12 @@ app.get<{
     return reply.code(502).send({ error: (err as Error).message });
   }
   const { category, ids } = req.query;
+  const section = sectionOf(req.query.section);
   const q = (req.query.q ?? '').trim().toLowerCase();
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
 
-  let list = c.channels;
+  let list = c.channels.filter((ch) => ch.section === section);
   if (ids !== undefined) {
     const wanted = new Set(ids.split(',').filter(Boolean));
     list = list.filter((ch) => wanted.has(ch.id));
@@ -158,15 +191,59 @@ app.get<{
   return {
     total: list.length,
     // La URL real no sale del servidor.
-    items: list.slice(offset, offset + limit).map(({ url: _url, ...pub }) => pub),
+    items: list
+      .slice(offset, offset + limit)
+      .map(({ url: _u, hlsUrl: _h, seriesId: _s, episodes: _e, epgId: _g, ...pub }) => pub),
   };
 });
 
-app.get<{ Params: { id: string } }>('/api/stream/:id', async (req, reply) => {
+// Guía de programación de varios canales: lo que se emite ahora y lo siguiente.
+app.get<{ Querystring: { ids?: string; limit?: string } }>('/api/epg', async (req) => {
+  const c = await getCatalog().catch(() => null);
+  const g = c && (await getGuide());
+  const guide: Record<string, Programme[]> = {};
+  if (!c || !g) return { available: false, guide };
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 2));
+  const ids = (req.query.ids ?? '').split(',').filter(Boolean).slice(0, 500);
+  for (const id of ids) {
+    const ch = c.byId.get(id);
+    const list = ch && ch.section === 'live' ? upcoming(g, ch, limit) : [];
+    if (list.length) guide[id] = list;
+  }
+  return { available: true, guide };
+});
+
+// Canales en directo y películas.
+// Con ?f=hls se pide la versión HLS de un directo (para navegadores sin MPEG-TS, como el iPhone).
+app.get<{ Params: { id: string }; Querystring: { f?: string } }>('/api/stream/:id', async (req, reply) => {
   const c = await getCatalog().catch(() => null);
   const ch = c?.byId.get(req.params.id);
-  if (!ch) return reply.code(404).send({ error: 'Canal no encontrado' });
-  return pipeUpstream(ch.url, req, reply);
+  if (!ch || ch.section === 'series') return reply.code(404).send({ error: 'Canal no encontrado' });
+  return pipeUpstream(req.query.f === 'hls' && ch.hlsUrl ? ch.hlsUrl : ch.url, req, reply);
+});
+
+async function findSeries(id: string) {
+  const c = await getCatalog().catch(() => null);
+  const s = c?.byId.get(id);
+  return s && s.section === 'series' ? s : null;
+}
+
+app.get<{ Params: { id: string } }>('/api/series/:id', async (req, reply) => {
+  const s = await findSeries(req.params.id);
+  if (!s) return reply.code(404).send({ error: 'Serie no encontrada' });
+  try {
+    const episodes = await getEpisodes(s);
+    return { episodes: episodes.map(({ url: _u, ...pub }) => pub) };
+  } catch {
+    return reply.code(502).send({ error: 'No se pudieron cargar los capítulos de esta serie' });
+  }
+});
+
+app.get<{ Params: { id: string; ep: string } }>('/api/series/:id/:ep', async (req, reply) => {
+  const s = await findSeries(req.params.id);
+  const ep = s && (await getEpisodes(s).catch(() => [])).find((e) => e.id === req.params.ep);
+  if (!ep) return reply.code(404).send({ error: 'Capítulo no encontrado' });
+  return pipeUpstream(ep.url, req, reply);
 });
 
 app.get<{ Querystring: { t?: string } }>('/api/proxy', async (req, reply) => {

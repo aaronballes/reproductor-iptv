@@ -4,9 +4,8 @@ Aplicación web para ver los canales de una suscripción IPTV propia desde el na
 (ordenador, móvil y tele), instalable como app (PWA).
 
 > Estado: **fases 0–2 hechas** (lista de canales, buscador, favoritos, reproductor y cuentas de usuario).
-> Incluye modo tele para manejarla con el mando.
-> También se instala como app en el móvil y el ordenador.
-> Pendiente: guía de programación y películas/series.
+> Incluye modo tele para manejarla con el mando, guía de programación, y películas y series si el
+> proveedor las ofrece. También se instala como app en el móvil y el ordenador.
 
 ## Puesta en marcha
 
@@ -25,13 +24,16 @@ demás aparatos se conectan a ese ordenador por la wifi.
 4. Al terminar muestra la dirección que hay que abrir en la tele o el móvil, del tipo
    `http://192.168.1.40:3000`. Entra con el usuario `admin`.
 5. Con el botón **Usuarios** crea una cuenta para cada persona.
+6. Si cambias de proveedor o te cambian el usuario o la contraseña, usa el botón **Proveedor**:
+   comprueba que los datos funcionan antes de guardarlos y carga la lista nueva al momento.
 
 Mientras esa ventana esté abierta, la aplicación funciona; al cerrarla o apagar el ordenador,
 se para. Si falta Node.js (el programa que la hace funcionar), el instalador de Windows intenta
 instalarlo; en Mac y Linux se descarga de <https://nodejs.org> (versión 22 o superior).
 
-Para cambiar la configuración edita el archivo `.env`; para empezar de cero, bórralo y vuelve
-a ejecutar el instalador.
+Los datos del proveedor se cambian desde la app (botón **Proveedor**). El resto de la
+configuración está en el archivo `.env`; para empezar de cero, bórralo y vuelve a ejecutar el
+instalador.
 
 ### A mano o con Docker
 
@@ -77,6 +79,21 @@ dirección de casa del tipo `http://192.168.1.40:3000`, el móvil solo crea un a
 abre el navegador normal. Para tenerla instalada en el móvil, ponla detrás de HTTPS (por ejemplo
 con Caddy o un túnel, igual que para usarla fuera de casa).
 
+### Guía de programación
+
+Si el proveedor ofrece guía (formato XMLTV), la app la descarga sola: la de la cabecera de la
+lista M3U (`url-tvg`) o la del servidor Xtream. Para usar otra, pon su dirección en
+`IPTV_EPG_URL` en `.env` (también vale comprimida, `.xml.gz`).
+
+- En la lista de canales, cada uno muestra el programa que se emite ahora y una barra de lo que lleva.
+- Arriba aparece lo que echan en el canal actual, y el botón **Guía** abre su programación.
+- En la tele, al cambiar de canal se ve qué echan ahora y después.
+
+Los canales se buscan en la guía por su identificador (`tvg-id` o `epg_channel_id`) y, si no lo
+tienen, por el nombre. La guía se renueva con la lista (`IPTV_REFRESH_HOURS`), con el botón
+«Actualizar lista» y al cambiar de proveedor. El servidor solo guarda en memoria desde dos horas
+antes hasta dos días después.
+
 ### En una Smart TV
 
 1. Abre el navegador de la tele y entra en `http://<ip-del-equipo>:3000` (la tele y el
@@ -93,6 +110,25 @@ con Caddy o un túnel, igual que para usarla fuera de casa).
 | ◀ | Pantalla completa | Volver a la lista |
 | Canal + / − | Cambiar de canal | Cambiar de canal |
 | Atrás | Pantalla completa | Volver a la lista |
+
+Viendo una película o un capítulo: ◀ ▶ retroceden y adelantan 10 segundos, OK pausa y
+reanuda, y ▲ ▼ o Atrás vuelven a la lista. En una serie, Atrás vuelve de los capítulos a la
+lista de series.
+
+### Películas y series
+
+Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.
+
+- Con Xtream Codes se cargan las películas y series del proveedor con sus categorías; los
+  capítulos de una serie se piden al abrirla, separados por temporadas.
+- Con una lista M3U, las entradas con `/movie/` en la dirección o que son archivos de vídeo
+  (`.mp4`, `.mkv`…) van a Películas, y las que tienen `/series/` y un nombre del tipo
+  `S01 E02` se agrupan como capítulos de su serie.
+- El vídeo pasa por el servidor igual que los canales, así que tampoco aquí ve el navegador
+  tus credenciales. Se puede adelantar y retroceder.
+- Lo reproduce el propio navegador: algunos archivos con formatos que el navegador no admite
+  (por ejemplo sonido AC3/DTS o vídeo HEVC en algunos aparatos) pueden verse sin sonido o no
+  verse.
 
 Funciona con el navegador de teles Samsung (Tizen), LG (webOS), Android TV / Google TV y
 Fire TV. Se genera una versión del código para navegadores antiguos (Chrome 53 en adelante,
@@ -133,7 +169,7 @@ Hace falta un servidor intermedio, no basta con una web estática, por tres moti
 | Frontend | React + Vite + TypeScript | Rápido de desarrollar, buen soporte PWA |
 | Vídeo | `hls.js` (HLS) y `mpegts.js` (MPEG-TS) | Cubren los dos formatos habituales en IPTV |
 | Backend | Node + Fastify + TypeScript | Mismo lenguaje en todo el proyecto, buen streaming |
-| Datos | Memoria + `localStorage` (SQLite cuando llegue el EPG) | La lista se cachea en el servidor; favoritos y último canal, en el navegador |
+| Datos | Memoria + `localStorage` | Lista y guía se cachean en el servidor; favoritos y último canal, en el navegador |
 | Conversión (opcional) | `ffmpeg` | Solo si algún canal usa un códec que el navegador no admite |
 | Despliegue | Docker Compose | Un solo comando en un mini PC, Raspberry Pi, NAS o VPS |
 
@@ -163,7 +199,7 @@ tiene que ser una máquina propia o un VPS con ancho de banda suficiente.
 | 1 ✅ | Importar la lista y mostrar canales por categoría con buscador | Se ven todos los canales de la cuenta con su logo |
 | 2 ✅ | Reproductor (HLS + MPEG-TS) a través del proxy | Se reproduce un canal en Chrome, Safari de iPhone y Android |
 | 3 (parcial) | Favoritos ✅, último canal visto ✅, cambio rápido | Se puede usar a diario sin pasar por la lista completa |
-| 4 | Guía de programación (EPG) | Cada canal muestra "ahora" y "después" |
+| 4 ✅ | Guía de programación (EPG) | Cada canal muestra "ahora" y "después" |
 | 5 ✅ | Mando/teclado para tele ✅, PWA instalable ✅ | Se instala en el móvil y se maneja con las flechas |
 | 6 | Películas y series (VOD), si la cuenta las tiene | Catálogo con carátulas y reanudación |
 
@@ -178,8 +214,9 @@ Las fases 0–2 son el producto mínimo; a partir de ahí cada una es independie
   para esos habría que convertir con `ffmpeg`, lo que consume CPU.
 - **Bloqueos del proveedor**: algunos restringen por IP o por tipo de cliente; puede hacer falta
   que el servidor esté en la misma red de casa.
-- **Seguridad**: las credenciales viven solo en `.env` (ignorado por git). No se suben al
-  repositorio ni se escriben en el código.
+- **Seguridad**: las credenciales viven solo en el servidor: en `.env` o, si se cambian desde la
+  app, en `data/fuente.json` (los dos ignorados por git, y el segundo manda sobre el primero).
+  La contraseña del proveedor nunca se envía al navegador, ni siquiera al administrador.
 
 ## 6. Datos que necesito para empezar
 

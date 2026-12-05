@@ -180,7 +180,56 @@ dialog.users li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: 
 dialog.users form { margin-bottom: 0.75rem; }
 dialog.users form > * + * { margin-top: 0.5rem; }
 dialog.users form button { display: block; width: 100%; }
+dialog.users label { display: block; color: var(--muted); font-size: 0.9rem; }
+dialog.users label input,
+dialog.users label select { display: block; width: 100%; margin-top: 0.25rem; color: var(--text); font-size: 1rem; }
+dialog.users .hint-text { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
+dialog.users button[disabled] { opacity: 0.6; }
 dialog.users .close { display: block; margin: 0.75rem 0 0 auto; }
+
+/* Guía de programación */
+.channel .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.channel .prog { display: block; margin-top: 0.15rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.prog-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { display: block; height: 0.2rem; margin-top: 0.2rem; border-radius: 0.1rem; background: var(--line); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+html.tv .channel:focus .prog { color: var(--on-accent); }
+html.tv .channel:focus .bar { background: rgba(0, 0, 0, 0.25); }
+html.tv .channel:focus .bar > span { background: var(--on-accent); }
+header .now-prog { color: var(--text); }
+
+dialog.guide { width: 40rem; }
+dialog.guide ul { max-height: 60vh; }
+dialog.guide li { display: block; padding: 0; border-bottom: 0; }
+dialog.guide li + li { margin-top: 0.25rem; }
+.prog-row {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.prog-row:hover { background: var(--line); }
+.prog-row.live { background: #1d2a40; }
+.prog-row .time { display: block; color: var(--muted); font-size: 0.8rem; }
+.prog-row .title { display: block; font-weight: 600; }
+.prog-row em { font-style: normal; color: var(--accent); }
+.prog-row .desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.prog-row.open .desc { display: block; }
+html.tv .prog-row:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+html.tv .prog-row:focus .time,
+html.tv .prog-row:focus .desc,
+html.tv .prog-row:focus em { color: var(--on-accent); }
 
 /* Móvil: vídeo arriba y lista debajo. */
 @media (max-width: 800px) {
@@ -222,8 +271,48 @@ html.tv .channels li.active:hover { background: #1d2a40; }
   animation: osd 5s forwards;
 }
 .osd strong { display: block; font-size: 1.5rem; }
-.osd span { color: var(--muted); font-size: 0.85rem; }
+.osd > span { color: var(--muted); font-size: 0.85rem; }
+.osd-prog { margin: 0.4rem 0 0; font-size: 1.05rem; }
+.osd-prog b { display: inline-block; width: 5.5rem; color: var(--accent); font-weight: 600; }
+.osd-prog .bar { width: 22rem; max-width: 100%; margin: 0.35rem 0 0.4rem 5.5rem; }
 @keyframes osd {
   0%, 80% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* ---- Canales, películas y series ---- */
+
+.sections { display: flex; }
+.sections .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sections .tab + .tab { margin-left: 0.35rem; }
+.sections .tab.on { background: #1d2a40; color: var(--text); border-color: var(--accent); }
+html.tv .sections .tab:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+
+.series-head { display: flex; align-items: center; }
+.series-head strong { flex: 1; min-width: 0; margin-left: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.episodes .epnum {
+  flex: none;
+  width: 2.2rem;
+  margin-right: 0.65rem;
+  color: var(--muted);
+  text-align: right;
+}
+html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
+
+.osd .time { display: block; color: var(--text); font-size: 1rem; }
+
+.cats .channel .name { flex: 1; }
+.cats .count { flex: none; margin-left: 0.65rem; color: var(--muted); font-weight: 400; }
+html.tv .cats .channel:focus .count { color: var(--on-accent); }

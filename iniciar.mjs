@@ -60,6 +60,7 @@ if (!existsSync('.env')) {
 
   writeFileSync('.env', [
     '# Creado por iniciar.mjs. Para cambiar algo, edita este archivo y vuelve a arrancar.',
+    '# Los datos del proveedor se cambian mejor desde la app (botón "Proveedor"), que manda sobre estos.',
     '# Para empezar de cero, bórralo y ejecuta de nuevo el instalador.',
     `IPTV_M3U_URL=${source.m3u}`,
     `IPTV_XTREAM_HOST=${source.host}`,
