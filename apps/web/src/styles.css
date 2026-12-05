@@ -369,3 +369,50 @@ html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
 .cats .channel .name { flex: 1; }
 .cats .count { flex: none; margin-left: 0.65rem; color: var(--muted); font-weight: 400; }
 html.tv .cats .channel:focus .count { color: var(--on-accent); }
+
+/* ---- Seguir viendo y siguiente capítulo ---- */
+
+.channel { position: relative; }
+.watched {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.15rem;
+  height: 0.2rem;
+  border-radius: 0.1rem;
+  background: var(--line);
+  overflow: hidden;
+}
+.watched span { display: block; height: 100%; background: var(--accent); }
+html.tv .channel:focus .watched span { background: var(--on-accent); }
+
+.resume-note {
+  position: absolute;
+  left: 1rem;
+  top: 1rem;
+  display: flex;
+  align-items: center;
+  max-width: 80%;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.5rem;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--text);
+}
+.resume-note button { margin-left: 0.75rem; }
+
+.upnext {
+  position: absolute;
+  right: 1.5rem;
+  bottom: 4.5rem;
+  width: 26rem;
+  max-width: 90%;
+  padding: 1rem 1.2rem;
+  border-radius: 0.6rem;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid var(--line);
+}
+.upnext-label { display: block; color: var(--muted); font-size: 0.9rem; }
+.upnext strong { display: block; margin: 0.25rem 0 0.75rem; }
+.upnext-actions { display: flex; }
+.upnext-actions button + button { margin-left: 0.5rem; }
+.upnext-hint { display: block; margin-top: 0.5rem; color: var(--muted); font-size: 0.8rem; }
