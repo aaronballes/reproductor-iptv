@@ -33,7 +33,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForSelector('.channels li');
   check('el administrador ve los 3 canales', (await admin.locator('.channels li').count()) === 3);
   await admin.click('text=Canal Uno HD');
-  check('reproduce HLS (fuente Xtream)', await plays(admin));
+  check('reproduce el directo de Xtream en MPEG-TS, una sola conexión continua', await plays(admin)
+    && (await (await admin.request.get(`${XTREAM}/api/channels?ids=1`)).json()).items[0].kind === 'mpegts');
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   await admin.fill('input[type=search]', 'dos');
@@ -87,7 +88,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('un usuario normal no puede llamar a la API de usuarios', (await ana.request.get(`${XTREAM}/api/users`)).status() === 403);
   check('un usuario normal no puede ver ni cambiar el proveedor', (await ana.request.get(`${XTREAM}/api/settings/source`)).status() === 403
     && (await ana.request.put(`${XTREAM}/api/settings/source`, { data: { kind: 'm3u', m3u: 'http://127.0.0.1:4010/list.m3u' } })).status() === 403);
-  const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1`)).text();
+  const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1?f=hls`)).text();
   check('el navegador no recibe la dirección ni las credenciales del proveedor', !/4010|\/u\/p\//.test(manifest));
 
   admin.on('dialog', (d) => d.accept());
@@ -256,6 +257,14 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     const t1 = await page.evaluate(() => document.querySelector('video').currentTime);
     return t1 > t0 && (await page.locator('.player-msg.error').count()) === 0;
   };
+  const sesionesProveedor = async () => Number(await (await fetch('http://127.0.0.1:4010/sesiones')).text());
+  const antes = await sesionesProveedor();
+  const otro = await open(M3U);
+  await otro.waitForSelector('.channels li');
+  await otro.click('text=Canal HLS');
+  check('directo HLS: otro dispositivo en el mismo canal reutiliza la sesión con el proveedor', await plays(otro)
+    && (await sesionesProveedor()) === antes);
+  await otro.close();
   await directoTs.waitForTimeout(Math.max(0, 70000 - (Date.now() - directoDesde)));
   check('directo MPEG-TS: si el proveedor corta o se congela, se reconecta solo y sigue pasado el minuto', await avanza(directoTs));
   check('directo: mientras reconecta avisa de que se ha cortado la señal', await avisoReconexion);

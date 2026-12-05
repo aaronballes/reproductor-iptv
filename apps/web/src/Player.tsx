@@ -17,7 +17,10 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
     setError('');
     setBlocked(false);
     setReconnecting(false);
-    const { src, live } = media;
+    const { live } = media;
+    // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
+    const useHls = media.kind === 'mpegts' && live && !mpegts.isSupported();
+    const src = useHls ? `${media.src}?f=hls` : media.src;
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
       if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
@@ -98,7 +101,7 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         video.addEventListener('error', onError);
         play();
         cleanup = () => video.removeEventListener('error', onError);
-      } else if (media.kind === 'hls' && Hls.isSupported()) {
+      } else if ((media.kind === 'hls' || useHls) && Hls.isSupported()) {
         const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
@@ -109,7 +112,7 @@ export function Player({ media, tv }: { media: Media | null; tv: boolean }) {
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
         cleanup = () => hls.destroy();
-      } else if (media.kind === 'hls') {
+      } else if (media.kind === 'hls' || useHls) {
         // Safari reproduce HLS de forma nativa.
         video.src = src;
         const onError = () => fail('error del vídeo');

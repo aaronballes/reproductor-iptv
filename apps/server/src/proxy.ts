@@ -43,12 +43,41 @@ export function rewriteManifest(text: string, baseUrl: string): string {
     .join('\n');
 }
 
+/**
+ * Sesiones HLS abiertas con el proveedor: dirección pedida → dirección a la que redirigió.
+ * Al volver a pedir el canal (al reconectar, o desde otro dispositivo) se reutiliza la
+ * sesión en vez de abrir otra, que un proveedor con límite de una conexión rechazaría.
+ */
+const sessions = new Map<string, string>();
+
+const UA = { 'user-agent': 'VLC/3.0.20 LibVLC/3.0.20' };
+
+/** ¿Sigue viva la sesión? Se pide su lista y se descarta la respuesta. */
+async function sessionAlive(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
+    await res.body?.cancel();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function pipeUpstream(url: string, req: FastifyRequest, reply: FastifyReply) {
+  const remembered = sessions.get(url);
+  if (remembered) {
+    if (await sessionAlive(remembered)) {
+      reply.header('cache-control', 'no-store');
+      return reply.redirect(proxied(remembered));
+    }
+    sessions.delete(url);
+  }
+
   const abort = new AbortController();
   // Al cerrar el navegador se corta la conexión con el proveedor (suele haber límite de conexiones).
   req.raw.on('close', () => abort.abort());
 
-  const headers: Record<string, string> = { 'user-agent': 'VLC/3.0.20 LibVLC/3.0.20' };
+  const headers: Record<string, string> = { ...UA };
   if (req.headers.range) headers.range = req.headers.range;
 
   let res: Response;
@@ -75,6 +104,7 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
     // Se manda al reproductor allí, para que al refrescar el directo siga en la misma sesión
     // y no abra una conexión nueva cada pocos segundos (suele haber límite de conexiones).
     abort.abort();
+    sessions.set(url, finalUrl);
     return reply.redirect(proxied(finalUrl));
   }
   if (isManifest) {
