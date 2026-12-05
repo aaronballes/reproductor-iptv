@@ -40,6 +40,36 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
   check('el buscador filtra', true);
 
+  // --- Películas y series (Xtream) ---
+  const names = (page) => page.locator('.channels li .name').allTextContents();
+  await admin.click('.sections >> text=Películas');
+  await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba');
+  check('películas: aparece la sección con las películas del proveedor', (await names(admin)).join() === 'Película de Prueba');
+  await admin.click('text=Película de Prueba');
+  check('películas: se reproduce una película (mp4)', await plays(admin));
+  await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
+  check('películas: se puede adelantar (saltos por rangos a través del servidor)',
+    await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
+  await admin.click('.sections >> text=Series');
+  await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
+  await admin.click('text=Serie de Prueba');
+  await admin.waitForSelector('.episodes li');
+  check('series: abre los capítulos de la primera temporada en orden', (await names(admin)).join() === 'El comienzo,El regreso');
+  await admin.selectOption('aside select', '2');
+  await admin.waitForFunction(() => document.querySelectorAll('.episodes li').length === 1);
+  check('series: se cambia de temporada', (await names(admin)).join() === 'Nueva temporada');
+  await admin.selectOption('aside select', '1');
+  await admin.click('text=El regreso');
+  check('series: se reproduce un capítulo', await plays(admin));
+  const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id.split('/')[0]);
+  const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
+    (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
+  check('películas y series: el navegador no recibe direcciones ni credenciales', !/4010|\/u\/p\//.test(vodText));
+  await admin.click('text=← Series');
+  await admin.waitForSelector('.channels li:not(.episodes li)');
+  await admin.click('.sections >> text=Canales');
+  await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
+
   await admin.click('text=Usuarios');
   await admin.fill('dialog input[placeholder="Nombre de usuario"]', 'ana');
   await admin.fill('dialog input[type=password]', 'corta');
@@ -102,6 +132,14 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await libre.waitForSelector('.channels li');
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
+  await libre.click('.sections >> text=Películas');
+  await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
+  await libre.click('.sections >> text=Series');
+  await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
+  await libre.click('text=Serie M3U');
+  await libre.waitForSelector('.episodes li');
+  check('lista M3U: separa películas y agrupa los capítulos de una serie',
+    (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
 
   // --- Smart TV: navegador de tele, solo con las teclas del mando ---
   const TV_UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36';
@@ -141,7 +179,48 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowUp'); await press('ArrowUp');
   const onSelect = await tv.evaluate(() => document.activeElement.tagName);
   await press('ArrowUp'); await press('ArrowUp');
-  check('tele: se llega con las flechas a categorías, buscador y botones de arriba', onSelect === 'SELECT' && (await focused()).startsWith('ghost:'));
+  const onTab = (await focused()).startsWith('tab');
+  await press('ArrowUp');
+  check('tele: se llega con las flechas a categorías, buscador, secciones y botones de arriba', onSelect === 'SELECT' && onTab && (await focused()).startsWith('ghost:'));
+
+  // Películas y series con el mando.
+  const pressUntil = async (key, want, max = 10) => {
+    for (let i = 0; i < max && !(await focused()).startsWith(want); i++) await press(key);
+    return (await focused()).startsWith(want);
+  };
+  await pressUntil('ArrowDown', 'tab');
+  const toMovies = await pressUntil('ArrowRight', 'tab:Películas', 3);
+  await press('Enter');
+  await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
+  check('tele: se llega a Películas con las flechas', toMovies && (await pressUntil('ArrowDown', 'channel:Película M3U')));
+  await press('Enter');
+  const okMovie = (await watching()) && (await plays(tv));
+  const before = await tv.evaluate(() => document.querySelector('video').currentTime);
+  await press('ArrowRight');
+  const after = await tv.evaluate(() => document.querySelector('video').currentTime);
+  check('tele: OK pone la película y ▶ adelanta 10 segundos', okMovie && after - before > 8);
+  await press('Enter');
+  const paused = await tv.evaluate(() => document.querySelector('video').paused);
+  await press('Enter');
+  check('tele: OK pausa y reanuda la película', paused && !(await tv.evaluate(() => document.querySelector('video').paused)));
+  await press('ArrowUp');
+  check('tele: flecha arriba vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
+  await pressUntil('ArrowUp', 'tab');
+  await pressUntil('ArrowRight', 'tab:Series');
+  await press('Enter');
+  await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
+  await pressUntil('ArrowDown', 'channel:Serie M3U');
+  await press('Enter');
+  await tv.waitForSelector('.episodes li');
+  await tv.waitForTimeout(200);
+  check('tele: OK en una serie abre sus capítulos con el foco en el primero', (await focused()) === 'channel:1Capítulo 1');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-series.png` });
+  await press('Enter');
+  check('tele: OK reproduce el capítulo', (await watching()) && (await plays(tv)));
+  await press('Escape');
+  await press('Escape');
+  check('tele: "atrás" desde los capítulos vuelve a la lista de series',
+    !(await watching()) && (await tv.locator('.episodes').count()) === 0);
 
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();
