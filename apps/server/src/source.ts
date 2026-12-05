@@ -50,6 +50,8 @@ export interface Channel {
   kind: Kind;
   /** URL real del proveedor. Contiene credenciales: nunca se envía al navegador. Vacía en series. */
   url: string;
+  /** Directo de Xtream en HLS, para navegadores que no pueden con MPEG-TS (iPhone). */
+  hlsUrl?: string;
   /** Series de Xtream: los capítulos se piden al abrirla. */
   seriesId?: string;
   /** Series de una lista M3U: los capítulos vienen ya en la lista. */
@@ -237,7 +239,7 @@ const parseJson = (t: string) => {
 };
 
 const xtreamApi = ({ host, user, pass }: Source, action: string) =>
-  `${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=${action}`;
+  `${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}${action ? `&action=${action}` : ''}`;
 
 const xtreamFile = ({ host, user, pass }: Source, type: 'live' | 'movie' | 'series', id: unknown, ext: string) =>
   `${host}/${type}/${encodeURIComponent(user)}/${encodeURIComponent(pass)}/${encodeURIComponent(String(id))}.${ext}`;
@@ -264,11 +266,23 @@ async function xtreamList(src: Source, catAction: string, listAction: string, re
   }
 }
 
+/**
+ * Formato de los directos de Xtream. Se prefiere MPEG-TS: es una sola conexión continua, como
+ * en VLC. Con HLS el reproductor vuelve a pedir la lista cada pocos segundos y muchos
+ * proveedores con límite de una conexión lo toman como una conexión nueva y la rechazan.
+ */
+async function xtreamLiveExt(src: Source): Promise<'ts' | 'm3u8'> {
+  const info = await getText(xtreamApi(src, '')).then(parseJson).catch(() => null);
+  const formats = info?.user_info?.allowed_output_formats;
+  return !Array.isArray(formats) || formats.map(String).includes('ts') ? 'ts' : 'm3u8';
+}
+
 async function loadXtream(src: Source): Promise<Item[]> {
-  const [live, movies, series] = await Promise.all([
+  const [live, movies, series, ext] = await Promise.all([
     xtreamList(src, 'get_live_categories', 'get_live_streams', true),
     xtreamList(src, 'get_vod_categories', 'get_vod_streams', false),
     xtreamList(src, 'get_series_categories', 'get_series', false),
+    xtreamLiveExt(src),
   ]);
   return [
     ...live.map(({ s, category }) => ({
@@ -276,8 +290,9 @@ async function loadXtream(src: Source): Promise<Item[]> {
       logo: String(s.stream_icon ?? ''),
       category,
       section: 'live' as const,
-      kind: 'hls' as const,
-      url: xtreamFile(src, 'live', s.stream_id, 'm3u8'),
+      kind: ext === 'ts' ? ('mpegts' as const) : ('hls' as const),
+      url: xtreamFile(src, 'live', s.stream_id, ext),
+      hlsUrl: xtreamFile(src, 'live', s.stream_id, 'm3u8'),
     })),
     ...movies.map(({ s, category }) => {
       const url = xtreamFile(src, 'movie', s.stream_id, extOf(s.container_extension));

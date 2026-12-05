@@ -69,6 +69,7 @@ function sendMp4(req, res) {
 // Como en Xtream Codes, pedir la lista HLS abre una sesión nueva: redirige a una dirección
 // con un "token" y solo se sirve lo que se pida con un token válido.
 const tokens = new Set();
+let sesiones = 0;
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, base);
@@ -78,6 +79,10 @@ const server = http.createServer((req, res) => {
       return res.end(JSON.stringify({ user_info: { auth: 0 } }));
     }
     const action = u.searchParams.get('action');
+    if (!action) {
+      // Datos de la cuenta: con qué formatos se pueden ver los directos.
+      return res.end(JSON.stringify({ user_info: { auth: 1, max_connections: '1', allowed_output_formats: ['m3u8', 'ts'] } }));
+    }
     if (action === 'get_live_categories') {
       return res.end(JSON.stringify([
         { category_id: '1', category_name: 'Deportes' },
@@ -133,11 +138,14 @@ ${base}/series/u/p/301.mp4
 `);
   }
   if (/^\/(movie|series)\/u\/p\/\d+\.mp4$/.test(u.pathname)) return sendMp4(req, res);
+  // Para la prueba: cuántas sesiones HLS se han abierto.
+  if (u.pathname === '/sesiones') return res.end(String(sesiones));
   if (u.pathname === '/raw.ts') return liveTs(res, 20);
   if (u.pathname === '/live/u/p/101.ts') return liveTs(res);
   if (u.pathname === '/live/u/p/101.m3u8') {
     const token = Math.random().toString(36).slice(2);
     tokens.add(token);
+    sesiones++;
     res.writeHead(302, { location: `/hls/${token}/101.m3u8` });
     return res.end();
   }
