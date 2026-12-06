@@ -101,6 +101,22 @@ dirección de casa del tipo `http://192.168.1.40:3000`, el móvil solo crea un a
 abre el navegador normal. Para tenerla instalada en el móvil, ponla detrás de HTTPS (por ejemplo
 con Caddy o un túnel, igual que para usarla fuera de casa).
 
+### Inicio, buscador y perfiles
+
+- **Buscar.** Arriba del inicio está el buscador: encuentra a la vez canales, películas y series
+  por su nombre, sin importar tildes, mayúsculas ni el orden de las palabras. En la tele, OK en
+  el cuadro abre el teclado y ▼ baja a los resultados.
+- **Volver a…, Seguir viendo y Favoritos.** El inicio tiene un botón para volver al último canal,
+  una fila con lo último que se ha visto (las películas y capítulos, con la barra de lo visto) y
+  otra con los favoritos (la estrella de la lista).
+- **Perfiles.** Arriba a la derecha del inicio se cambia de perfil. Cada persona tiene sus
+  favoritos, lo que ha visto y por dónde va cada película. Con más de un perfil, al abrir la app
+  pregunta «¿Quién va a ver?». Se guardan en cada aparato (el móvil y la tele tienen los suyos).
+- **Móvil y tableta.** La misma app se adapta a la pantalla: en el móvil el vídeo va arriba y la
+  lista debajo, con botones grandes para el dedo. La app para Android (la del Fire TV) también
+  se instala en móviles y tabletas Android: ahí se maneja con el dedo, el vídeo se ve en
+  horizontal y, en directo, se cambia de canal deslizando hacia arriba o abajo.
+
 ### Guía de programación
 
 Si el proveedor ofrece guía (formato XMLTV), la app la descarga sola: la de la cabecera de la

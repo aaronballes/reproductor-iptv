@@ -220,6 +220,176 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('enlace desde la lista: también pide la contraseña', (await visita.locator('dialog input[name=host]').count()) === 0);
   await visita.close();
 
+  // --- Buscador: canales, películas y series a la vez, desde el inicio ---
+  const busca = await open(XTREAM);
+  await busca.click('.home-search');
+  await busca.waitForSelector('.buscar input[type=search]');
+  check('buscador: se abre desde el inicio con el cuadro listo para escribir',
+    await busca.evaluate(() => document.activeElement && document.activeElement.getAttribute('name') === 'buscar'));
+  const grupos = () => busca.evaluate(() => [...document.querySelectorAll('.buscar-grupo')].map((g) =>
+    `${g.querySelector('h2').firstChild.textContent.trim()}:${[...g.querySelectorAll('.name')].map((n) => n.textContent).join(',')}`).join('|'));
+  const buscar = async (texto, want) => {
+    await busca.fill('.buscar input[type=search]', texto);
+    return busca.waitForFunction(([w]) => {
+      const out = [...document.querySelectorAll('.buscar-grupo')].map((g) =>
+        `${g.querySelector('h2').firstChild.textContent.trim()}:${[...g.querySelectorAll('.name')].map((n) => n.textContent).join(',')}`).join('|');
+      return w === '' ? Boolean(document.querySelector('.buscar .empty')) && !document.querySelector('.buscar-grupo') : out === w;
+    }, [want], { timeout: 5000 }).then(() => true, async () => { console.log('   encontrado:', await grupos()); return false; });
+  };
+  check('buscador: busca a la vez en películas y series', await buscar('prueba', 'Películas:Película de Prueba|Series:Serie de Prueba'));
+  check('buscador: no hacen falta tildes ni mayúsculas', await buscar('PELICULA', 'Películas:Película de Prueba'));
+  check('buscador: las palabras valen en cualquier orden', await buscar('dos canal', 'TV en directo:Canal Dos'));
+  check('buscador: si no hay nada lo dice', await buscar('zzzz', '')
+    && /No hay nada que se llame así/.test(await busca.textContent('.buscar')));
+  await buscar('serie', 'Series:Serie de Prueba');
+  await busca.click('.buscar-grupo >> text=Serie de Prueba');
+  check('buscador: una serie se abre con sus capítulos',
+    await busca.waitForSelector('.episodes li', { timeout: 5000 }).then(() => true, () => false)
+    && (await busca.textContent('.series-head strong')) === 'Serie de Prueba');
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-search');
+  await buscar('canal dos', 'TV en directo:Canal Dos');
+  await busca.click('.buscar-grupo >> text=Canal Dos');
+  check('buscador: un canal se pone a ver directamente', (await plays(busca))
+    && /Canal Dos/.test(await busca.textContent('header .now')));
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-search');
+  await busca.keyboard.press('Escape');
+  check('buscador: «atrás» vuelve al inicio', await busca.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false));
+
+  // --- Inicio: volver al último canal, seguir viendo y favoritos ---
+  const tarjetas = (fila) => busca.locator('.home-row', { hasText: fila }).locator('.home-card-name').allTextContents();
+  check('inicio: botón para volver al último canal', (await busca.textContent('.home-volver strong')) === 'Canal Dos');
+  check('inicio: «Seguir viendo» con lo último que se ha visto', (await tarjetas('Seguir viendo')).join() === 'Canal Dos');
+  await busca.click('.home-search');
+  await buscar('pelicula', 'Películas:Película de Prueba');
+  await busca.click('.buscar-grupo >> text=Película de Prueba');
+  await plays(busca);
+  await busca.evaluate(() => { document.querySelector('video').currentTime = 15; });
+  await busca.waitForTimeout(3500);
+  await busca.click('header >> text=← Inicio');
+  await busca.waitForSelector('.home-row');
+  check('inicio: la película pasa la primera en «Seguir viendo» con lo que se ha visto, y el último canal sigue a mano',
+    (await tarjetas('Seguir viendo')).join() === 'Película de Prueba,Canal Dos'
+    && (await busca.locator('.home-row .home-card').first().locator('.watched').count()) === 1
+    && (await busca.textContent('.home-volver strong')) === 'Canal Dos');
+  await busca.click('.home-row .home-card >> text=Película de Prueba');
+  check('inicio: desde «Seguir viendo» la película sigue donde se dejó',
+    await busca.waitForSelector('.resume-note', { timeout: 8000 }).then(() => true, () => false));
+  await busca.click('.sections >> text=TV en directo');
+  await busca.waitForSelector('.channels li .fav');
+  await busca.click('.channels li:has-text("Canal Uno HD") .fav');
+  await busca.click('header >> text=← Inicio');
+  check('inicio: los favoritos salen en el inicio',
+    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
+  await busca.click('.home-volver');
+  check('inicio: «Volver a» pone el último canal, sin asomar antes lo último que se vio',
+    /Canal Dos/.test(await busca.textContent('header .now')) && (await plays(busca)));
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-row:has-text("Favoritos") .home-card');
+  check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
+  await busca.click('header >> text=← Inicio');
+  if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
+  await busca.close();
+
+  // --- Perfiles: favoritos, «Seguir viendo» y por dónde va cada cosa, por persona ---
+  const perfCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const perf = await perfCtx.newPage();
+  perf.on('pageerror', (e) => errors.push(String(e)));
+  await perf.goto(XTREAM);
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: con uno solo no pregunta y se ve cuál es arriba', (await perf.textContent('.perfil-btn')).trim() === 'PPrincipal');
+  await entrar(perf);
+  await perf.click('.channels li:has-text("Canal Uno HD") .fav');
+  await perf.click('header >> text=← Inicio');
+  await perf.click('.perfil-btn');
+  await perf.waitForSelector('.perfiles');
+  await perf.click('.perfil-card.nuevo');
+  await perf.fill('.perfil-form input', 'Ana');
+  await perf.click('.perfil-form button[type=submit]');
+  check('perfiles: se añade un perfil con su nombre',
+    (await perf.locator('.perfil-card:not(.nuevo) .perfil-nombre').allTextContents()).join() === 'Principal,Ana');
+  if (process.env.CAPTURAS) await perf.screenshot({ path: `${process.env.CAPTURAS}/perfiles.png` });
+  await perf.click('.perfil-card >> text=Ana');
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: el perfil nuevo empieza sin favoritos ni «Seguir viendo»',
+    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
+  await entrar(perf);
+  await perf.click('text=Canal Dos');
+  await plays(perf);
+  await perf.click('.channels li:has-text("Canal Dos") .fav');
+  await perf.click('header >> text=← Inicio');
+  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row')].map((r) =>
+    `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name')].map((n) => n.textContent).join(',')}`).join('|'));
+  await perf.waitForFunction(() => document.querySelectorAll('.home-row').length === 2);
+  check('perfiles: cada perfil tiene sus favoritos y lo que ha visto', (await filas(perf)) === 'Seguir viendo:Canal Dos|Favoritos:Canal Dos');
+  await perf.reload();
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: al recargar sigue con el mismo perfil', /Ana/.test(await perf.textContent('.perfil-btn')));
+  const perf2 = await perfCtx.newPage();
+  await perf2.goto(XTREAM);
+  check('perfiles: con varios, al abrir la app pregunta quién va a ver',
+    await perf2.waitForSelector('.perfiles >> text=¿Quién va a ver?', { timeout: 5000 }).then(() => true, () => false)
+    && (await perf2.locator('.home-tile').count()) === 0);
+  await perf2.click('.perfil-card >> text=Principal');
+  await perf2.waitForFunction(() => document.querySelectorAll('.home-row').length === 1);
+  check('perfiles: el perfil de siempre conserva sus favoritos', (await filas(perf2)) === 'Favoritos:Canal Uno HD');
+  await perf2.close();
+  await perf.click('.perfil-btn');
+  await perf.click('.perfiles >> text=Cambiar o borrar perfiles');
+  await perf.click('.perfil-card >> text=Ana');
+  await perf.fill('.perfil-form input', 'Ana María');
+  await perf.click('.perfil-form button[type=submit]');
+  check('perfiles: se puede cambiar el nombre',
+    (await perf.locator('.perfil-card .perfil-nombre').allTextContents()).join() === 'Principal,Ana María');
+  const idAna = await perf.evaluate(() => JSON.parse(localStorage.getItem('iptv.perfiles')).find((p) => p.nombre === 'Ana María').id);
+  await perf.click('.perfil-card >> text=Ana María');
+  await perf.click('.perfil-form >> text=Borrar perfil');
+  await perf.click('.perfil-form >> text=Sí, borrar');
+  check('perfiles: al borrar un perfil se borran también sus favoritos e historial',
+    (await perf.locator('.perfil-card .perfil-nombre').allTextContents()).join() === 'Principal'
+    && (await perf.evaluate((id) => Object.keys(localStorage).filter((k) => k.indexOf(`iptv.p.${id}.`) === 0).length, idAna)) === 0);
+  await perf.click('.perfiles >> text=Listo');
+  await perf.click('.perfil-card >> text=Principal');
+  await perf.waitForSelector('.home-tile');
+  await perfCtx.close();
+
+  // --- Móvil y tableta: todo cabe a lo ancho y se toca bien con el dedo ---
+  const movilCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const movil = await movilCtx.newPage();
+  movil.on('pageerror', (e) => errors.push(String(e)));
+  const sinDesbordar = () => movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  await movil.goto(XTREAM);
+  await movil.waitForSelector('.home-tile');
+  const tiles = await movil.locator('.home-tile').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+  check('móvil: el inicio cabe a lo ancho, con los recuadros de dos en dos', (await sinDesbordar()) && tiles.every((w) => w > 120 && w < 195));
+  if (process.env.CAPTURAS) await movil.screenshot({ path: `${process.env.CAPTURAS}/movil-inicio.png` });
+  await movil.tap('.home-tile >> text=TV en directo');
+  await movil.waitForSelector('.channels li');
+  const alto = await movil.locator('.channels .channel').first().evaluate((e) => e.getBoundingClientRect().height);
+  const estrella = await movil.locator('.channels .fav').first().evaluate((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); });
+  check('móvil: la lista no se sale de la pantalla y los canales y la estrella se tocan bien con el dedo',
+    (await sinDesbordar()) && alto >= 44 && estrella >= 40);
+  await movil.tap('.channels >> text=Canal Dos');
+  check('móvil: tocando un canal se ve encima de la lista', (await plays(movil))
+    && await movil.evaluate(() => document.querySelector('.player').getBoundingClientRect().bottom <= document.querySelector('aside').getBoundingClientRect().top + 1));
+  const fuente = await movil.locator('aside input[type=search]').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  check('móvil: los cuadros de texto no hacen que el móvil amplíe la página al escribir', fuente >= 16);
+  if (process.env.CAPTURAS) await movil.screenshot({ path: `${process.env.CAPTURAS}/movil-lista.png` });
+  await movil.tap('header >> text=← Inicio');
+  await movil.tap('.home-search');
+  await movil.fill('.buscar input[type=search]', 'prueba');
+  await movil.waitForSelector('.buscar-grupo');
+  check('móvil: el buscador también cabe a lo ancho', await sinDesbordar());
+  await movilCtx.close();
+  const tableta = await open(XTREAM, { width: 1024, height: 768 }, { hasTouch: true, isMobile: true });
+  await entrar(tableta);
+  check('tableta: en horizontal, vídeo y lista lado a lado sin salirse',
+    await tableta.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.querySelector('aside').getBoundingClientRect().left > document.querySelector('.player').getBoundingClientRect().left));
+  if (process.env.CAPTURAS) await tableta.screenshot({ path: `${process.env.CAPTURAS}/tableta.png` });
+  await tableta.close();
+
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
   await admin.fill('input[type=search]', '');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
@@ -495,6 +665,31 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: "atrás" desde las categorías vuelve al inicio, con el foco en un recuadro',
     (await tv.locator('.home-tile').count()) === 4 && (await focused()).startsWith('home-tile:'));
 
+  // Buscador con el mando: ▲ desde los recuadros, escribir, ▼ a los resultados y OK.
+  await press('ArrowUp');
+  const volverTele = await focused();
+  if (!volverTele.startsWith('home-search')) await press('ArrowLeft');
+  check('tele: en el inicio ▲ lleva al buscador y a «Volver a» el último canal',
+    /^home-(search|volver):/.test(volverTele) && (await focused()).startsWith('home-search')
+    && (await tv.locator('.home-volver').count()) === 1);
+  await press('Enter');
+  await tv.waitForSelector('.buscar input[type=search]');
+  await tv.keyboard.type('ts');
+  await tv.waitForSelector('.buscar-grupo .channel');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-buscar.png` });
+  await press('ArrowDown');
+  const enResultado = await focused();
+  await press('Enter');
+  check('tele: el buscador se maneja con el mando y OK pone el canal a pantalla completa',
+    enResultado === 'channel:Canal TS' && (await tv.waitForSelector('.app.watching', { timeout: 5000 }).then(() => true, () => false)) && (await plays(tv)));
+  await press('Escape');
+  await press('Escape');
+  await tv.waitForSelector('.home-tile');
+  await tv.waitForTimeout(200);
+  const aFila = await pressUntil('ArrowDown', 'home-card', 4);
+  check('tele: ▼ desde los recuadros llega a «Seguir viendo» con el último canal', aFila && (await focused()).includes('Canal TS'));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio-recientes.png` });
+
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();
   old.on('pageerror', (e) => errors.push(`antiguo: ${e}`));
@@ -682,11 +877,65 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     (await tele.evaluate(() => window.iptvAtras())) === true);
   await tele.click('header >> text=← Inicio');
   check('app Fire TV: "atrás" en el inicio deja salir de la app', (await tele.evaluate(() => window.iptvAtras())) === false);
+  await tele.evaluate(() => localStorage.setItem('iptv.perfiles', JSON.stringify([
+    { id: 'principal', nombre: 'Principal', color: 0 }, { id: 'pninos', nombre: 'Niños', color: 2 }])));
   await tele.click('.home header button:text-is("Salir")');
   check('app Fire TV: «Salir» vuelve a pedir usuario y contraseña',
     await tele.waitForSelector('.acceso input[name=usuario]', { timeout: 5000 }).then(() => true, () => false));
+  await entrarApp('Prueba', 'clave-de-prueba');
+  check('app Fire TV: con varios perfiles, tras entrar pregunta quién va a ver, con el foco en el primero',
+    await tele.waitForSelector('.perfiles .perfil-card', { timeout: 5000 }).then(() => true, () => false)
+    && await tele.evaluate(() => document.activeElement && document.activeElement.classList.contains('perfil-card')));
+  await tele.keyboard.press('ArrowRight');
+  await tele.keyboard.press('Enter');
+  check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
   await tele.close();
+
+  // --- La misma app en un móvil o una tableta Android: con el dedo, sin modo tele ---
+  const appMovil = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })).newPage();
+  appMovil.on('pageerror', (e) => errors.push(String(e)));
+  await appMovil.addInitScript(() => {
+    window.__reproducido = [];
+    window.IPTVNativo = {
+      reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+      actualizacion: () => '',
+      actualizar: () => {},
+      esTele: () => false,
+    };
+    window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
+    localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+  });
+  await appMovil.route('**/nativo/get?**', async (route) => {
+    const u = new URL(route.request().url()).searchParams.get('u');
+    try {
+      const res = await fetch(u);
+      let body = Buffer.from(await res.arrayBuffer());
+      if (body[0] === 0x1f && body[1] === 0x8b) body = zlib.gunzipSync(body);
+      await route.fulfill({ status: res.status, body, headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream' } });
+    } catch {
+      await route.fulfill({ status: 502, body: '', headers: { 'x-nativo': 'sin-conexion' } });
+    }
+  });
+  await appMovil.goto(M3U);
+  await appMovil.waitForSelector('.acceso input[name=usuario]');
+  check('app en el móvil: la entrada se ve a tamaño normal, sin modo tele',
+    !(await appMovil.evaluate(() => document.documentElement.classList.contains('tv'))));
+  await appMovil.fill('.acceso input[name=usuario]', 'Prueba');
+  await appMovil.fill('.acceso input[name=clave]', 'clave-de-prueba');
+  await appMovil.tap('.acceso button[type=submit]');
+  await appMovil.waitForSelector('.home-tile');
+  check('app en el móvil: el inicio cabe a lo ancho y no está en modo tele',
+    await appMovil.evaluate(() => !document.documentElement.classList.contains('tv') && document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await appMovil.tap('.home-tile >> text=TV en directo');
+  await appMovil.waitForSelector('.channels li');
+  check('app en el móvil: explica que se toca para ver', /Toca un canal/.test(await appMovil.textContent('.nativo-card')));
+  await appMovil.tap('.channels >> text=Canal Dos');
+  const enMovil = await appMovil.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
+  check('app en el móvil: tocar un canal lo abre en el reproductor de Android con la lista para cambiar de canal',
+    Boolean(enMovil && enMovil.live && enMovil.items.length === 3 && enMovil.items[enMovil.start].name === 'Canal Dos'));
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
+  await appMovil.close();
 
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);

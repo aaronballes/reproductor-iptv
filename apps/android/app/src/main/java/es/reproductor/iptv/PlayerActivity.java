@@ -7,8 +7,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -77,6 +79,9 @@ public class PlayerActivity extends Activity {
     private TextView rotulo;
     private TextView aviso;
     private boolean live;
+    /** Móvil o tableta: se maneja con el dedo (deslizar para cambiar de canal). */
+    private boolean tactil;
+    private GestureDetector gestos;
     /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
     private int actual;
     private int elegido;
@@ -110,7 +115,23 @@ public class PlayerActivity extends Activity {
             return;
         }
         elegido = actual;
+        tactil = !MainActivity.esTele(this);
         montarPantalla();
+        if (tactil) {
+            pantallaCompleta();
+            // En directo: deslizar hacia arriba o abajo cambia de canal.
+            gestos = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                    if (!live || e1 == null || items.size() < 2) return false;
+                    float dy = e2.getY() - e1.getY();
+                    float dx = e2.getX() - e1.getX();
+                    if (Math.abs(dy) < dp(60) || Math.abs(dy) < Math.abs(dx) * 1.5f) return false;
+                    cambiarCanal(dy < 0 ? 1 : -1);
+                    return true;
+                }
+            });
+        }
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Descarga.UA)
@@ -139,7 +160,9 @@ public class PlayerActivity extends Activity {
             player.setMediaItems(list, actual, startAt > 0 ? startAt * 1000L : C.TIME_UNSET);
             player.prepare();
             player.setPlayWhenReady(true);
-            mostrarRotulo(items.get(actual).name, "OK pausa · ◀▶ 10 s · ▲▼ menú con voz y subtítulos · Atrás volver", 5000);
+            mostrarRotulo(items.get(actual).name, tactil
+                    ? "Toca la pantalla para pausar, avanzar o elegir voz y subtítulos"
+                    : "OK pausa · ◀▶ 10 s · ▲▼ menú con voz y subtítulos · Atrás volver", 5000);
         }
     }
 
@@ -205,7 +228,10 @@ public class PlayerActivity extends Activity {
         player.setMediaItem(mediaItem(it));
         player.prepare();
         player.setPlayWhenReady(true);
-        mostrarRotulo(it.name, items.size() > 1 ? "▲▼ cambiar de canal · OK opciones · Atrás volver" : "", 4000);
+        String ayuda = items.size() < 2 ? ""
+                : tactil ? "Desliza hacia arriba o abajo para cambiar de canal"
+                : "▲▼ cambiar de canal · OK opciones · Atrás volver";
+        mostrarRotulo(it.name, ayuda, 4000);
     }
 
     /** Cambio de canal: el nombre sale al momento, pero se abre al dejar de pulsar (una sola conexión). */
@@ -278,8 +304,9 @@ public class PlayerActivity extends Activity {
         reintentos++;
         if (reintentos > MAX_REINTENTOS) {
             mostrarAviso(live
-                    ? "No se puede ver este canal ahora mismo.\nPrueba otro con ▲▼ o vuelve con Atrás."
-                    : "No se ha podido abrir este vídeo.\nVuelve con Atrás e inténtalo de nuevo más tarde.");
+                    ? (tactil ? "No se puede ver este canal ahora mismo.\nDesliza para probar otro o vuelve atrás."
+                            : "No se puede ver este canal ahora mismo.\nPrueba otro con ▲▼ o vuelve con Atrás.")
+                    : "No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
             return;
         }
         mostrarAviso(live ? "Se ha cortado la señal. Volviendo a conectar…" : "Se ha cortado el vídeo. Volviendo a conectar…");
@@ -310,6 +337,36 @@ public class PlayerActivity extends Activity {
         double t = terminado ? d : player.getCurrentPosition() / 1000.0;
         boolean done = terminado || (d > 0 && t >= d * 0.95);
         progreso.put(items.get(i).id, new double[]{t, d, done ? 1 : 0});
+    }
+
+    /** Móvil o tableta: el vídeo ocupa toda la pantalla, sin barras de Android (vuelven al deslizar desde el borde). */
+    @SuppressWarnings("deprecation")
+    private void pantallaCompleta() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && tactil) pantallaCompleta();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (gestos != null && gestos.onTouchEvent(e)) {
+            // Ha sido un deslizamiento para cambiar de canal: el reproductor no lo toma como un toque.
+            MotionEvent cancelar = MotionEvent.obtain(e);
+            cancelar.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancelar);
+            cancelar.recycle();
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
     }
 
     @Override

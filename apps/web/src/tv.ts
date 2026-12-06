@@ -1,6 +1,6 @@
 // Manejo con mando a distancia: detección de tele, teclas del mando y movimiento del foco.
 
-import { nativo } from './nativo';
+import { nativo, nativoEsTele } from './nativo';
 
 const TV_UA =
   /Tizen|Web0S|WebOS|SMART-TV|SmartTV|Smart TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|VIDAA|Roku|CrKey/i;
@@ -8,14 +8,15 @@ const KEY = 'iptv.tv';
 
 /** Modo tele: lo que haya elegido la persona en este aparato o, si no, lo que diga el navegador. */
 export function detectTv(): boolean {
+  // En la app no hay botón de modo tele: lo decide el aparato.
+  if (nativo) return nativoEsTele();
   try {
     const saved = localStorage.getItem(KEY);
     if (saved) return saved === '1';
   } catch {
     // Sin almacenamiento disponible se decide solo por el navegador.
   }
-  // La app de Fire TV siempre va con mando.
-  return nativo || TV_UA.test(navigator.userAgent);
+  return TV_UA.test(navigator.userAgent);
 }
 
 export function saveTv(on: boolean) {

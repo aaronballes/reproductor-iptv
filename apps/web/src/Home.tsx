@@ -1,7 +1,10 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
-import { api, type Section } from './api';
+import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
-import { detectTv, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { detectTv, saveTv } from './tv';
+import { Clock, leer, Logo, useFlechas, Watched, type Progress } from './comun';
+import { clave, type Perfil } from './perfil';
+import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
@@ -42,25 +45,24 @@ const ICONS: Record<Section | 'enlace', ReactElement> = {
   ),
 };
 
-/** Hora en la cabecera, como en la tele. */
-export function Clock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(timer);
-  }, []);
-  const m = now.getMinutes();
-  return <span className="clock">{`${now.getHours()}:${m < 10 ? '0' : ''}${m}`}</span>;
-}
-
 /** Pantalla de inicio: lo primero que se ve al abrir la app, sin tener que entrar con usuario. */
 export function Home({
   onPick,
+  onSearch,
+  onOpenChannel,
+  onOpenMedia,
   onEnlace,
   admin,
   onLogout,
+  perfil,
+  onPerfiles,
 }: {
+  perfil: Perfil;
+  onPerfiles: () => void;
   onPick: (section: Section) => void;
+  onSearch: () => void;
+  onOpenChannel: (ch: Channel) => void;
+  onOpenMedia: (m: Media) => void;
   onEnlace: () => void;
   admin: boolean;
   onLogout: () => void;
@@ -82,21 +84,36 @@ export function Home({
   }, []);
 
   // Con el mando (o las flechas del teclado) se pasa de un recuadro a otro.
+  useFlechas();
+
+  // Seguir viendo y favoritos de este aparato.
+  const [recientes] = useState(() => leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src));
+  const [progreso] = useState(() => leer<Record<string, Progress>>(clave('progress'), {}));
+  const ultimo = recientes.find((m) => m.live);
+  const [favoritos, setFavoritos] = useState<Channel[]>([]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const dir = keyDir(e);
-      if (!dir) return;
-      const dialog = document.querySelector('dialog[open]');
-      if (isTextInput(e.target) && (dir === 'left' || dir === 'right')) return;
-      e.preventDefault();
-      moveFocus(dir, dialog ?? document);
+    const ids = leer<string[]>(clave('favs'), []);
+    if (!ids.length) return;
+    let stale = false;
+    Promise.all(
+      (['live', 'movie', 'series'] as Section[]).map((section) =>
+        api.channels({ section, ids, limit: 100 }).then((r) => r.items, () => [] as Channel[]),
+      ),
+    ).then((partes) => {
+      if (stale) return;
+      const todos = ([] as Channel[]).concat(...partes);
+      // Primero los últimos que se marcaron.
+      const orden = (ch: Channel) => ids.indexOf(ch.id);
+      setFavoritos(todos.sort((a, b) => orden(b) - orden(a)));
+    });
+    return () => {
+      stale = true;
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   return (
-    <div className="home">
+    // data-salir: en la app de Fire TV, «atrás» aquí sale de la app.
+    <div className="home" data-salir="">
       <header>
         <span className="brand">
           <span className="brand-logo" aria-hidden="true">
@@ -106,12 +123,16 @@ export function Home({
         </span>
         <span className="now" />
         <Clock />
+        <button className="ghost perfil-btn" title={t('Cambiar de perfil')} onClick={onPerfiles}>
+          <Avatar perfil={perfil} />
+          <span className="perfil-btn-nombre">{perfil.nombre}</span>
+        </button>
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
           </button>
         )}
-        {/* La app de Fire TV siempre va con mando. */}
+        {/* En la app lo decide el aparato (Fire TV con mando; móvil o tableta con el dedo). */}
         {!nativo && (
           <button
             className="ghost"
@@ -135,7 +156,7 @@ export function Home({
             {nueva.estado === 'disponible'
               ? t('Hay una versión nueva de la app ({v}).', { v: nueva.version })
               : nueva.estado === 'descargando'
-                ? t('Descargando la versión nueva… Cuando termine, el Fire TV te pedirá confirmar la instalación.')
+                ? t('Descargando la versión nueva… Cuando termine, el aparato te pedirá confirmar la instalación.')
                 : nueva.mensaje}
           </span>
           {nueva.estado !== 'descargando' && (
@@ -144,6 +165,21 @@ export function Home({
         </div>
       )}
       <h1>{t('¿Qué quieres ver?')}</h1>
+      <div className="home-top">
+        <button className="home-search" onClick={onSearch}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="M15.5 15.5l5.5 5.5" />
+          </svg>
+          <span>{t('Buscar un canal, una película o una serie')}</span>
+        </button>
+        {ultimo && (
+          <button className="home-volver" title={t('Volver al último canal que viste')} onClick={() => onOpenMedia(ultimo)}>
+            <span className="home-volver-label">{t('Volver a')}</span>
+            <strong>{ultimo.name}</strong>
+          </button>
+        )}
+      </div>
       <div className="home-tiles">
         {HOME_ITEMS.map((item, i) => (
           <button
@@ -158,6 +194,43 @@ export function Home({
           </button>
         ))}
       </div>
+      {recientes.length > 0 && (
+        <section className="home-row">
+          <h2>{t('Seguir viendo')}</h2>
+          <div className="home-row-items">
+            {recientes.map((m) => {
+              const ep = m.id.indexOf('/') >= 0;
+              const parts = m.name.split(' · ');
+              return (
+                <button key={m.id} className="home-card" onClick={() => onOpenMedia(m)}>
+                  <Logo name={ep ? parts[0] : m.name} logo={m.logo} />
+                  <span className="home-card-name">{ep ? parts[0] : m.name}</span>
+                  <span className="home-card-sub">
+                    {m.live ? t('En directo') : ep ? parts.slice(1).join(' · ') : t('Película')}
+                  </span>
+                  {!m.live && <Watched p={progreso[m.id]} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {favoritos.length > 0 && (
+        <section className="home-row">
+          <h2>{t('Favoritos')}</h2>
+          <div className="home-row-items">
+            {favoritos.map((ch) => (
+              <button key={ch.id} className="home-card" onClick={() => onOpenChannel(ch)}>
+                <Logo name={ch.name} logo={ch.logo} />
+                <span className="home-card-name">{ch.name}</span>
+                <span className="home-card-sub">
+                  {ch.section === 'live' ? t('Canal') : ch.section === 'movie' ? t('Película') : t('Serie')}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {tv && <p className="hint">{t('◀▶▲▼ moverse · OK entrar')}</p>}
     </div>
   );

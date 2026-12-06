@@ -9,13 +9,17 @@ import {
   type Section,
 } from './api';
 import { Guide, hhmm, onAir, progress } from './Guide';
-import { Clock, Enlace, Home } from './Home';
+import { Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
+import { Clock, leer, Logo, Watched, type Progress } from './comun';
+import { Buscar } from './Buscar';
+import { Perfiles } from './Perfiles';
+import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -34,35 +38,56 @@ const SEEK_STEP = 10;
 /** "Todos" y "Favoritos" son nuestros y se traducen; las categorías del proveedor, no. */
 const label = (name: string) => (name === ALL || name === FAVS ? t(name) : name);
 
+/** Lo que hace falta de una serie para enseñar y poner sus capítulos. */
+type SerieRef = { id: string; name: string; logo?: string };
+
 const channelMedia = (ch: Channel): Media => ({
   id: ch.id,
   name: ch.name,
   kind: ch.kind,
   src: `/api/stream/${ch.id}`,
   live: ch.section !== 'movie',
+  logo: ch.logo || undefined,
 });
 
-const episodeMedia = (s: Channel, ep: Episode): Media => ({
+const episodeMedia = (s: SerieRef, ep: Episode): Media => ({
   id: `${s.id}/${ep.id}`,
   name: `${s.name} · ${t('T{s} E{e}', { s: ep.season, e: ep.episode })} · ${ep.name}`,
   kind: ep.kind,
   src: `/api/series/${s.id}/${ep.id}`,
   live: false,
+  logo: s.logo || undefined,
 });
+
+/** Lo que se pide al entrar en una sección desde el inicio o el buscador. */
+export interface Inicio {
+  /** Ponerlo a ver nada más entrar. */
+  play?: Media;
+  /** Abrir los capítulos de esta serie (y, si hay play, ese capítulo). */
+  serie?: SerieRef;
+}
+
+/** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
+const inicioDe = (ch: Channel): Inicio =>
+  ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
+
+/** Sección de algo visto antes: canal, película o capítulo ("serie/capítulo"). */
+const seccionDe = (m: Media): Section => (m.id.indexOf('/') >= 0 ? 'series' : m.live ? 'live' : 'movie');
+
+/** Volver a ver algo de «Seguir viendo»: un capítulo abre también su serie. */
+const inicioDeMedia = (m: Media): Inicio => {
+  const slash = m.id.indexOf('/');
+  if (slash < 0) return { play: m };
+  return { play: m, serie: { id: m.id.slice(0, slash), name: m.name.split(' · ')[0], logo: m.logo } };
+};
+
+const MAX_RECIENTES = 12;
+/** Un capítulo cuenta como su serie: en recientes sale una vez, con el último que se vio. */
+const grupoDe = (m: Media) => m.id.split('/')[0];
 
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
-
-/** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
-const initials = (name: string) =>
-  name
-    .replace(/[^0-9A-Za-zÀ-ÿ\s]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';
@@ -72,46 +97,21 @@ const clock = (t: number) => {
   return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
-/** Por dónde va cada película o capítulo: segundo, duración y si se terminó. */
-interface Progress {
-  t: number;
-  d: number;
-  done?: boolean;
-}
-
 const MAX_PROGRESS = 300;
 const UP_NEXT_SECS = 10;
 
 /** Segundo por el que seguir, o 0 si apenas se empezó o ya se terminó. */
 const resumeAt = (p?: Progress) => (p && !p.done && p.t >= 10 ? Math.floor(p.t) : 0);
 
-const watchedPct = (p?: Progress) => (!p ? 0 : p.done ? 100 : p.d > 0 ? Math.min(100, (p.t / p.d) * 100) : 0);
-
-function Watched({ p }: { p?: Progress }) {
-  const pct = watchedPct(p);
-  if (pct < 1) return null;
-  return (
-    <span className="watched" title={p?.done ? t('Visto') : undefined}>
-      <span style={{ width: `${pct}%` }} />
-    </span>
-  );
-}
-
 interface OpenSeries {
-  series: Channel;
+  series: SerieRef;
   episodes: Episode[];
   season: number;
 }
 
-function useStored<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
-    } catch {
-      return initial;
-    }
-  });
+/** Valor guardado en este aparato. Con start, se empieza por ese en vez de por lo guardado. */
+function useStored<T>(key: string, initial: T, start?: T) {
+  const [value, setValue] = useState<T>(() => (start !== undefined ? start : leer(key, initial)));
   useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
   return [value, setValue] as const;
 }
@@ -141,12 +141,17 @@ function migrateStorage() {
 export function App() {
   const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
-  const [screen, setScreen] = useState<Section | 'home'>('home');
+  const [screen, setScreen] = useState<Section | 'home' | 'buscar'>('home');
+  // Lo que hay que poner o abrir al entrar en la sección (desde el buscador o el inicio).
+  const [inicio, setInicio] = useState<Inicio | null>(null);
+  const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
   // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
   const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
+  // Perfil de quien está viendo (null: hay varios y hay que preguntar).
+  const [perfil, setPerfil] = useState<string | null>(perfilInicial);
 
   useEffect(() => {
     migrateStorage();
@@ -158,10 +163,25 @@ export function App() {
 
   if (!dentro) return <Acceso onDentro={() => setDentro(true)} />;
   if (session === undefined) return null;
+  if (perfil === null || !nombreDe(perfil)) {
+    return (
+      <Perfiles
+        actual={perfil}
+        onElegir={(id) => {
+          usarPerfil(id);
+          setPerfil(id);
+          setScreen('home');
+        }}
+      />
+    );
+  }
+  const perfilActual = nombreDe(perfil)!;
   const setAdmin = (admin: boolean) => setSession({ ...session, admin });
   const logout = nativo
     ? () => {
         olvidarAcceso();
+        olvidarPerfilElegido();
+        setPerfil(perfilInicial());
         setScreen('home');
         setDentro(false);
       }
@@ -177,7 +197,7 @@ export function App() {
       onSaved={() => {
         // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
         try {
-          localStorage.removeItem('iptv.current');
+          for (const key of claves('current')) localStorage.removeItem(key);
         } catch {
           // Nada que borrar.
         }
@@ -185,14 +205,34 @@ export function App() {
       }}
     />
   );
+  const enter = (section: Section, what: Inicio | null = null) => {
+    setInicio(what);
+    setScreen(section);
+  };
   return (
     <>
       {screen === 'home' ? (
-        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={canLogout} onLogout={logout} />
+        <Home
+          onPick={(section) => enter(section)}
+          onSearch={() => setScreen('buscar')}
+          onOpenChannel={(ch) => enter(ch.section, inicioDe(ch))}
+          onOpenMedia={(m) => enter(seccionDe(m), inicioDeMedia(m))}
+          perfil={perfilActual}
+          onPerfiles={() => {
+            olvidarPerfilElegido();
+            setPerfil(null);
+          }}
+          onEnlace={() => setShowEnlace(true)}
+          admin={canLogout}
+          onLogout={logout}
+        />
+      ) : screen === 'buscar' ? (
+        <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
       ) : (
         <Main
           key={generation}
           startSection={screen}
+          inicio={inicio}
           admin={canLogout}
           onHome={() => setScreen('home')}
           onEnlace={() => setShowEnlace(true)}
@@ -207,6 +247,7 @@ export function App() {
 
 function Main({
   startSection,
+  inicio,
   admin,
   onHome,
   onEnlace,
@@ -214,6 +255,7 @@ function Main({
   dialogOpen,
 }: {
   startSection: Section;
+  inicio: Inicio | null;
   admin: boolean;
   onHome: () => void;
   onEnlace: () => void;
@@ -241,15 +283,28 @@ function Main({
   const [items, setItems] = useState<Channel[]>([]);
   const [found, setFound] = useState(0);
   const [busy, setBusy] = useState(false);
+  // La primera lista ya ha llegado (para cumplir lo pedido al entrar con la lista a mano).
+  const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
-  const [stored, setCurrent] = useStored<Media | null>('iptv.current', null);
+  // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
+  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, inicio && inicio.play);
   const current = useMemo(() => normalize(stored), [stored]);
-  const [favs, setFavs] = useStored<string[]>('iptv.favs', []);
+  // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
+  const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
+  const [, setRecientes] = useStored<Media[]>(clave('recientes'), []);
+  // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
+  useEffect(() => {
+    if (!current) return;
+    const m = current;
+    setRecientes((list) =>
+      [m].concat((Array.isArray(list) ? list : []).filter((x) => x && x.id && grupoDe(x) !== grupoDe(m))).slice(0, MAX_RECIENTES),
+    );
+  }, [current, setRecientes]);
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
   const player = useRef<PlayerHandle>(null);
-  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>('iptv.progress', {});
+  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>(clave('progress'), {});
   // Siguiente capítulo que va a empezar solo, con la cuenta atrás.
   const [upNext, setUpNext] = useState<{ media: Media; secs: number } | null>(null);
   // Aviso de que se sigue donde se dejó.
@@ -311,7 +366,11 @@ function Main({
           setFound(r.total);
         })
         .catch((e) => !stale && guard(e))
-        .finally(() => !stale && setBusy(false));
+        .finally(() => {
+          if (stale) return;
+          setBusy(false);
+          setListo(true);
+        });
     }, 200);
     return () => {
       stale = true;
@@ -493,6 +552,30 @@ function Main({
       })
       .catch(guard);
   };
+
+  // Lo pedido al entrar: ver algo ya o abrir una serie. Se espera a la primera lista para que,
+  // en la app de Fire TV, ▲▼ puedan cambiar de canal desde el reproductor.
+  const inicioHecho = useRef(false);
+  useEffect(() => {
+    if (!inicio || inicioHecho.current || !listo) return;
+    inicioHecho.current = true;
+    const { play: m, serie } = inicio;
+    if (!serie) {
+      if (m) play(m);
+      return;
+    }
+    api
+      .series(serie.id)
+      .then((r) => {
+        const pedido = m ? r.episodes.find((ep) => m.id === `${serie.id}/${ep.id}`) : undefined;
+        const first = pedido ?? r.episodes[0];
+        setOpen({ series: serie, episodes: r.episodes, season: first ? first.season : 1 });
+        if (m && pedido) play(m);
+      })
+      .catch(guard);
+    // Solo una vez, cuando llega la primera lista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listo]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -871,12 +954,16 @@ function Main({
                     )}
                   </div>
                 )}
-                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+                <p className="nativo-hint">{tv
+                    ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
+                    : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
               </div>
             ) : (
               <div className="nativo-card">
                 <strong className="nativo-name">{t('¿Qué te apetece ver?')}</strong>
-                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+                <p className="nativo-hint">{tv
+                    ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
+                    : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
               </div>
             )}
           </div>
@@ -918,7 +1005,7 @@ function Main({
             {typed ? <strong>{typed}</strong> : zapMsg || (pending ? pending.name : '')}
           </div>
         )}
-        {watching && current && current.live && (
+        {watching && !nativo && current && current.live && (
           <div className="osd" key={pending ? pending.id : current.id}>
             <strong>{pending ? pending.name : current.name}</strong>
             {air.live && (
@@ -937,7 +1024,7 @@ function Main({
             <span>{t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}</span>
           </div>
         )}
-        {watching && current && !current.live && !upNext && (
+        {watching && !nativo && current && !current.live && !upNext && (
           <div className="osd" key={`${current.id}-${osdTick}`}>
             <strong>{current.name}</strong>
             {video && player.current && (
@@ -1073,11 +1160,7 @@ function Main({
                     >
                       {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
                       {ch.section === 'live' && <span className="num" data-n={i + 1} />}
-                      {ch.logo ? (
-                        <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                      ) : (
-                        <span className="nologo" data-i={initials(ch.name)} />
-                      )}
+                      <Logo name={ch.name} logo={ch.logo} />
                       <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
                       {ch.section === 'movie' && <Watched p={progressMap[ch.id]} />}
                     </button>

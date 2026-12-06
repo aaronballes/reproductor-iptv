@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isTextInput, keyDir, moveFocus } from './tv';
+import { detectTv, isTextInput, keyDir, moveFocus } from './tv';
 import { t } from './i18n';
 
 // Entrada a la app de Fire TV: usuario y contraseña al abrirla por primera vez en cada aparato.
@@ -67,7 +67,8 @@ export function Acceso({ onDentro }: { onDentro: () => void }) {
   const primero = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.documentElement.classList.add('tv');
+    // En el Fire TV, modo tele; en un móvil o una tableta, la vista normal.
+    document.documentElement.classList.toggle('tv', detectTv());
     primero.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       const dir = keyDir(e);

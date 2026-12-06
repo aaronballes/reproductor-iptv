@@ -2,7 +2,11 @@ package es.reproductor.iptv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,6 +34,16 @@ public class MainActivity extends Activity {
     private WebView web;
     private WebViewAssetLoader assets;
     private Actualizador actualizador;
+
+    /** ¿Es una tele (Fire TV, Android TV) que se maneja con mando, y no un móvil o una tableta? */
+    static boolean esTele(Context c) {
+        UiModeManager ui = (UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
+        if (ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) return true;
+        PackageManager pm = c.getPackageManager();
+        return pm.hasSystemFeature("amazon.hardware.fire_tv")
+                || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+    }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -101,6 +115,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void actualizar() {
             actualizador.actualizar();
+        }
+
+        /** La página se pone en modo tele (mando) o en modo táctil (móvil y tableta). */
+        @JavascriptInterface
+        public boolean esTele() {
+            return MainActivity.esTele(MainActivity.this);
         }
     }
 

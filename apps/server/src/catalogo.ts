@@ -373,10 +373,26 @@ export interface ChannelQuery {
 export const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
 
 /** Busca en la lista como lo pide la pantalla principal (sección, categoría, texto, por números). */
+/** Texto para buscar: sin mayúsculas ni tildes ("Película" encuentra "pelicula"). */
+export const fold = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+// El nombre preparado para buscar se calcula una sola vez por canal.
+const folded = new WeakMap<object, string>();
+const foldedName = (ch: { name: string }) => {
+  let f = folded.get(ch);
+  if (f === undefined) folded.set(ch, (f = fold(ch.name)));
+  return f;
+};
+
 export function findChannels(c: Catalog, query: ChannelQuery): { total: number; items: PublicChannel[] } {
   const { category, ids } = query;
   const section = sectionOf(query.section);
-  const q = (query.q ?? '').trim().toLowerCase();
+  // Cada palabra tiene que aparecer en el nombre, en cualquier orden.
+  const words = fold((query.q ?? '').trim()).split(/\s+/).filter(Boolean);
   const offset = Math.max(0, Number(query.offset) || 0);
   const limit = Math.min(500, Math.max(1, Number(query.limit) || 100));
 
@@ -386,7 +402,12 @@ export function findChannels(c: Catalog, query: ChannelQuery): { total: number; 
     list = list.filter((ch) => wanted.has(ch.id));
   }
   if (category) list = list.filter((ch) => ch.category === category);
-  if (q) list = list.filter((ch) => ch.name.toLowerCase().includes(q));
+  if (words.length) {
+    list = list.filter((ch) => {
+      const name = foldedName(ch);
+      return words.every((w) => name.includes(w));
+    });
+  }
 
   return {
     total: list.length,

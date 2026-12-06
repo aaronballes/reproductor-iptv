@@ -29,6 +29,8 @@ interface Puente {
   actualizacion?(): string;
   /** Descarga e instala la versión nueva. */
   actualizar?(): void;
+  /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
+  esTele?(): boolean;
 }
 
 declare global {
@@ -43,8 +45,19 @@ declare global {
   }
 }
 
-/** ¿Estamos dentro de la app de Fire TV? */
+/** ¿Estamos dentro de la app de Android (Fire TV, móvil o tableta)? */
 export const nativo = typeof window !== 'undefined' && Boolean(window.IPTVNativo);
+
+/** En la app: ¿se maneja con mando? Las versiones que no lo dicen solo eran para Fire TV. */
+export function nativoEsTele(): boolean {
+  const puente = window.IPTVNativo;
+  if (!puente || typeof puente.esTele !== 'function') return true;
+  try {
+    return Boolean(puente.esTele());
+  } catch {
+    return true;
+  }
+}
 
 // ---------- Descargas a través de la app (sin CORS: las hace Android) ----------
 
@@ -311,7 +324,8 @@ export function iniciarAtras() {
       dialog.close();
       return true;
     }
-    if (document.querySelector('.home')) return false;
+    // En el inicio, «atrás» sale de la app.
+    if (document.querySelector('[data-salir]')) return false;
     const target = document.activeElement || document.body;
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     return true;

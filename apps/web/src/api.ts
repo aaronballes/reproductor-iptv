@@ -28,6 +28,8 @@ export interface Media {
   src: string;
   /** En directo se cambia de canal con el mando; lo demás se puede adelantar y pausar. */
   live: boolean;
+  /** Logotipo del canal o la serie, para enseñarlo en el inicio. */
+  logo?: string;
 }
 
 export interface Programme {
