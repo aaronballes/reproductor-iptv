@@ -11,6 +11,8 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
 - `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo, `Guide.tsx` guía,
   `Home.tsx` inicio (TV en directo, Series, Películas, Enlace) y contraseña de administrador, `Source.tsx` datos del proveedor, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
+- `raspberry/` — instalador, servicio systemd y actualización para la Raspberry Pi con Tailscale Funnel
+  (guía en `docs/raspberry-tailscale.md`).
 
 ## Comandos
 
