@@ -158,13 +158,13 @@ instalar Tailscale** de ninguna forma: no admiten instalar apps por fuera de la 
 Tailscale no tiene versión para ellos. Para saber cuál tienes: si *Downloader* no aparece en la
 tienda o no deja instalar apps desconocidas, es Vega OS.
 
-Para la casa que tenga uno de estos se pone un **repetidor**: ver el apartado 8.
+Para usarlo hace falta un aparato que haga de puente (router de viaje o repetidor): apartado 8.
 
 ## 7. La otra casa
 
 - **Si allí el Fire TV lleva Fire OS:** haz el apartado 6 en ese Fire TV con tu misma cuenta y
   usa el mismo enlace. No hay que tocar nada en el router de ninguna de las dos casas.
-- **Si allí el Fire TV lleva Vega OS:** pon un repetidor en esa casa (apartado 8).
+- **Si allí el Fire TV lleva Vega OS:** pon un router de viaje o un repetidor (apartado 8).
 - **Si quien vive allí quiere su propia cuenta de Tailscale** en vez de la tuya: en
   <https://login.tailscale.com/admin/machines>, en **iptv**, menú **⋯** → **Share…** y mándale la
   invitación. Esa persona entra con su cuenta y verá la Raspberry (solo esa, nada más de tu red).
@@ -174,19 +174,55 @@ Para la casa que tenga uno de estos se pone un **repetidor**: ver el apartado 8.
 
 El plan gratuito de Tailscale (Personal) permite hasta 6 usuarios y aparatos sin límite.
 
-## 8. Repetidor para un Fire TV con Vega OS
+## 8. Fire TV con Vega OS: router de viaje o repetidor
 
-Como ese Fire TV no puede tener Tailscale, se pone en su casa una Raspberry pequeña que sí lo
-tiene y hace de puente: la tele abre la app por la wifi de esa casa y el repetidor la trae de la
-Raspberry principal por Tailscale.
+Como ese Fire TV no puede tener Tailscale, necesita a su lado un aparato que sí lo tenga y haga
+de puente. Hay dos formas:
+
+| | Router de viaje con Tailscale | Repetidor Raspberry |
+|---|---|---|
+| Para qué | Llevar el Fire TV a **cualquier wifi** (otra casa, hotel, amigos) | Una casa fija |
+| Precio | 60–90 € | 20–40 € |
+| Cambiar de wifi | Desde su página o su app del móvil, en un minuto | Hay que entrar por `ssh`: poco práctico |
+
+**Si el Fire TV va a ir de una wifi a otra, mejor el router de viaje** (8.A).
+
+**Antes de comprar nada:** comprueba que ese Fire TV tiene navegador. Busca **Silk** (o
+«navegador») en su tienda. Si no hay ningún navegador, ninguna de las dos sirve: la app se abre
+en un navegador.
+
+### 8.A Router de viaje con Tailscale (para cualquier wifi)
+
+Un router de viaje GL.iNet se conecta a la wifi del sitio donde estés y crea **su propia wifi**.
+El Fire TV se conecta siempre a esa wifi del router, así que en la tele nunca hay que cambiar
+nada; en cada sitio nuevo solo se le dice al router a qué wifi engancharse. Los que traen
+Tailscale de serie son, por ejemplo, el **GL-MT3000 (Beryl AX)** o el **GL-A1300 (Slate Plus)**
+([lista completa](https://docs.gl-inet.com/router/en/4/interface_guide/tailscale)).
+
+1. Enchufa el router, conéctate a su wifi con el móvil y abre `http://192.168.8.1`
+   (o la app **GL.iNet** del móvil). Ponle contraseña de administración.
+2. **Internet → Repetidor:** elige la wifi del sitio y pon su contraseña.
+3. **Aplicaciones → Tailscale:** actívalo, pulsa el enlace para entrar con **tu cuenta de
+   Tailscale** y activa **IP Masquerading** (permite que los aparatos conectados al router,
+   como el Fire TV, lleguen a la Raspberry).
+4. En la Tailscale de la web, en el router: **⋯ → Disable key expiry**.
+5. Conecta el Fire TV a la wifi del router (una sola vez).
+6. Mira la **IP de Tailscale de la Raspberry principal**: aparece junto a «iptv» en
+   <https://login.tailscale.com/admin/machines> y empieza por `100.`. En el Fire TV abre
+   **Silk**, entra en `http://100.x.y.z:3000` y guárdalo en marcadores. (El nombre
+   `iptv.….ts.net` puede no funcionar desde el Fire TV; la IP `100.…` sí, y no cambia.)
+
+En cada sitio nuevo solo repites el paso 2. Si la wifi del sitio pide aceptar condiciones en una
+página (hoteles), el router lo muestra al entrar en `http://192.168.8.1`.
+
+### 8.B Repetidor Raspberry (casa fija)
+
+Se pone en esa casa una Raspberry pequeña que tiene Tailscale y hace de puente: la tele abre la
+app por la wifi de esa casa y el repetidor la trae de la Raspberry principal por Tailscale.
 
 ```
 Fire TV (Vega OS) ──wifi de esa casa──▶ repetidor ──Tailscale──▶ Raspberry principal ──▶ proveedor
 ```
-
-**Antes de comprar nada:** comprueba que ese Fire TV tiene navegador. Busca **Silk** (o
-«navegador») en su tienda. Si no hay ningún navegador, el repetidor no sirve: la app se abre
-en un navegador.
 
 **Qué necesitas:** una **Raspberry Pi Zero 2 W** (unos 20 €) con su fuente de alimentación
 (micro-USB, 2,5 A) y una microSD de 16–32 GB. Vale también cualquier otra Raspberry que tengas.
@@ -267,5 +303,7 @@ tienen errores de sintaxis, pero no se ha probado:
 - `tailscale serve` delante de la app (sobre todo, que Tailscale pase la IP real del visitante:
   si no lo hace, el bloqueo por contraseñas fallidas en «Enlace» afectaría a todos a la vez).
 - Tailscale en un Fire TV Stick concreto ni el rendimiento del vídeo entre las dos casas.
+- El router de viaje GL.iNet con Tailscale (según su documentación, con *IP Masquerading* los
+  aparatos conectados a él llegan a la red de Tailscale, pero no lo he podido comprobar).
 - El repetidor en una Pi Zero 2 W real ni que el Fire TV con Vega OS tenga el navegador Silk
   (sí se ha probado que el repetidor, con `socat`, pasa la lista y el vídeo sin problemas).
