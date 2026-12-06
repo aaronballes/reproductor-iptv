@@ -9,7 +9,7 @@ import {
   type Section,
 } from './api';
 import { Guide, hhmm, onAir, progress } from './Guide';
-import { Enlace, Home } from './Home';
+import { Clock, Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
@@ -53,6 +53,16 @@ const episodeMedia = (s: Channel, ep: Episode): Media => ({
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
+
+/** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
+const initials = (name: string) =>
+  name
+    .replace(/[^0-9A-Za-zÀ-ÿ\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';
@@ -777,11 +787,17 @@ function Main({
         <button className="ghost home-btn" title={t('Volver al inicio')} onClick={onHome}>
           {t('← Inicio')}
         </button>
-        <strong>{t('Reproductor IPTV')}</strong>
+        <span className="brand">
+          <span className="brand-logo" aria-hidden="true">
+            ▶
+          </span>
+          <strong>{t('Reproductor IPTV')}</strong>
+        </span>
         <span className="now">
           {current ? current.name : ''}
           {air.live && <span className="now-prog"> · {air.live.title}</span>}
         </span>
+        <Clock />
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
@@ -810,15 +826,17 @@ function Main({
         >
           {t('Actualizar lista')}
         </button>
-        <button
-          className="ghost"
-          onClick={() => {
-            saveTv(!tv);
-            setTv(!tv);
-          }}
-        >
-          {tv ? t('Salir del modo tele') : t('Modo tele')}
-        </button>
+        {!nativo && (
+          <button
+            className="ghost"
+            onClick={() => {
+              saveTv(!tv);
+              setTv(!tv);
+            }}
+          >
+            {tv ? t('Salir del modo tele') : t('Modo tele')}
+          </button>
+        )}
         <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
           {t('Enlace')}
         </button>
@@ -831,10 +849,36 @@ function Main({
 
       <main>
         {nativo ? (
-          <div className="player">
-            <p className="player-msg">
-              {watching ? t('Abriendo el reproductor…') : t('Elige un canal, una película o un capítulo y pulsa OK para verlo.')}
-            </p>
+          <div className="player nativo-info">
+            {watching ? (
+              <p className="player-msg">{t('Abriendo el reproductor…')}</p>
+            ) : current ? (
+              <div className="nativo-card">
+                <span className="nativo-label">{current.live ? t('Último canal') : t('Lo último que has visto')}</span>
+                <strong className="nativo-name">{current.name}</strong>
+                {air.live && (
+                  <div className="nativo-prog">
+                    <span className="nativo-now">
+                      {t('Ahora')} · {hhmm(air.live.start)} {air.live.title}
+                    </span>
+                    <span className="bar">
+                      <span style={{ width: `${Math.round(progress(air.live, now))}%` }} />
+                    </span>
+                    {air.next && (
+                      <span className="nativo-next">
+                        {t('Después')} · {hhmm(air.next.start)} {air.next.title}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+              </div>
+            ) : (
+              <div className="nativo-card">
+                <strong className="nativo-name">{t('¿Qué te apetece ver?')}</strong>
+                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+              </div>
+            )}
           </div>
         ) : (
         <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded}>
@@ -1032,7 +1076,7 @@ function Main({
                       {ch.logo ? (
                         <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
                       ) : (
-                        <span className="nologo" />
+                        <span className="nologo" data-i={initials(ch.name)} />
                       )}
                       <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
                       {ch.section === 'movie' && <Watched p={progressMap[ch.id]} />}

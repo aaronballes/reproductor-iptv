@@ -343,7 +343,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     // El programa de la guía que se ve debajo del nombre no cuenta.
     const copy = el.cloneNode(true);
     copy.querySelectorAll('.prog').forEach((p) => p.remove());
-    return `${el.className || el.tagName.toLowerCase()}:${(copy.textContent || el.placeholder || '').trim()}`;
+    // Solo la primera clase: los recuadros del inicio llevan otra con su color.
+    return `${el.className.split(' ')[0] || el.tagName.toLowerCase()}:${(copy.textContent || el.placeholder || '').trim()}`;
   });
   const watching = () => tv.evaluate(() => document.querySelector('.app').classList.contains('watching'));
   const press = async (key) => { await tv.keyboard.press(key); await tv.waitForTimeout(150); };
