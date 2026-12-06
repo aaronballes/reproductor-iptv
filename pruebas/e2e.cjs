@@ -565,6 +565,87 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('directo HLS: sigue viéndose pasado el minuto', await avanza(directoHls));
   check('directo HLS: no abre una conexión nueva con el proveedor cada vez que refresca', sesiones === 1);
 
+
+  // --- App de Fire TV: sin servidor, habla con el proveedor desde el propio aparato ---
+  // Se simula la app de Android: el puente IPTVNativo y las descargas por /nativo/get.
+  const zlib = require('zlib');
+  const tele = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
+  tele.on('pageerror', (e) => errors.push(String(e)));
+  await tele.addInitScript(() => {
+    window.__reproducido = [];
+    window.IPTVNativo = { reproducir: (json) => window.__reproducido.push(JSON.parse(json)) };
+  });
+  const alServidor = [];
+  tele.on('request', (r) => { if (/\/api\//.test(r.url())) alServidor.push(r.url()); });
+  await tele.route('**/nativo/get?**', async (route) => {
+    const u = new URL(route.request().url()).searchParams.get('u');
+    try {
+      const res = await fetch(u);
+      let body = Buffer.from(await res.arrayBuffer());
+      if (body[0] === 0x1f && body[1] === 0x8b) body = zlib.gunzipSync(body);
+      await route.fulfill({ status: res.status, body, headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream' } });
+    } catch {
+      await route.fulfill({ status: 502, body: '', headers: { 'x-nativo': 'sin-conexion' } });
+    }
+  });
+  await tele.goto(M3U);
+  await tele.waitForSelector('.home-tile');
+  check('app Fire TV: abre en el inicio y en modo tele', await tele.evaluate(() => document.documentElement.classList.contains('tv')));
+  await tele.click('.home-tile >> text=TV en directo');
+  check('app Fire TV: sin proveedor guardado, explica cómo añadirlo',
+    await tele.waitForSelector('text=/no hay proveedor configurado/', { timeout: 5000 }).then(() => true, () => false));
+  await tele.click('header >> text=← Inicio');
+  await tele.click('.home-tile >> text=Enlace');
+  check('app Fire TV: Enlace enseña directamente los datos del proveedor, sin contraseña de administrador',
+    await tele.waitForSelector('dialog input[name=host]', { timeout: 5000 }).then(() => true, () => false)
+    && (await tele.locator('dialog input[name=password], .enlace-login').count()) === 0);
+  await tele.fill('dialog input[name=host]', 'http://127.0.0.1:4010');
+  await tele.fill('dialog input[name=user]', 'u');
+  await tele.fill('dialog input[name=pass]', 'malo');
+  await tele.click('dialog button[type=submit]');
+  check('app Fire TV: con datos malos avisa y no los guarda',
+    await tele.waitForSelector('dialog .error', { timeout: 10000 }).then(() => true, () => false)
+    && (await tele.evaluate(() => localStorage.getItem('iptv.fuente'))) === null);
+  await tele.fill('dialog input[name=pass]', 'p');
+  await tele.click('dialog button[type=submit]');
+  check('app Fire TV: guarda el proveedor en el propio aparato tras comprobarlo',
+    await tele.waitForSelector('dialog .notice >> text=/Guardado/', { timeout: 10000 }).then(() => true, () => false)
+    && JSON.parse(await tele.evaluate(() => localStorage.getItem('iptv.fuente'))).user === 'u');
+  await tele.click('dialog >> text=Cerrar');
+  await tele.click('.home-tile >> text=TV en directo');
+  await tele.waitForSelector('.channels li');
+  check('app Fire TV: carga los canales directamente del proveedor', (await tele.locator('.channels li').count()) === 3);
+  check('app Fire TV: la guía de programación también funciona', /Gran Premio/.test(await progOf(tele, 'Canal Uno HD')));
+  await tele.click('text=Canal Uno HD');
+  const enDirecto = await tele.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
+  check('app Fire TV: el canal se abre en el reproductor de Android con la lista para cambiar de canal',
+    Boolean(enDirecto && enDirecto.live && enDirecto.items.length === 3
+      && /\/live\/u\/p\/\d+\.ts$/.test(enDirecto.items[enDirecto.start].url) && enDirecto.items[enDirecto.start].name === 'Canal Uno HD'));
+  check('app Fire TV: mientras tanto la página no reproduce nada', (await tele.locator('video').count()) === 0);
+  const otroCanal = enDirecto.items.find((x) => x.name === 'Canal Dos');
+  await tele.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), otroCanal.id);
+  check('app Fire TV: al volver del reproductor se queda en el canal al que se cambió con el mando',
+    await tele.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || '') && !document.querySelector('.app.watching'), null, { timeout: 5000 }).then(() => true, () => false));
+  await tele.click('.sections >> text=Series');
+  await tele.click('.cats >> text=Dramas');
+  await tele.click('text=Serie de Prueba');
+  await tele.waitForSelector('.episodes li');
+  await tele.click('text=El comienzo');
+  const capitulo = await tele.waitForFunction(() => window.__reproducido[1], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
+  check('app Fire TV: un capítulo se abre con los siguientes detrás, para que sigan solos',
+    Boolean(capitulo && !capitulo.live && capitulo.items.length === 3 && capitulo.start === 0 && /\/series\/u\/p\//.test(capitulo.items[0].url)));
+  await tele.evaluate((c) => window.iptvNativoCerrado(JSON.stringify({ last: c.items[1].id, progress: [
+    { id: c.items[0].id, t: 600, d: 600, done: true }, { id: c.items[1].id, t: 42, d: 600, done: false }] })), capitulo);
+  const progreso = await tele.evaluate(() => JSON.parse(localStorage.getItem('iptv.progress') || '{}'));
+  check('app Fire TV: al volver se apunta por dónde iba cada capítulo',
+    progreso[capitulo.items[0].id]?.done === true && progreso[capitulo.items[1].id]?.t === 42);
+  check('app Fire TV: "atrás" fuera del inicio lo gestiona la página',
+    (await tele.evaluate(() => window.iptvAtras())) === true);
+  await tele.click('header >> text=← Inicio');
+  check('app Fire TV: "atrás" en el inicio deja salir de la app', (await tele.evaluate(() => window.iptvAtras())) === false);
+  check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
+  await tele.close();
+
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);
   await browser.close();

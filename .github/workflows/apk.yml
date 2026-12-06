@@ -1,0 +1,81 @@
+# Compila la app de Fire TV (APK) y la publica para descargarla con Downloader.
+# - En main: versión nueva en .../releases/latest/download/reproductor-iptv.apk
+# - En una propuesta de cambios (PR): versión de prueba en .../releases/download/app-prueba/reproductor-iptv.apk
+name: App Fire TV (APK)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Compilar la interfaz
+        run: |
+          npm ci
+          npm run build -w apps/web
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Compilar el APK
+        working-directory: apps/android
+        run: |
+          if ! gradle --no-daemon --console=plain assembleRelease > build.log 2>&1; then
+            cat build.log
+            resumen=$(grep -E -A4 'error:|What went wrong|e: |Could not' build.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            echo "::error title=No se ha podido compilar el APK::${resumen}"
+            exit 1
+          fi
+          tail -5 build.log
+          cp app/build/outputs/apk/release/app-release.apk ../../reproductor-iptv.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reproductor-iptv-apk
+          path: reproductor-iptv.apk
+
+      - name: Publicar la versión nueva
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-v${{ github.run_number }}" reproductor-iptv.apk \
+            --target "${{ github.sha }}" --latest \
+            --title "App Fire TV 1.${{ github.run_number }}" \
+            --notes "Para instalarla o actualizarla en el Fire TV, escribe en Downloader: https://github.com/${{ github.repository }}/releases/latest/download/reproductor-iptv.apk"
+
+      - name: Publicar la versión de prueba
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view app-prueba >/dev/null 2>&1; then
+            gh release create app-prueba --prerelease --target "${{ github.event.pull_request.head.sha }}" \
+              --title "App Fire TV: versión de prueba" \
+              --notes "Versión de prueba de la propuesta de cambios abierta. Dirección para Downloader: https://github.com/${{ github.repository }}/releases/download/app-prueba/reproductor-iptv.apk"
+          fi
+          gh release upload app-prueba reproductor-iptv.apk --clobber

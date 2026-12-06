@@ -1,0 +1,398 @@
+package es.reproductor.iptv;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.ui.PlayerView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reproductor de Android (ExoPlayer). Lee más formatos que el navegador (Dolby, HEVC, MKV) y deja
+ * elegir voz y subtítulos desde su menú. En directo, ▲▼ cambian de canal; en capítulos, al
+ * acabar uno empieza el siguiente. Al volver le cuenta a la página qué se vio y por dónde iba.
+ */
+@OptIn(markerClass = UnstableApi.class)
+public class PlayerActivity extends Activity {
+    static final String DATOS = "datos";
+    static final String CIERRE = "cierre";
+
+    private static final int MAX_REINTENTOS = 6;
+
+    private static final class Item {
+        final String id;
+        final String name;
+        final String url;
+        final boolean hls;
+
+        Item(JSONObject o) {
+            id = o.optString("id");
+            name = o.optString("name");
+            url = o.optString("url");
+            hls = o.optBoolean("hls");
+        }
+    }
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Item> items = new ArrayList<>();
+    /** Por dónde iba cada película o capítulo: id → {segundo, duración, terminado}. */
+    private final Map<String, double[]> progreso = new LinkedHashMap<>();
+
+    private ExoPlayer player;
+    private PlayerView view;
+    private TextView rotulo;
+    private TextView aviso;
+    private boolean live;
+    /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
+    private int actual;
+    private int elegido;
+    private int reintentos;
+
+    private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
+    private final Runnable abrirElegido = () -> {
+        if (elegido != actual) {
+            actual = elegido;
+            abrirCanal();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        int startAt = 0;
+        try {
+            JSONObject datos = new JSONObject(getIntent().getStringExtra(DATOS));
+            live = datos.optBoolean("live");
+            JSONArray list = datos.getJSONArray("items");
+            for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
+            actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
+            startAt = datos.optInt("startAt");
+        } catch (JSONException | NullPointerException e) {
+            items.clear();
+        }
+        if (items.isEmpty()) {
+            finish();
+            return;
+        }
+        elegido = actual;
+        montarPantalla();
+
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(Descarga.UA)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(30000);
+        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES);
+        player = new ExoPlayer.Builder(this)
+                .setRenderersFactory(new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                .build();
+        // Voz en español si el vídeo la trae.
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage("es")
+                .build());
+        player.addListener(new Oyente());
+        view.setPlayer(player);
+
+        if (live) {
+            abrirCanal();
+        } else {
+            List<MediaItem> list = new ArrayList<>();
+            for (Item it : items) list.add(mediaItem(it));
+            player.setMediaItems(list, actual, startAt > 0 ? startAt * 1000L : C.TIME_UNSET);
+            player.prepare();
+            player.setPlayWhenReady(true);
+            mostrarRotulo(items.get(actual).name, "OK pausa · ◀▶ 10 s · ▲▼ menú con voz y subtítulos · Atrás volver", 5000);
+        }
+    }
+
+    private void montarPantalla() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        view = new PlayerView(this);
+        view.setShowSubtitleButton(true);
+        view.setKeepScreenOn(true);
+        view.setControllerShowTimeoutMs(4000);
+        if (live) {
+            view.setShowNextButton(false);
+            view.setShowPreviousButton(false);
+            view.setShowFastForwardButton(false);
+            view.setShowRewindButton(false);
+        }
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            if (visibility == View.VISIBLE && !live) mostrarRotulo(items.get(player.getCurrentMediaItemIndex()).name, "", 4000);
+        });
+        root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+
+        rotulo = new TextView(this);
+        rotulo.setTextColor(Color.WHITE);
+        rotulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        rotulo.setBackgroundColor(0xCC111827);
+        int pad = dp(16);
+        rotulo.setPadding(pad, pad / 2, pad, pad / 2);
+        FrameLayout.LayoutParams lr = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        lr.setMargins(dp(32), dp(24), dp(32), 0);
+        root.addView(rotulo, lr);
+
+        aviso = new TextView(this);
+        aviso.setTextColor(Color.WHITE);
+        aviso.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        aviso.setGravity(Gravity.CENTER);
+        aviso.setBackgroundColor(0xCC111827);
+        aviso.setPadding(pad * 2, pad, pad * 2, pad);
+        aviso.setVisibility(View.GONE);
+        FrameLayout.LayoutParams la = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        la.setMargins(dp(64), 0, dp(64), 0);
+        root.addView(aviso, la);
+
+        setContentView(root);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private static MediaItem mediaItem(Item it) {
+        MediaItem.Builder b = new MediaItem.Builder()
+                .setUri(it.url)
+                .setMediaId(it.id)
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(it.name).build());
+        if (it.hls) b.setMimeType(MimeTypes.APPLICATION_M3U8);
+        return b.build();
+    }
+
+    private void abrirCanal() {
+        reintentos = 0;
+        ocultarAviso();
+        Item it = items.get(actual);
+        player.setMediaItem(mediaItem(it));
+        player.prepare();
+        player.setPlayWhenReady(true);
+        mostrarRotulo(it.name, items.size() > 1 ? "▲▼ cambiar de canal · OK opciones · Atrás volver" : "", 4000);
+    }
+
+    /** Cambio de canal: el nombre sale al momento, pero se abre al dejar de pulsar (una sola conexión). */
+    private void cambiarCanal(int paso) {
+        if (items.size() < 2) return;
+        elegido = (elegido + paso + items.size()) % items.size();
+        mostrarRotulo(items.get(elegido).name, "", 4000);
+        handler.removeCallbacks(abrirElegido);
+        handler.postDelayed(abrirElegido, 600);
+    }
+
+    private void mostrarRotulo(String titulo, String ayuda, int ms) {
+        rotulo.setText(ayuda == null || ayuda.isEmpty() ? titulo : titulo + "\n" + ayuda);
+        rotulo.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(ocultarRotulo);
+        handler.postDelayed(ocultarRotulo, ms);
+    }
+
+    private void mostrarAviso(String texto) {
+        aviso.setText(texto);
+        aviso.setVisibility(View.VISIBLE);
+    }
+
+    private void ocultarAviso() {
+        aviso.setVisibility(View.GONE);
+    }
+
+    private final class Oyente implements Player.Listener {
+        @Override
+        public void onPlaybackStateChanged(int state) {
+            if (state == Player.STATE_READY) {
+                reintentos = 0;
+                ocultarAviso();
+            } else if (state == Player.STATE_ENDED && live) {
+                // El proveedor ha cerrado el directo (algunos lo hacen cada minuto): se vuelve a conectar.
+                reconectar(null);
+            } else if (state == Player.STATE_ENDED) {
+                apuntar(true);
+                finish();
+            }
+        }
+
+        @Override
+        public void onMediaItemTransition(MediaItem item, int reason) {
+            if (live || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return;
+            // Ha terminado un capítulo y empieza el siguiente solo.
+            int i = player.getCurrentMediaItemIndex();
+            if (i > 0) progreso.put(items.get(i - 1).id, new double[]{0, 0, 1});
+            mostrarRotulo(items.get(i).name, "", 5000);
+        }
+
+        @Override
+        public void onPlayerError(@NonNull PlaybackException error) {
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                player.seekToDefaultPosition();
+                player.prepare();
+                return;
+            }
+            reconectar(error);
+        }
+    }
+
+    private void reconectar(PlaybackException error) {
+        int code = codigoHttp(error);
+        if (code == 429 || code == 458 || code == 509) {
+            mostrarAviso("Tu cuenta del proveedor ya se está usando en otro aparato.\n"
+                    + "Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.");
+            return;
+        }
+        reintentos++;
+        if (reintentos > MAX_REINTENTOS) {
+            mostrarAviso(live
+                    ? "No se puede ver este canal ahora mismo.\nPrueba otro con ▲▼ o vuelve con Atrás."
+                    : "No se ha podido abrir este vídeo.\nVuelve con Atrás e inténtalo de nuevo más tarde.");
+            return;
+        }
+        mostrarAviso(live ? "Se ha cortado la señal. Volviendo a conectar…" : "Se ha cortado el vídeo. Volviendo a conectar…");
+        handler.postDelayed(() -> {
+            if (player == null) return;
+            if (live) player.seekToDefaultPosition();
+            player.prepare();
+            player.setPlayWhenReady(true);
+        }, Math.min(1000L * reintentos, 5000L));
+    }
+
+    private static int codigoHttp(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof HttpDataSource.InvalidResponseCodeException) {
+                return ((HttpDataSource.InvalidResponseCodeException) t).responseCode;
+            }
+        }
+        return 0;
+    }
+
+    /** Apunta por dónde va la película o el capítulo actual. */
+    private void apuntar(boolean terminado) {
+        if (live || player == null || player.getMediaItemCount() == 0) return;
+        int i = player.getCurrentMediaItemIndex();
+        if (i < 0 || i >= items.size()) return;
+        long dur = player.getDuration();
+        double d = dur == C.TIME_UNSET ? 0 : dur / 1000.0;
+        double t = terminado ? d : player.getCurrentPosition() / 1000.0;
+        boolean done = terminado || (d > 0 && t >= d * 0.95);
+        progreso.put(items.get(i).id, new double[]{t, d, done ? 1 : 0});
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int key = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        boolean controles = view != null && view.isControllerFullyVisible();
+
+        if (key == KeyEvent.KEYCODE_BACK) {
+            if (!down) return true;
+            if (controles) view.hideController();
+            else finish();
+            return true;
+        }
+        if (live) {
+            boolean arriba = key == KeyEvent.KEYCODE_CHANNEL_UP || (!controles && key == KeyEvent.KEYCODE_DPAD_UP);
+            boolean abajo = key == KeyEvent.KEYCODE_CHANNEL_DOWN || (!controles && key == KeyEvent.KEYCODE_DPAD_DOWN);
+            if (arriba || abajo) {
+                if (down) cambiarCanal(arriba ? -1 : 1);
+                return true;
+            }
+        } else if (!controles && player != null) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) {
+                    long to = player.getCurrentPosition() + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
+                    player.seekTo(Math.max(0, to));
+                    view.showController();
+                }
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+                if (down) {
+                    player.setPlayWhenReady(!player.getPlayWhenReady());
+                    view.showController();
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void finish() {
+        apuntar(false);
+        JSONObject out = new JSONObject();
+        try {
+            String last = "";
+            if (!items.isEmpty()) {
+                int i = live || player == null ? actual : player.getCurrentMediaItemIndex();
+                if (i >= 0 && i < items.size()) last = items.get(i).id;
+            }
+            out.put("last", last);
+            JSONArray list = new JSONArray();
+            for (Map.Entry<String, double[]> p : progreso.entrySet()) {
+                JSONObject o = new JSONObject();
+                o.put("id", p.getKey());
+                o.put("t", p.getValue()[0]);
+                o.put("d", p.getValue()[1]);
+                o.put("done", p.getValue()[2] > 0);
+                list.put(o);
+            }
+            out.put("progress", list);
+        } catch (JSONException ignored) {
+            // Sin datos que devolver: la página vuelve a la lista igualmente.
+        }
+        setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
+        super.finish();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Al salir al menú del Fire TV se cierra el vídeo: así no ocupa la conexión con el proveedor.
+        if (!isFinishing()) finish();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        super.onDestroy();
+    }
+}

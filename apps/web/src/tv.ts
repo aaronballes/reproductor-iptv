@@ -1,5 +1,7 @@
 // Manejo con mando a distancia: detección de tele, teclas del mando y movimiento del foco.
 
+import { nativo } from './nativo';
+
 const TV_UA =
   /Tizen|Web0S|WebOS|SMART-TV|SmartTV|Smart TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|VIDAA|Roku|CrKey/i;
 const KEY = 'iptv.tv';
@@ -12,7 +14,8 @@ export function detectTv(): boolean {
   } catch {
     // Sin almacenamiento disponible se decide solo por el navegador.
   }
-  return TV_UA.test(navigator.userAgent);
+  // La app de Fire TV siempre va con mando.
+  return nativo || TV_UA.test(navigator.userAgent);
 }
 
 export function saveTv(on: boolean) {
