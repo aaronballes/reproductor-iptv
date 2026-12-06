@@ -33,7 +33,7 @@ import {
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
-  // Detrás de Tailscale Serve todos los visitantes llegan desde 127.0.0.1: sin esto, el bloqueo
+  // Detrás de Tailscale Funnel o Serve todos los visitantes llegan desde 127.0.0.1: sin esto, el bloqueo
   // por intentos fallidos dejaría fuera a todos a la vez.
   trustProxy: config.trustProxy ? ['127.0.0.1', '::1'] : false,
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Instala el Reproductor IPTV en una Raspberry Pi (Raspberry Pi OS de 64 bits) para que
-# arranque solo al encenderla, y la une a tu red de Tailscale con una dirección https fija.
+# arranque solo al encenderla, y la publica con Tailscale Funnel en una dirección https fija
+# que se abre desde cualquier aparato y cualquier wifi.
 # Uso, desde la carpeta del proyecto:  bash raspberry/instalar.sh
 # Se puede repetir sin problema: lo que ya está hecho se salta.
 set -euo pipefail
@@ -31,7 +32,7 @@ paso "3/5 La aplicación"
 # La primera vez pregunta la contraseña de administrador y los datos del proveedor.
 node iniciar.mjs --preparar
 mkdir -p data
-# Detrás de Tailscale Serve la app debe fiarse de la IP que este le pasa.
+# Detrás de Tailscale Funnel la app debe fiarse de la IP que este le pasa.
 grep -q '^TRUST_PROXY=' .env || printf '\n# Va detrás de Tailscale Serve en este mismo equipo.\nTRUST_PROXY=1\n' >> .env
 PUERTO="$(sed -n 's/^PORT=\([0-9]*\).*/\1/p' .env | head -n1)"
 PUERTO="${PUERTO:-3000}"
@@ -56,15 +57,17 @@ if ! tailscale status >/dev/null 2>&1; then
   echo "Abre en el móvil o el PC el enlace que sale abajo y entra con tu cuenta de Tailscale."
   sudo tailscale up
 fi
-# https://<nombre>.<tu-red>.ts.net solo para los aparatos de tu red de Tailscale.
-if ! sudo tailscale serve --bg "$PUERTO"; then
-  falla "Tailscale no ha podido crear la dirección https. Activa «HTTPS Certificates» en
-https://login.tailscale.com/admin/dns y vuelve a ejecutar este instalador."
+# Funnel publica https://<nombre>.<tu-red>.ts.net en internet: se abre desde cualquier aparato
+# y cualquier wifi sin instalar nada en él. La primera vez puede pedir activarlo con un enlace.
+echo "Si sale un enlace para activar Funnel, ábrelo en el PC o el móvil y acepta."
+if ! sudo tailscale funnel --bg "$PUERTO"; then
+  falla "Tailscale no ha podido publicar la app. Activa «HTTPS Certificates» en
+https://login.tailscale.com/admin/dns, acepta Funnel si te lo pide y vuelve a ejecutar este instalador."
 fi
 
 NOMBRE="$(tailscale status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).Self.DNSName.replace(/\.$/,"")))')"
 IP_CASA="$(hostname -I | awk '{print $1}')"
 paso "Listo"
-echo "Desde cualquier aparato con Tailscale:   https://$NOMBRE"
-echo "Desde la wifi de esta casa:              http://$IP_CASA:$PUERTO"
-echo "Para actualizar la app más adelante:     bash raspberry/actualizar.sh"
+echo "Desde cualquier aparato y cualquier wifi: https://$NOMBRE"
+echo "Desde la wifi de esta casa (también):     http://$IP_CASA:$PUERTO"
+echo "Para actualizar la app más adelante:      bash raspberry/actualizar.sh"
