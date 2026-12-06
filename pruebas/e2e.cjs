@@ -392,6 +392,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('.home-search');
   await buscar('pelicula', 'Películas:Película de Prueba');
   await busca.click('.buscar-grupo >> text=Película de Prueba');
+  // El canal de antes sigue en el vídeo hasta que se abre la película.
+  await busca.waitForFunction(() => /Película de Prueba/.test(document.querySelector('header .now')?.textContent || ''));
   await plays(busca);
   await busca.evaluate(() => { document.querySelector('video').currentTime = 15; });
   await busca.waitForTimeout(3500);
@@ -410,14 +412,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('.channels li:has-text("Canal Uno HD") .fav');
   await busca.click('header >> text=← Inicio');
   check('inicio: los favoritos salen en el inicio',
-    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
+    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row:not(.home-novedades)')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
   await busca.click('.home-volver');
   check('inicio: «Volver a» pone el último canal',
     await busca.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false)
     && (await plays(busca)));
   await busca.click('header >> text=← Inicio');
   await busca.click('.home-row:has-text("Favoritos") .home-card');
-  check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
+  check('inicio: un favorito se pone desde el inicio',
+    await busca.waitForFunction(() => /Canal Uno HD/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(busca)));
   await busca.click('header >> text=← Inicio');
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
   await busca.close();
@@ -443,15 +447,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await perf.click('.perfil-card >> text=Ana');
   await perf.waitForSelector('.home-tile');
   check('perfiles: el perfil nuevo empieza sin favoritos ni «Seguir viendo»',
-    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
+    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row:not(.home-novedades)').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
   await entrar(perf);
   await perf.click('text=Canal Dos');
   await plays(perf);
   await perf.click('.channels li:has-text("Canal Dos") .fav');
   await perf.click('header >> text=← Inicio');
-  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row')].map((r) =>
+  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row:not(.home-novedades)')].map((r) =>
     `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name')].map((n) => n.textContent).join(',')}`).join('|'));
-  await perf.waitForFunction(() => document.querySelectorAll('.home-row').length === 2);
+  await perf.waitForFunction(() => document.querySelectorAll('.home-row:not(.home-novedades)').length === 2);
   check('perfiles: cada perfil tiene sus favoritos y lo que ha visto', (await filas(perf)) === 'Seguir viendo:Canal Dos|Favoritos:Canal Dos');
   await perf.reload();
   await perf.waitForSelector('.home-tile');
@@ -462,7 +466,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await perf2.waitForSelector('.perfiles >> text=¿Quién va a ver?', { timeout: 5000 }).then(() => true, () => false)
     && (await perf2.locator('.home-tile').count()) === 0);
   await perf2.click('.perfil-card >> text=Principal');
-  await perf2.waitForFunction(() => document.querySelectorAll('.home-row').length === 1);
+  await perf2.waitForFunction(() => document.querySelectorAll('.home-row:not(.home-novedades)').length === 1);
   check('perfiles: el perfil de siempre conserva sus favoritos', (await filas(perf2)) === 'Favoritos:Canal Uno HD');
   await perf2.close();
   await perf.click('.perfil-btn');

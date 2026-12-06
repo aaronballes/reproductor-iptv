@@ -745,19 +745,17 @@ function Main({
   const [pendiente, setPendiente] = useState<Inicio | null>(pedido.inicio);
   // Se vuelve a entrar desde el inicio o el buscador con el vídeo en pequeño: otra sección u
   // otra cosa que ver, sin cortar lo que se está viendo hasta que se elija otra cosa.
-  const ultimoPedido = useRef(pedido.n);
-  useEffect(() => {
-    if (pedido.n === ultimoPedido.current) return;
-    ultimoPedido.current = pedido.n;
+  // Se hace al pintar (no después) para que no asome ni un momento la sección anterior.
+  const [ultimoPedido, setUltimoPedido] = useState(pedido.n);
+  if (pedido.n !== ultimoPedido) {
+    setUltimoPedido(pedido.n);
     setWatching(false);
     if (pedido.section !== section) {
       setListo(false);
       changeSection(pedido.section);
     }
     setPendiente(pedido.inicio);
-    // Solo cuando llega un pedido nuevo.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pedido.n]);
+  }
   useEffect(() => {
     if (!pendiente || !listo) return;
     setPendiente(null);
