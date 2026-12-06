@@ -14,7 +14,7 @@ import { Users } from './Users';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { SourceSettings } from './Source';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
-import { Player, type PlayerHandle } from './Player';
+import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
 
@@ -542,15 +542,21 @@ function Main({
       }
       if (watching && !dialog && current && !current.live) {
         // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, ▼ cambia la voz
-        // (si trae varias) y lo demás vuelve a la lista.
+        // (si trae varias), ▲ los subtítulos (si trae) y lo demás vuelve a la lista.
         const video = document.querySelector('video');
         const p = player.current;
         const voices = p ? p.voices() : { tracks: [], track: 0 };
+        const subs = p ? p.subtitles() : { subs: [], sub: -1 };
         if (p && (dir === 'left' || dir === 'right')) {
           p.seek(p.time() + (dir === 'left' ? -SEEK_STEP : SEEK_STEP));
           setOsdTick((n) => n + 1);
         } else if (p && dir === 'down' && voices.tracks.length > 1) {
           p.setVoice((voices.track + 1) % voices.tracks.length);
+          setOsdTick((n) => n + 1);
+        } else if (p && dir === 'up' && subs.subs.length) {
+          // Sin subtítulos → los primeros → los siguientes… → otra vez sin subtítulos.
+          const at = subs.subs.findIndex((x) => x.index === subs.sub);
+          p.setSubtitles(at + 1 < subs.subs.length ? subs.subs[at + 1].index : -1);
           setOsdTick((n) => n + 1);
         } else if (video && isOk(e)) {
           if (video.paused) void video.play();
@@ -666,6 +672,24 @@ function Main({
   const seasons = open ? [...new Set(open.episodes.map((ep) => ep.season))] : [];
   const video = watching && current && !current.live ? document.querySelector('video') : null;
   const voices = video && player.current ? player.current.voices() : { tracks: [], track: 0 };
+  const subs = video && player.current ? player.current.subtitles() : { subs: [], sub: -1 };
+  const subNow = subs.subs.find((x) => x.index === subs.sub);
+  // Ayuda del rótulo de películas: qué hace cada flecha según lo que traiga.
+  const vodHelp = [
+    t('◀▶ retroceder o adelantar 10 s'),
+    t('OK pausa'),
+    voices.tracks.length > 1 ? t('▼ cambiar voz') : '',
+    subs.subs.length ? t('▲ subtítulos') : '',
+    voices.tracks.length > 1 && subs.subs.length
+      ? t('atrás volver a la lista')
+      : voices.tracks.length > 1
+        ? t('▲ volver a la lista')
+        : subs.subs.length
+          ? t('▼ volver a la lista')
+          : t('▲▼ volver a la lista'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className={watching ? 'app watching' : 'app'}>
@@ -800,11 +824,12 @@ function Main({
                 {t('Voz: {name}', { name: voiceLabel(voices.tracks[voices.track]) })}
               </span>
             )}
-            <span>
-              {voices.tracks.length > 1
-                ? t('◀▶ retroceder o adelantar 10 s · OK pausa · ▼ cambiar voz · ▲ volver a la lista')
-                : t('◀▶ retroceder o adelantar 10 s · OK pausa · ▲▼ volver a la lista')}
-            </span>
+            {subs.subs.length > 0 && (
+              <span className="time voice-now">
+                {subNow ? t('Subtítulos: {name}', { name: subLabel(subNow) }) : t('Subtítulos: no')}
+              </span>
+            )}
+            <span>{vodHelp}</span>
           </div>
         )}
 
