@@ -52,6 +52,7 @@ export function Home({
   onOpenChannel,
   onOpenMedia,
   onEnlace,
+  onAjustes,
   admin,
   onLogout,
   perfil,
@@ -67,6 +68,7 @@ export function Home({
   onOpenChannel: (ch: Channel) => void;
   onOpenMedia: (m: Media) => void;
   onEnlace: () => void;
+  onAjustes: () => void;
   admin: boolean;
   onLogout: () => void;
 }) {
@@ -142,6 +144,9 @@ export function Home({
         <button className="ghost perfil-btn" title={t('Cambiar de perfil')} onClick={onPerfiles}>
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
+        </button>
+        <button className="ghost ajustes-btn" title={t('Tamaño de letra, voz, subtítulos y copia de seguridad')} onClick={onAjustes}>
+          {t('Ajustes')}
         </button>
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>

@@ -13,13 +13,15 @@ import { Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
-import { t, voiceLabel } from './i18n';
+import { getSubLang, getVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
 import { Clock, leer, Logo, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
+import { ajustes } from './ajustes';
+import { AjustesApp } from './Ajustes';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -226,12 +228,25 @@ export function App() {
     });
   const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
+  const [showAjustes, setShowAjustes] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
   // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
   const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
   // Perfil de quien está viendo (null: hay varios y hay que preguntar).
   const [perfil, setPerfil] = useState<string | null>(perfilInicial);
+
+  // «Al abrir la app: poner el último canal». Una sola vez, en cuanto se sabe quién va a ver.
+  const arrancado = useRef(false);
+  useEffect(() => {
+    if (arrancado.current || !dentro || session === undefined || perfil === null || !nombreDe(perfil)) return;
+    arrancado.current = true;
+    if (ajustes().arranque !== 'ultimo') return;
+    const ultimo = leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0)[0];
+    if (!ultimo) return;
+    setPedido({ n: 1, section: 'live', inicio: { play: ultimo } });
+    setScreen('main');
+  }, [dentro, session, perfil]);
 
   useEffect(() => {
     migrateStorage();
@@ -313,6 +328,7 @@ export function App() {
             setPerfil(null);
           }}
           onEnlace={() => setShowEnlace(true)}
+          onAjustes={() => setShowAjustes(true)}
           admin={canLogout}
           onLogout={logout}
           aviso={dormido ? t('Se ha parado la reproducción con el temporizador para dormir.') : ''}
@@ -353,6 +369,7 @@ export function App() {
         </div>
       )}
       {enlace}
+      {showAjustes && <AjustesApp onClose={() => setShowAjustes(false)} />}
     </>
   );
 }
@@ -651,6 +668,9 @@ function Main({
       .then((urls) => {
         const r: Reproduccion = { live: m.live, start: 0, startAt: m.live ? 0 : startAt, items: [] };
         if (sueno) r.apagarEn = sueno.fin;
+        // Voz y subtítulos preferidos (Ajustes): el reproductor de Android los elige si el vídeo los trae.
+        r.voz = getVoice();
+        r.subtitulos = getSubLang();
         list.forEach((x, i) => {
           const u = urls[i];
           if (!u) return;

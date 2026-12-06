@@ -281,6 +281,9 @@ export interface Reproduccion {
   items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
   /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
   apagarEn?: number;
+  /** Idioma de voz preferido ('es', 'en'…) y de subtítulos ('' sin subtítulos). */
+  voz?: string;
+  subtitulos?: string;
 }
 
 /** Lo que cuenta la app al volver del reproductor: lo último que se vio y por dónde se quedó. */

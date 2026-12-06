@@ -29,6 +29,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -136,6 +137,8 @@ public class PlayerActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int startAt = 0;
+        String voz = "es";
+        String subtitulos = "";
         try {
             JSONObject datos = new JSONObject(getIntent().getStringExtra(DATOS));
             live = datos.optBoolean("live");
@@ -143,6 +146,8 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
             actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
             startAt = datos.optInt("startAt");
+            if (!datos.optString("voz").isEmpty()) voz = datos.optString("voz");
+            subtitulos = datos.optString("subtitulos");
             long apagarEn = datos.optLong("apagarEn");
             if (apagarEn > 0) {
                 long falta = apagarEn - System.currentTimeMillis();
@@ -187,10 +192,13 @@ public class PlayerActivity extends Activity {
                 .setRenderersFactory(new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
                 .build();
-        // Voz en español si el vídeo la trae.
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage("es")
-                .build());
+        // Voz y subtítulos elegidos en Ajustes (español y sin subtítulos si no se ha elegido nada),
+        // si el vídeo los trae. «sí» son unos subtítulos cualquiera.
+        TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage(voz);
+        if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
+        else if (!subtitulos.isEmpty()) pistas.setPreferredTextLanguage(subtitulos);
+        player.setTrackSelectionParameters(pistas.build());
         player.addListener(new Oyente());
         view.setPlayer(player);
 

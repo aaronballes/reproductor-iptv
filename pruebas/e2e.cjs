@@ -163,6 +163,32 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await dormir.locator('video').count()) === 0);
   await dormir.close();
 
+  // Ajustes de la app en este aparato.
+  const aj = await open(XTREAM);
+  const letraRaiz = () => aj.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const letraAntes = await letraRaiz();
+  await aj.click('header >> text=Ajustes');
+  await aj.waitForSelector('dialog.ajustes');
+  check('ajustes: se abren desde el inicio con letra, voz, subtítulos y qué hacer al abrir',
+    (await aj.locator('dialog.ajustes select').count()) === 4);
+  await aj.selectOption('dialog.ajustes select[name=letra]', '2');
+  await aj.selectOption('dialog.ajustes select[name=voz]', 'en');
+  await aj.selectOption('dialog.ajustes select[name=subtitulos]', 'es');
+  await aj.selectOption('dialog.ajustes select[name=arranque]', 'ultimo');
+  check('ajustes: la letra muy grande agranda toda la app al momento', (await letraRaiz()) > letraAntes * 1.2);
+  check('ajustes: la voz y los subtítulos elegidos se guardan para las películas y series',
+    (await aj.evaluate(() => localStorage.getItem('iptv.voz') + '|' + localStorage.getItem('iptv.subtitulos'))) === 'en|es');
+  await aj.click('dialog.ajustes >> text=Cerrar');
+  await entrar(aj);
+  await aj.click('text=Canal Dos');
+  await plays(aj);
+  await aj.reload();
+  check('ajustes: con «poner el último canal», al abrir la app se ve directamente ese canal',
+    await aj.waitForFunction(() => !document.querySelector('.home') && /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 10000 }).then(() => true, () => false)
+    && (await plays(aj)));
+  check('ajustes: el tamaño de letra se mantiene al volver a abrir', (await letraRaiz()) > letraAntes * 1.2);
+  await aj.close();
+
   await entrar(admin);
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
@@ -939,6 +965,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('app Fire TV: mientras tanto la página no reproduce nada', (await tele.locator('video').count()) === 0);
   check('app Fire TV: si el directo no arranca, el reproductor tiene el mismo canal en HLS para probar',
     /\/live\/u\/p\/\d+\.m3u8$/.test(enDirecto.items[enDirecto.start].alt || ''));
+  check('app Fire TV: el reproductor de Android recibe la voz y los subtítulos preferidos',
+    enDirecto.voz === 'es' && enDirecto.subtitulos === '');
   check('app Fire TV: el temporizador para dormir también para el reproductor de Android',
     enDirecto.apagarEn > Date.now() + 25 * 60000 && enDirecto.apagarEn < Date.now() + 31 * 60000);
   const otroCanal = enDirecto.items.find((x) => x.name === 'Canal Dos');

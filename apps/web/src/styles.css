@@ -850,3 +850,16 @@ header .sueno.on { color: var(--accent); }
   transform: translateX(-50%);
 }
 .sueno-aviso button { flex: none; margin-left: 1rem; }
+
+/* ---- Ajustes: tamaño de letra (todo va en rem) ---- */
+html.letra-1 { font-size: 17px; }
+html.letra-2 { font-size: 19.5px; }
+html.tv.letra-1 { font-size: 1.75vw; }
+html.tv.letra-2 { font-size: 1.95vw; }
+dialog.ajustes { width: 32rem; }
+dialog.ajustes label + label { margin-top: 0.75rem; }
+dialog.ajustes h3 { margin: 1.25rem 0 0.5rem; font-size: 1rem; }
+.copia-botones { display: flex; }
+.copia-botones button { flex: 1; }
+.copia-botones button + button { margin-left: 0.5rem; }
+.copia-aviso { color: var(--warn); }

@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { startInstall } from './instalar';
 import { iniciarAtras, nativo } from './nativo';
+import { aplicarLetra } from './ajustes';
 import './styles.css';
 
 startInstall();
+aplicarLetra();
 if (nativo) iniciarAtras();
 
 // Móvil o tableta: al poner un vídeo a pantalla completa se gira en horizontal (si el aparato deja).
