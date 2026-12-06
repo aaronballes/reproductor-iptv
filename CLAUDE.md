@@ -10,6 +10,10 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
   - `users.ts` cuentas y sesiones · `index.ts` rutas de la API · `config.ts` variables de entorno
 - `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo, `Guide.tsx` guía,
   `Home.tsx` inicio (TV en directo, Series, Películas, Enlace) y contraseña de administrador, `Source.tsx` datos del proveedor, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
+- `apps/android` — app para Fire TV y Android (la web dentro de un WebView + ExoPlayer, sin servidor).
+  `ServidorWifi.java` es «Compartir en la wifi» (servidor web en la red de casa); solo usa Java
+  normal y `npm test` lo prueba sin Android con `pruebas/PruebaWifi.java` si hay `javac`.
+  El APK solo se compila en GitHub Actions.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
 - `raspberry/` — instalador, servicio systemd y actualización para la Raspberry Pi con Tailscale Funnel
   (guía en `docs/raspberry-tailscale.md`).

@@ -185,7 +185,7 @@ function migrateStorage() {
 }
 
 export function App() {
-  const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
+  const [session, setSession] = useState<{ authRequired: boolean; admin: boolean; compartida?: boolean } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
   const [screen, setScreen] = useState<'main' | 'home' | 'buscar'>('home');
   // Sección en la que entrar y lo que hay que poner o abrir al hacerlo (desde el buscador o el
@@ -343,6 +343,7 @@ export function App() {
           admin={canLogout}
           onLogout={logout}
           aviso={dormido ? t('Se ha parado la reproducción con el temporizador para dormir.') : ''}
+          sinEnlace={Boolean(session.compartida)}
         />
       ) : screen === 'buscar' ? (
         <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />

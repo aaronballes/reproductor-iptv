@@ -39,6 +39,10 @@ interface Puente {
   guardarCopia?(nombre: string, texto: string): string;
   /** Lee la última copia de la carpeta Descargas: JSON {texto} o {error} («no-encontrada» si no hay). */
   leerCopia?(): string;
+  /** «Compartir en la wifi» (wifi.ts): JSON de EstadoCompartir. (No existe en las primeras versiones.) */
+  estadoCompartir?(): string;
+  compartir?(activar: boolean): string;
+  nuevoPin?(): string;
 }
 
 declare global {
@@ -115,9 +119,16 @@ const REFRESCO = 12 * 3_600_000;
 
 const vacia: Source = { kind: 'm3u', host: '', user: '', pass: '', m3u: '' };
 
+/** Proveedor con el que se cargó lo que hay en memoria. */
+let usada: string | null = null;
+
 function fuente(): Source {
   try {
-    const s = JSON.parse(localStorage.getItem(FUENTE) || 'null');
+    const raw = localStorage.getItem(FUENTE);
+    // Lo ha cambiado otra página de la app (la que atiende a «Compartir en la wifi» lee el mismo dato).
+    if (usada !== null && raw !== usada) olvidar();
+    usada = raw;
+    const s = JSON.parse(raw || 'null');
     if (s && (s.kind === 'xtream' || s.kind === 'm3u')) return { ...vacia, ...s };
   } catch {
     // Sin datos guardados.
@@ -144,6 +155,7 @@ function olvidar() {
 }
 
 async function lista(force = false): Promise<Catalog> {
+  fuente(); // Por si otra página de la app ha cambiado el proveedor.
   if (!force && catalogo && Date.now() - catalogo.loadedAt < REFRESCO) return catalogo;
   if (!cargando) {
     const p = loadCatalog(fuente(), getText)
@@ -232,6 +244,7 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
     }
     localStorage.setItem(FUENTE, JSON.stringify(next));
     olvidar();
+    usada = localStorage.getItem(FUENTE);
     catalogo = fresca;
     return { source: publicSource(next), total: fresca.channels.length };
   }
