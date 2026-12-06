@@ -663,3 +663,60 @@ html.tv .home-volver:focus { background: #16a34a; border-color: #fff; color: #ff
 html.tv .home-card:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
 html.tv .home-card:focus .home-card-sub { color: var(--on-accent); }
 .home .hint { margin-bottom: 1.5rem; }
+
+/* ---- Perfiles ---- */
+.avatar {
+  display: inline-block;
+  width: 2rem;
+  height: 2rem;
+  line-height: 2rem;
+  border-radius: 50%;
+  background: var(--line);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  flex: none;
+}
+.perfil-btn { display: flex; align-items: center; }
+.perfil-btn .avatar { width: 1.6rem; height: 1.6rem; line-height: 1.6rem; font-size: 0.85rem; margin-right: 0.45rem; }
+.perfil-btn-nombre { max-width: 8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.perfiles-lista {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 60rem;
+  max-width: 100%;
+  margin: 1rem auto 0;
+  padding: 0 0.5rem;
+}
+.perfil-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 10rem;
+  margin: 0.75rem;
+  padding: 1rem 0.5rem;
+  background: transparent;
+  color: var(--text);
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  font-weight: 600;
+}
+.perfil-card .avatar { width: 6rem; height: 6rem; line-height: 6rem; font-size: 2.6rem; margin-bottom: 0.75rem; }
+.perfil-card.nuevo .avatar { background: transparent; border: 2px dashed var(--muted); color: var(--muted); line-height: 5.75rem; }
+.perfil-card.actual .avatar { box-shadow: 0 0 0 0.2rem var(--accent); }
+.perfil-nombre { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 1.1rem; }
+.perfil-sub { margin-top: 0.2rem; color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+.perfil-card:hover,
+.perfil-card:focus { outline: none; border-color: var(--accent); }
+html.tv .perfil-card:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
+html.tv .perfil-card:focus .perfil-sub { color: var(--on-accent); }
+.perfiles-pie { text-align: center; margin-top: 0.75rem; }
+.perfiles .hint { margin: 1rem auto 2rem; max-width: 36rem; padding: 0 1rem; }
+.perfil-form { width: 26rem; max-width: 92%; margin: 1.5rem auto; }
+.perfil-form > * + * { margin-top: 0.75rem; }
+.perfil-form label { display: block; color: var(--muted); }
+.perfil-acciones { display: flex; flex-wrap: wrap; align-items: center; }
+.perfil-acciones > * { margin: 0.25rem 0.5rem 0.25rem 0; }
+button.peligro { background: var(--warn); color: #1a1000; }

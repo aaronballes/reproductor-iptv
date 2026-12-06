@@ -2,7 +2,9 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
-import { leer, Logo, useFlechas, Watched, type Progress } from './comun';
+import { Clock, leer, Logo, useFlechas, Watched, type Progress } from './comun';
+import { clave, type Perfil } from './perfil';
+import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
@@ -43,17 +45,6 @@ const ICONS: Record<Section | 'enlace', ReactElement> = {
   ),
 };
 
-/** Hora en la cabecera, como en la tele. */
-export function Clock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(timer);
-  }, []);
-  const m = now.getMinutes();
-  return <span className="clock">{`${now.getHours()}:${m < 10 ? '0' : ''}${m}`}</span>;
-}
-
 /** Pantalla de inicio: lo primero que se ve al abrir la app, sin tener que entrar con usuario. */
 export function Home({
   onPick,
@@ -63,7 +54,11 @@ export function Home({
   onEnlace,
   admin,
   onLogout,
+  perfil,
+  onPerfiles,
 }: {
+  perfil: Perfil;
+  onPerfiles: () => void;
   onPick: (section: Section) => void;
   onSearch: () => void;
   onOpenChannel: (ch: Channel) => void;
@@ -92,12 +87,12 @@ export function Home({
   useFlechas();
 
   // Seguir viendo y favoritos de este aparato.
-  const [recientes] = useState(() => leer<Media[]>('iptv.recientes', []).filter((m) => m && m.id && m.src));
-  const [progreso] = useState(() => leer<Record<string, Progress>>('iptv.progress', {}));
+  const [recientes] = useState(() => leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src));
+  const [progreso] = useState(() => leer<Record<string, Progress>>(clave('progress'), {}));
   const ultimo = recientes.find((m) => m.live);
   const [favoritos, setFavoritos] = useState<Channel[]>([]);
   useEffect(() => {
-    const ids = leer<string[]>('iptv.favs', []);
+    const ids = leer<string[]>(clave('favs'), []);
     if (!ids.length) return;
     let stale = false;
     Promise.all(
@@ -128,6 +123,10 @@ export function Home({
         </span>
         <span className="now" />
         <Clock />
+        <button className="ghost perfil-btn" title={t('Cambiar de perfil')} onClick={onPerfiles}>
+          <Avatar perfil={perfil} />
+          <span className="perfil-btn-nombre">{perfil.nombre}</span>
+        </button>
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}

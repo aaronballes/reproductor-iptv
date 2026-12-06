@@ -290,6 +290,69 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
   await busca.click('header >> text=← Inicio');
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
+  await busca.close();
+
+  // --- Perfiles: favoritos, «Seguir viendo» y por dónde va cada cosa, por persona ---
+  const perfCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const perf = await perfCtx.newPage();
+  perf.on('pageerror', (e) => errors.push(String(e)));
+  await perf.goto(XTREAM);
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: con uno solo no pregunta y se ve cuál es arriba', (await perf.textContent('.perfil-btn')).trim() === 'PPrincipal');
+  await entrar(perf);
+  await perf.click('.channels li:has-text("Canal Uno HD") .fav');
+  await perf.click('header >> text=← Inicio');
+  await perf.click('.perfil-btn');
+  await perf.waitForSelector('.perfiles');
+  await perf.click('.perfil-card.nuevo');
+  await perf.fill('.perfil-form input', 'Ana');
+  await perf.click('.perfil-form button[type=submit]');
+  check('perfiles: se añade un perfil con su nombre',
+    (await perf.locator('.perfil-card:not(.nuevo) .perfil-nombre').allTextContents()).join() === 'Principal,Ana');
+  if (process.env.CAPTURAS) await perf.screenshot({ path: `${process.env.CAPTURAS}/perfiles.png` });
+  await perf.click('.perfil-card >> text=Ana');
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: el perfil nuevo empieza sin favoritos ni «Seguir viendo»',
+    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
+  await entrar(perf);
+  await perf.click('text=Canal Dos');
+  await plays(perf);
+  await perf.click('.channels li:has-text("Canal Dos") .fav');
+  await perf.click('header >> text=← Inicio');
+  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row')].map((r) =>
+    `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name')].map((n) => n.textContent).join(',')}`).join('|'));
+  await perf.waitForFunction(() => document.querySelectorAll('.home-row').length === 2);
+  check('perfiles: cada perfil tiene sus favoritos y lo que ha visto', (await filas(perf)) === 'Seguir viendo:Canal Dos|Favoritos:Canal Dos');
+  await perf.reload();
+  await perf.waitForSelector('.home-tile');
+  check('perfiles: al recargar sigue con el mismo perfil', /Ana/.test(await perf.textContent('.perfil-btn')));
+  const perf2 = await perfCtx.newPage();
+  await perf2.goto(XTREAM);
+  check('perfiles: con varios, al abrir la app pregunta quién va a ver',
+    await perf2.waitForSelector('.perfiles >> text=¿Quién va a ver?', { timeout: 5000 }).then(() => true, () => false)
+    && (await perf2.locator('.home-tile').count()) === 0);
+  await perf2.click('.perfil-card >> text=Principal');
+  await perf2.waitForFunction(() => document.querySelectorAll('.home-row').length === 1);
+  check('perfiles: el perfil de siempre conserva sus favoritos', (await filas(perf2)) === 'Favoritos:Canal Uno HD');
+  await perf2.close();
+  await perf.click('.perfil-btn');
+  await perf.click('.perfiles >> text=Cambiar o borrar perfiles');
+  await perf.click('.perfil-card >> text=Ana');
+  await perf.fill('.perfil-form input', 'Ana María');
+  await perf.click('.perfil-form button[type=submit]');
+  check('perfiles: se puede cambiar el nombre',
+    (await perf.locator('.perfil-card .perfil-nombre').allTextContents()).join() === 'Principal,Ana María');
+  const idAna = await perf.evaluate(() => JSON.parse(localStorage.getItem('iptv.perfiles')).find((p) => p.nombre === 'Ana María').id);
+  await perf.click('.perfil-card >> text=Ana María');
+  await perf.click('.perfil-form >> text=Borrar perfil');
+  await perf.click('.perfil-form >> text=Sí, borrar');
+  check('perfiles: al borrar un perfil se borran también sus favoritos e historial',
+    (await perf.locator('.perfil-card .perfil-nombre').allTextContents()).join() === 'Principal'
+    && (await perf.evaluate((id) => Object.keys(localStorage).filter((k) => k.indexOf(`iptv.p.${id}.`) === 0).length, idAna)) === 0);
+  await perf.click('.perfiles >> text=Listo');
+  await perf.click('.perfil-card >> text=Principal');
+  await perf.waitForSelector('.home-tile');
+  await perfCtx.close();
 
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
   await admin.fill('input[type=search]', '');
@@ -778,9 +841,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     (await tele.evaluate(() => window.iptvAtras())) === true);
   await tele.click('header >> text=← Inicio');
   check('app Fire TV: "atrás" en el inicio deja salir de la app', (await tele.evaluate(() => window.iptvAtras())) === false);
+  await tele.evaluate(() => localStorage.setItem('iptv.perfiles', JSON.stringify([
+    { id: 'principal', nombre: 'Principal', color: 0 }, { id: 'pninos', nombre: 'Niños', color: 2 }])));
   await tele.click('.home header button:text-is("Salir")');
   check('app Fire TV: «Salir» vuelve a pedir usuario y contraseña',
     await tele.waitForSelector('.acceso input[name=usuario]', { timeout: 5000 }).then(() => true, () => false));
+  await entrarApp('Prueba', 'clave-de-prueba');
+  check('app Fire TV: con varios perfiles, tras entrar pregunta quién va a ver, con el foco en el primero',
+    await tele.waitForSelector('.perfiles .perfil-card', { timeout: 5000 }).then(() => true, () => false)
+    && await tele.evaluate(() => document.activeElement && document.activeElement.classList.contains('perfil-card')));
+  await tele.keyboard.press('ArrowRight');
+  await tele.keyboard.press('Enter');
+  check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
   await tele.close();
 

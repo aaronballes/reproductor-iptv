@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Section } from './api';
-import { Logo, useFlechas } from './comun';
-import { Clock } from './Home';
+import { Clock, Logo, useFlechas } from './comun';
 import { t } from './i18n';
 
 const GRUPOS: { id: Section; label: string }[] = [

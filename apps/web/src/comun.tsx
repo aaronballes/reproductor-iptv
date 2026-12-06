@@ -1,6 +1,6 @@
 // Piezas que usan varias pantallas: logotipos e iniciales, y el manejo con flechas.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { isBack, isTextInput, keyDir, moveFocus } from './tv';
 
 /** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
@@ -76,3 +76,15 @@ export function Watched({ p }: { p?: Progress }) {
     </span>
   );
 }
+
+/** Hora en la cabecera, como en la tele. */
+export function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const m = now.getMinutes();
+  return <span className="clock">{`${now.getHours()}:${m < 10 ? '0' : ''}${m}`}</span>;
+}
+
