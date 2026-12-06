@@ -45,6 +45,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       return p && s && /Película de Prueba/.test(p.textContent) && /Añadida el 5 dic/.test(p.textContent) && /Serie de Prueba/.test(s.textContent);
     }, null, { timeout: 5000 }).then(() => true, () => false));
   await admin.click('.home-novedades .home-card >> text=Serie de Prueba');
+  await admin.click('dialog.ficha .ficha-ver');
   check('novedades: al elegir una serie nueva se abren sus capítulos',
     await admin.waitForSelector('.series-head >> text=Serie de Prueba', { timeout: 5000 }).then(() => true, () => false));
   await admin.click('header >> text=← Inicio');
@@ -239,6 +240,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('películas: al abrir una categoría se ven sus películas', (await admin.textContent('.series-head strong')) === 'Cine español');
   check('películas: aparece la sección con las películas del proveedor', (await names(admin)).join() === 'Película de Prueba');
   await admin.click('text=Película de Prueba');
+  const fichaPeli = await admin.waitForFunction(() => {
+    const d = document.querySelector('dialog.ficha[open]');
+    return d && /Una película inventada/.test(d.textContent) && d.textContent;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  check('ficha: al elegir una película se ve su ficha con carátula, sinopsis, año, duración, valoración y reparto',
+    /2021/.test(fichaPeli) && /1 h 52 min/.test(fichaPeli) && /★ 7,4/.test(fichaPeli) && /Drama, Comedia/.test(fichaPeli)
+    && /Ana López/.test(fichaPeli) && /Actor Uno/.test(fichaPeli)
+    && (await admin.evaluate(() => { const i = document.querySelector('dialog.ficha .ficha-portada img'); return Boolean(i && i.complete && i.naturalWidth > 0); }))
+    && (await admin.evaluate(() => document.activeElement && document.activeElement.classList.contains('ficha-ver'))));
+  const fichaJson = await (await admin.request.get(`${XTREAM}/api/ficha/${(await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).json()).items[0].id}`)).text();
+  check('ficha: la respuesta no lleva credenciales del proveedor', /inventada/.test(fichaJson) && !/\/u\/p\/|password|username/.test(fichaJson));
+  await admin.click('dialog.ficha .ficha-ver');
   check('películas: se reproduce una película (mp4)', await plays(admin));
   await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
@@ -264,6 +277,13 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
   check('series: tienen sus propias categorías', true);
   await admin.click('text=Serie de Prueba');
+  const fichaSerie = await admin.waitForFunction(() => {
+    const d = document.querySelector('dialog.ficha[open]');
+    return d && /dos temporadas/.test(d.textContent) && d.textContent;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  check('ficha: las series también tienen ficha (año, duración de cada capítulo y valoración)',
+    /2019/.test(fichaSerie) && /45 min por capítulo/.test(fichaSerie) && /★ 8/.test(fichaSerie) && /Ver capítulos/.test(fichaSerie));
+  await admin.click('dialog.ficha .ficha-ver');
   await admin.waitForSelector('.episodes li');
   check('series: abre los capítulos de la primera temporada en orden', (await names(admin)).join() === 'El comienzo,El regreso');
   await admin.selectOption('aside select', '2');
@@ -332,6 +352,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('.cats >> text=Cine español');
   await admin.waitForSelector('.channels li .watched');
   await admin.click('text=Película de Prueba');
+  check('ficha: si se dejó a medias, el botón dice por dónde se sigue',
+    /Seguir viendo \(0:[12]\d\)/.test(await admin.textContent('dialog.ficha .ficha-ver', { timeout: 5000 }).catch(() => ''))
+    && (await admin.locator('dialog.ficha .ficha-principio').count()) === 1);
+  await admin.click('dialog.ficha .ficha-ver');
   check('seguir viendo: la película sigue donde se dejó y lo avisa',
     (await admin.waitForSelector('.resume-note', { timeout: 5000 }).then(() => true, () => false)) &&
     (await plays(admin)) && (await position(admin)) >= 19);
@@ -381,6 +405,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && /No hay nada que se llame así/.test(await busca.textContent('.buscar')));
   await buscar('serie', 'Series:Serie de Prueba');
   await busca.click('.buscar-grupo >> text=Serie de Prueba');
+  await busca.click('dialog.ficha .ficha-ver');
   check('buscador: una serie se abre con sus capítulos',
     await busca.waitForSelector('.episodes li', { timeout: 5000 }).then(() => true, () => false)
     && (await busca.textContent('.series-head strong')) === 'Serie de Prueba');
@@ -402,6 +427,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('.home-search');
   await buscar('pelicula', 'Películas:Película de Prueba');
   await busca.click('.buscar-grupo >> text=Película de Prueba');
+  await busca.click('dialog.ficha .ficha-ver');
   // El canal de antes sigue en el vídeo hasta que se abre la película.
   await busca.waitForFunction(() => /Película de Prueba/.test(document.querySelector('header .now')?.textContent || ''));
   await plays(busca);
@@ -584,6 +610,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await libre.click('.cats >> text=Series');
   await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await libre.click('text=Serie M3U');
+  check('ficha: con una lista M3U, que no trae datos, la ficha lo dice y deja verla igual',
+    await libre.waitForSelector('dialog.ficha >> text=no da sinopsis', { timeout: 5000 }).then(() => true, () => false));
+  await libre.click('dialog.ficha .ficha-ver');
   await libre.waitForSelector('.episodes li');
   check('lista M3U: separa películas y agrupa los capítulos de una serie',
     (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
@@ -687,16 +716,21 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowUp');
   check('tele: flecha arriba cambia de canal viendo la tele', (await tv.textContent('.osd strong')) === 'Canal HLS' && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-viendo.png` });
+  // Se deja que el cambio de canal se complete (se abre al dejar de pulsar).
+  await tv.waitForTimeout(800);
   await press('PageDown');
   check('tele: la tecla de canal + / - también cambia', (await tv.textContent('.osd strong')) === 'Canal TS');
   await tv.waitForTimeout(900);
   const ayudaAnterior = await tv.textContent('.osd');
+  const osdAhora = () => tv.textContent('.osd strong', { timeout: 3000 }).catch(async () => `sin rótulo (${await tv.getAttribute('.app', 'class')})`);
   await press('ArrowLeft');
-  const alAnterior = await tv.textContent('.osd strong');
+  const alAnterior = await osdAhora();
   await tv.waitForTimeout(300);
   await press('ArrowLeft');
+  const deVuelta = await osdAhora();
+  if (alAnterior !== 'Canal HLS' || deVuelta !== 'Canal TS') console.log('canal anterior:', JSON.stringify([ayudaAnterior, alAnterior, deVuelta]));
   check('canal anterior: viendo la tele, ◀ salta al canal de antes y otra vez ◀ vuelve',
-    /◀ volver a Canal HLS/.test(ayudaAnterior) && alAnterior === 'Canal HLS' && (await tv.textContent('.osd strong')) === 'Canal TS'
+    /◀ volver a Canal HLS/.test(ayudaAnterior) && alAnterior === 'Canal HLS' && deVuelta === 'Canal TS'
     && (await watching()) && (await plays(tv)));
   await press('Enter');
   check('tele: OK vuelve a la lista con el foco en el canal actual', !(await watching()) && (await focused()) === 'channel:Canal TS');
@@ -750,6 +784,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
   check('tele: se llega a Películas y a una categoría con las flechas', toMovies && toCat && (await pressUntil('ArrowDown', 'channel:Película M3U')));
   await press('Enter');
+  await tv.waitForSelector('dialog.ficha[open]');
+  await tv.waitForTimeout(200);
+  const fichaFoco = await focused();
+  await press('ArrowRight');
+  const fichaDerecha = await focused();
+  await press('ArrowLeft');
+  check('tele: OK en una película abre su ficha con el foco en «Ver» y las flechas pasan por sus botones',
+    fichaFoco.startsWith('ficha-ver') && fichaDerecha.startsWith('ghost'));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-ficha.png` });
+  await press('Enter');
   const okMovie = (await watching()) && (await plays(tv));
   const before = await tv.evaluate(() => document.querySelector('video').currentTime);
   await press('ArrowRight');
@@ -793,6 +837,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await pressUntil('ArrowDown', 'channel:Serie M3U');
+  await press('Enter');
+  await tv.waitForSelector('dialog.ficha[open]');
   await press('Enter');
   await tv.waitForSelector('.episodes li');
   await tv.waitForTimeout(200);
@@ -1028,6 +1074,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.click('.sections >> text=Series');
   await tele.click('.cats >> text=Dramas');
   await tele.click('text=Serie de Prueba');
+  await tele.click('dialog.ficha .ficha-ver');
   await tele.waitForSelector('.episodes li');
   await tele.click('text=El comienzo');
   const capitulo = await tele.waitForFunction(() => window.__reproducido[1], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);

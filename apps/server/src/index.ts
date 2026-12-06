@@ -7,6 +7,7 @@ import { config } from './config.js';
 import {
   getCatalog,
   getEpisodes,
+  getFicha,
   loadSourceSettings,
   publicSource,
   setSource,
@@ -256,6 +257,18 @@ app.get<{ Params: { id: string } }>('/api/series/:id', async (req, reply) => {
     return { episodes: episodes.map(({ url: _u, ...pub }) => pub) };
   } catch {
     return reply.code(502).send({ error: 'No se pudieron cargar los capítulos de esta serie' });
+  }
+});
+
+// Ficha de una película o serie: carátula, sinopsis, año, duración y valoración si el proveedor las da.
+app.get<{ Params: { id: string } }>('/api/ficha/:id', async (req, reply) => {
+  const c = await getCatalog().catch(() => null);
+  const ch = c?.byId.get(req.params.id);
+  if (!ch || ch.section === 'live') return reply.code(404).send({ error: 'Película o serie no encontrada' });
+  try {
+    return { ficha: await getFicha(ch) };
+  } catch {
+    return reply.code(502).send({ error: 'El proveedor no ha dado los datos de esta película o serie. Inténtalo más tarde.' });
   }
 });
 

@@ -75,6 +75,12 @@ if (!existsSync(join(multi, 'master.m3u8'))) {
     '-hls_segment_filename', join(multi, 's%v_%d.ts'), join(multi, 'p%v.m3u8')]);
 }
 
+// Carátula de las fichas de películas y series.
+const portada = join(root, 'portada.png');
+if (!existsSync(portada)) {
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2563eb:s=200x300', '-frames:v', '1', portada]);
+}
+
 // Película y capítulos: todos son el mismo mp4, servido con rangos como un proveedor real.
 function sendMp4(req, res) {
   const size = statSync(movie).size;
@@ -177,6 +183,17 @@ const server = http.createServer((req, res) => {
         { stream_id: 201, name: 'Película de Prueba', stream_icon: '', category_id: '10', container_extension: 'mp4', added: '1764930000' },
       ]));
     }
+    if (action === 'get_vod_info' && u.searchParams.get('vod_id') === '201') {
+      return res.end(JSON.stringify({
+        info: {
+          movie_image: `${base}/portada.png`, backdrop_path: [`${base}/portada.png`],
+          plot: 'Una película inventada para probar la ficha.', releasedate: '2021-03-05',
+          duration_secs: 6720, duration: '01:52:00', rating: '7.4', genre: 'Drama, Comedia',
+          director: 'Ana López', cast: 'Actor Uno, Actriz Dos',
+        },
+        movie_data: { stream_id: 201, name: 'Película de Prueba', container_extension: 'mp4' },
+      }));
+    }
     if (action === 'get_series_categories') {
       return res.end(JSON.stringify([{ category_id: '20', category_name: 'Dramas' }]));
     }
@@ -185,7 +202,10 @@ const server = http.createServer((req, res) => {
     }
     if (action === 'get_series_info' && u.searchParams.get('series_id') === '7') {
       return res.end(JSON.stringify({
-        info: { name: 'Serie de Prueba' },
+        info: {
+          name: 'Serie de Prueba', cover: `${base}/portada.png`, plot: 'Una serie inventada con dos temporadas.',
+          releaseDate: '2019-10-01', rating: '8', genre: 'Drama', episode_run_time: '45', cast: 'Actriz Tres',
+        },
         episodes: {
           1: [
             { id: '302', episode_num: 2, title: 'El regreso', season: 1, container_extension: 'mp4' },
@@ -239,7 +259,7 @@ ${base}/series/u/p/301.mp4
   }
   const file = join(root, u.pathname);
   if (file.startsWith(root) && existsSync(file) && statSync(file).isFile()) {
-    res.setHeader('content-type', file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t');
+    res.setHeader('content-type', file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : file.endsWith('.png') ? 'image/png' : 'video/mp2t');
     return createReadStream(file).pipe(res);
   }
   res.statusCode = 404;

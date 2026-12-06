@@ -22,6 +22,7 @@ import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
 import { ajustes } from './ajustes';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
+import { Ficha } from './Ficha';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -67,6 +68,8 @@ export interface Inicio {
   play?: Media;
   /** Abrir los capítulos de esta serie (y, si hay play, ese capítulo). */
   serie?: SerieRef;
+  /** Enseñar la ficha de esta película o serie. */
+  ficha?: Channel;
 }
 
 /** Temporizador para dormir: cuándo se para y cuántos minutos se eligieron. */
@@ -88,8 +91,7 @@ interface Pedido {
 }
 
 /** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
-const inicioDe = (ch: Channel): Inicio =>
-  ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
+const inicioDe = (ch: Channel): Inicio => (ch.section === 'live' ? { play: channelMedia(ch) } : { ficha: ch });
 
 /** Sección de algo visto antes: canal, película o capítulo ("serie/capítulo"). */
 const seccionDe = (m: Media): Section => (m.id.indexOf('/') >= 0 ? 'series' : m.live ? 'live' : 'movie');
@@ -434,6 +436,8 @@ function Main({
   const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
+  // Ficha de la película o serie elegida (antes de ponerla).
+  const [ficha, setFicha] = useState<Channel | null>(null);
   // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
   const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, pedido.inicio ? pedido.inicio.play : undefined);
   const current = useMemo(() => normalize(stored), [stored]);
@@ -770,7 +774,11 @@ function Main({
   useEffect(() => {
     if (!pendiente || !listo) return;
     setPendiente(null);
-    const { play: m, serie } = pendiente;
+    const { play: m, serie, ficha: f } = pendiente;
+    if (f) {
+      setFicha(f);
+      return;
+    }
     if (!serie) {
       if (m) play(m);
       return;
@@ -1027,14 +1035,14 @@ function Main({
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || mini || watching || dialogOpen || showGuide) return;
+    if (!tv || mini || watching || dialogOpen || showGuide || ficha) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, mini, watching, dialogOpen, showGuide, items, open, browsing]);
+  }, [tv, mini, watching, dialogOpen, showGuide, ficha, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
   useEffect(() => {
@@ -1417,7 +1425,7 @@ function Main({
                   <li key={ch.id} className={active ? 'active' : ''}>
                     <button
                       className="channel"
-                      onClick={() => (ch.section === 'series' ? openSeries(ch) : play(channelMedia(ch)))}
+                      onClick={() => (ch.section === 'live' ? play(channelMedia(ch)) : setFicha(ch))}
                     >
                       {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
                       {ch.section === 'live' && <span className="num" data-n={i + 1} />}
@@ -1479,6 +1487,29 @@ function Main({
             {t('Cerrar')}
           </button>
         </div>
+      )}
+      {ficha && !mini && (
+        <Ficha
+          item={ficha}
+          progreso={progressMap[ficha.id]}
+          fav={favs.includes(ficha.id)}
+          onFav={() => toggleFav(ficha.id)}
+          onClose={() => setFicha(null)}
+          onVer={(desdeElPrincipio) => {
+            const f = ficha;
+            setFicha(null);
+            if (f.section === 'series') {
+              openSeries(f);
+              return;
+            }
+            if (desdeElPrincipio) {
+              saveProgress(f.id, { t: 0, d: 0 });
+              // Si ya se estaba viendo (en el mini reproductor), vuelve al principio sin cortar.
+              if (current && current.id === f.id) player.current?.seek(0);
+            }
+            play(channelMedia(f));
+          }}
+        />
       )}
       {showGuide && liveCurrent && (
         <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />

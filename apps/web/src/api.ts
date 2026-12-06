@@ -34,6 +34,21 @@ export interface Media {
   logo?: string;
 }
 
+/** Ficha de una película o serie: lo que cuente el proveedor (vacío lo que no diga). */
+export interface Ficha {
+  cover: string;
+  backdrop: string;
+  plot: string;
+  year: string;
+  /** Minutos (en series, de cada capítulo), o 0. */
+  minutes: number;
+  /** Sobre 10, o 0. */
+  rating: number;
+  genre: string;
+  director: string;
+  cast: string;
+}
+
 export interface Programme {
   start: number;
   stop: number;
@@ -141,6 +156,7 @@ export const api = {
   subs: (key: string, from: number) => call<{ cues: Cue[]; done: boolean }>(`/api/subs/${key}?from=${from}`),
   /** Si la cuenta del proveedor ya está usando todas las conexiones que permite. */
   connections: () => call<{ full: boolean; active: number | null; max: number | null }>('/api/conexiones'),
+  ficha: (id: string) => call<{ ficha: Ficha }>(`/api/ficha/${encodeURIComponent(id)}`),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
   channels: (p: {
     section: Section;

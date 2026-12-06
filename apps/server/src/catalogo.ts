@@ -58,6 +58,8 @@ export interface Channel {
   hlsUrl?: string;
   /** Series de Xtream: los capítulos se piden al abrirla. */
   seriesId?: string;
+  /** Películas de Xtream: la ficha (sinopsis, año…) se pide al abrirla. */
+  vodId?: string;
   /** Series de una lista M3U: los capítulos vienen ya en la lista. */
   episodes?: Episode[];
   /** Películas y series de Xtream: cuándo las añadió el proveedor (segundos desde 1970). */
@@ -290,6 +292,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
         kind: kindOf(url),
         url,
         added: fecha(s.added),
+        vodId: String(s.stream_id),
       };
     }),
     ...series.map(({ s, category }) => ({
@@ -346,8 +349,78 @@ export async function loadCatalog(source: Source, get: GetText): Promise<Catalog
   };
 }
 
+/** Ficha de una película o serie: lo que cuente el proveedor (vacío lo que no diga). */
+export interface Ficha {
+  /** Carátula (vertical) y fondo (horizontal): direcciones de imagen. */
+  cover: string;
+  backdrop: string;
+  plot: string;
+  year: string;
+  /** Duración en minutos (en series, la de cada capítulo), o 0. */
+  minutes: number;
+  /** Valoración sobre 10, o 0. */
+  rating: number;
+  genre: string;
+  director: string;
+  cast: string;
+}
+
+export const FICHA_VACIA: Ficha = { cover: '', backdrop: '', plot: '', year: '', minutes: 0, rating: 0, genre: '', director: '', cast: '' };
+
+const texto = (v: unknown, max = 1200) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+
+/**
+ * Dirección de una imagen de la ficha. Las que llevan el usuario o la contraseña de la cuenta
+ * no se usan: el navegador no debe verlas (regla 1).
+ */
+function imagen(v: unknown, src: Source): string {
+  const url = Array.isArray(v) ? texto(v[0], 2000) : texto(v, 2000);
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(url)) return '';
+  const secretos = [src.user, src.pass].filter((x) => x && x.length > 2);
+  return secretos.some((x) => url.indexOf(x) >= 0 || url.indexOf(encodeURIComponent(x)) >= 0) ? '' : url;
+}
+
+/** Lee el bloque "info" de get_vod_info o get_series_info, que cada proveedor rellena a su manera. */
+export function fichaDe(info: any, src: Source): Ficha {
+  if (!info || typeof info !== 'object') return { ...FICHA_VACIA };
+  const fechaTxt = texto(info.releasedate || info.release_date || info.releaseDate || info.year || '');
+  const year = (fechaTxt.match(/\b(19|20)\d{2}\b/) || [''])[0];
+  let minutes = 0;
+  const secs = Number(info.duration_secs);
+  if (secs > 0) minutes = Math.round(secs / 60);
+  else if (typeof info.duration === 'string' && /^\d{1,2}:\d{2}(:\d{2})?$/.test(info.duration)) {
+    const [h, m] = info.duration.split(':').map(Number);
+    minutes = h * 60 + m;
+  } else if (Number(info.episode_run_time) > 0) minutes = Math.round(Number(info.episode_run_time));
+  let rating = Number(info.rating);
+  if (!(rating > 0) && Number(info.rating_5based) > 0) rating = Number(info.rating_5based) * 2;
+  rating = rating > 0 && rating <= 10 ? Math.round(rating * 10) / 10 : 0;
+  return {
+    cover: imagen(info.cover_big || info.movie_image || info.cover, src),
+    backdrop: imagen(info.backdrop_path, src),
+    plot: texto(info.plot || info.description),
+    year,
+    minutes: minutes > 0 && minutes < 1000 ? minutes : 0,
+    rating,
+    genre: texto(info.genre, 200),
+    director: texto(info.director, 200),
+    cast: texto(info.cast || info.actors, 400),
+  };
+}
+
+/** Ficha de una película de Xtream. */
+export async function xtreamVodInfo(src: Source, vodId: string, get: GetText): Promise<Ficha> {
+  const r = parseJson(await get(`${xtreamApi(src, 'get_vod_info')}&vod_id=${encodeURIComponent(vodId)}`));
+  return fichaDe(r && r.info, src);
+}
+
 /** Capítulos de una serie de Xtream, ordenados por temporada y número. */
 export async function xtreamEpisodes(src: Source, seriesId: string, get: GetText): Promise<Episode[]> {
+  return (await xtreamSeries(src, seriesId, get)).episodes;
+}
+
+/** Capítulos y ficha de una serie de Xtream (vienen en la misma respuesta). */
+export async function xtreamSeries(src: Source, seriesId: string, get: GetText): Promise<{ episodes: Episode[]; ficha: Ficha }> {
   const info = parseJson(await get(`${xtreamApi(src, 'get_series_info')}&series_id=${encodeURIComponent(seriesId)}`));
   // Según el proveedor, "episodes" es un objeto por temporada o una lista.
   const groups: any[] = info && info.episodes ? Object.keys(info.episodes).map((k) => info.episodes[k]) : [];
@@ -368,7 +441,7 @@ export async function xtreamEpisodes(src: Source, seriesId: string, get: GetText
     }
   }
   episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
-  return episodes;
+  return { episodes, ficha: fichaDe(info && info.info, src) };
 }
 
 export interface ChannelQuery {

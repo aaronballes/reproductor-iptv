@@ -863,3 +863,39 @@ dialog.ajustes h3 { margin: 1.25rem 0 0.5rem; font-size: 1rem; }
 .copia-botones button { flex: 1; }
 .copia-botones button + button { margin-left: 0.5rem; }
 .copia-aviso { color: var(--warn); }
+
+/* Ficha de películas y series: carátula grande a la izquierda y los datos a la derecha. */
+dialog.ficha { width: 52rem; max-height: 92vh; overflow-y: auto; background-color: var(--panel); background-size: cover; background-position: center top; }
+.ficha-cuerpo { display: flex; align-items: flex-start; }
+.ficha-portada { flex: none; width: 15rem; margin-right: 1.5rem; }
+.ficha-portada img { display: block; width: 100%; height: auto; border-radius: 0.5rem; box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.5); }
+.ficha-portada .nologo {
+  display: block;
+  width: 100%;
+  height: 22rem;
+  border-radius: 0.5rem;
+  background: var(--line);
+}
+.ficha-portada .nologo::after { content: attr(data-i); display: block; padding-top: 9rem; text-align: center; font-size: 3rem; font-weight: 700; color: var(--muted); }
+.ficha-datos { flex: 1; min-width: 0; }
+.ficha-tipo { display: block; color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+dialog.ficha h2 { margin: 0.25rem 0 0.5rem; font-size: 1.7rem; line-height: 1.2; }
+.ficha-meta { margin: 0 0 0.75rem; color: var(--text); }
+.ficha-nota { display: inline-block; margin-right: 0.6rem; padding: 0.05rem 0.45rem; border-radius: 0.3rem; background: #ffd166; color: #3a2a00; font-weight: 700; }
+.ficha-sinopsis { margin: 0 0 0.75rem; line-height: 1.5; }
+.ficha-gente { margin: 0 0 0.35rem; color: var(--muted); font-size: 0.9rem; }
+.ficha-gente b { color: var(--text); font-weight: 600; }
+.ficha-cargando { margin: 0 0 0.75rem; color: var(--muted); }
+.ficha-botones { margin-top: 1rem; }
+.ficha-botones button { display: inline-block; margin: 0 0.5rem 0.5rem 0; }
+.ficha-botones .ficha-ver { padding-left: 1.25rem; padding-right: 1.25rem; }
+.ficha-botones .on { color: #ffd166; }
+html.tv .ficha-botones button:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+@media (max-width: 640px) {
+  .ficha-cuerpo { display: block; }
+  .ficha-portada { width: 9rem; margin: 0 auto 1rem; }
+  .ficha-portada .nologo { height: 13rem; }
+  .ficha-portada .nologo::after { padding-top: 5rem; }
+  .ficha-botones button { display: block; width: 100%; margin-right: 0; }
+}
+.ficha-botones button.ghost { border: 1px solid var(--line); color: var(--text); padding: 0.6rem 0.9rem; background: rgba(23, 27, 34, 0.6); }
