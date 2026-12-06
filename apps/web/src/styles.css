@@ -451,3 +451,18 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
 .upnext-actions { display: flex; }
 .upnext-actions button + button { margin-left: 0.5rem; }
 .upnext-hint { display: block; margin-top: 0.5rem; color: var(--muted); font-size: 0.8rem; }
+
+/* Entrada a la app de Fire TV */
+.acceso { display: flex; align-items: center; justify-content: center; min-height: 100%; padding: 2rem;
+  background: radial-gradient(ellipse at top, #1d2a44 0%, var(--bg) 70%); }
+.acceso-caja { width: 26rem; max-width: 100%; padding: 2.5rem 2.5rem 2rem; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5); }
+.acceso-logo { display: inline-block; width: 4.5rem; height: 4.5rem; line-height: 4.5rem; border-radius: 1.25rem;
+  background: var(--accent); color: var(--on-accent); font-size: 2rem; }
+.acceso h1 { margin: 1rem 0 0.25rem; font-size: 1.6rem; }
+.acceso-texto { margin: 0 0 1.5rem; color: var(--muted); }
+.acceso label { display: block; margin-top: 1rem; text-align: left; color: var(--muted); font-size: 0.9rem; }
+.acceso label input { display: block; width: 100%; margin-top: 0.35rem; padding: 0.7rem 0.8rem; font-size: 1.1rem; color: var(--text); }
+.acceso button { display: block; width: 100%; margin-top: 1.5rem; padding: 0.8rem; font-size: 1.1rem; }
+.acceso button[disabled] { opacity: 0.6; }
+.acceso .error { margin: 1rem 0 0; color: var(--warn); }

@@ -4,6 +4,7 @@ import { SourceSettings } from './Source';
 import { detectTv, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
+import { nativo } from './nativo';
 
 /** Lo que se elige en el inicio: una de las tres secciones o el enlace con el proveedor. */
 const HOME_ITEMS: { id: Section | 'enlace'; label: string; text: string }[] = [
@@ -72,7 +73,7 @@ export function Home({
           {tv ? t('Salir del modo tele') : t('Modo tele')}
         </button>
         {admin && (
-          <button className="ghost" title={t('Cerrar la sesión de administrador')} onClick={onLogout}>
+          <button className="ghost" title={nativo ? t('Salir: la próxima vez pedirá usuario y contraseña') : t('Cerrar la sesión de administrador')} onClick={onLogout}>
             {t('Salir')}
           </button>
         )}

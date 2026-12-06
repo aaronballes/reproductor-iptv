@@ -14,6 +14,7 @@ import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, move
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
+import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
 
 const FAVS = '★ Favoritos';
@@ -134,6 +135,8 @@ export function App() {
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
+  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
+  const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
 
   useEffect(() => {
     migrateStorage();
@@ -143,9 +146,18 @@ export function App() {
       .catch(() => setSession({ authRequired: true, admin: false }));
   }, []);
 
+  if (!dentro) return <Acceso onDentro={() => setDentro(true)} />;
   if (session === undefined) return null;
   const setAdmin = (admin: boolean) => setSession({ ...session, admin });
-  const logout = () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
+  const logout = nativo
+    ? () => {
+        olvidarAcceso();
+        setScreen('home');
+        setDentro(false);
+      }
+    : () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
+  // El botón «Salir»: en la web cierra la sesión de administrador; en la app, la entrada.
+  const canLogout = nativo || session.admin;
   const enlace = showEnlace && (
     <Enlace
       admin={session.admin}
@@ -166,12 +178,12 @@ export function App() {
   return (
     <>
       {screen === 'home' ? (
-        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={session.admin && !nativo} onLogout={logout} />
+        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={canLogout} onLogout={logout} />
       ) : (
         <Main
           key={generation}
           startSection={screen}
-          admin={session.admin && !nativo}
+          admin={canLogout}
           onHome={() => setScreen('home')}
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
@@ -811,7 +823,7 @@ function Main({
           {t('Enlace')}
         </button>
         {admin && (
-          <button className="ghost" title={t('Cerrar la sesión de administrador')} onClick={onLogout}>
+          <button className="ghost" title={nativo ? t('Salir: la próxima vez pedirá usuario y contraseña') : t('Cerrar la sesión de administrador')} onClick={onLogout}>
             {t('Salir')}
           </button>
         )}
