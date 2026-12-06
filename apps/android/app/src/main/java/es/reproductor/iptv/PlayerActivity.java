@@ -309,8 +309,7 @@ public class PlayerActivity extends Activity {
             apuntar(false);
             handler.removeCallbacks(reintentar);
             player.stop();
-            mostrarAviso("Se está viendo en «" + tele + "».
-Toca «Dejar de enviar» para seguir viendo aquí.");
+            mostrarAviso("Se está viendo en «" + tele + "».\nToca «Dejar de enviar» para seguir viendo aquí.");
         } else if (tele == null && antes) {
             aviso.setVisibility(View.GONE);
             if (!live && posTele >= 0) player.seekTo(posTele);
