@@ -13,13 +13,15 @@ import { Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
-import { t, voiceLabel } from './i18n';
+import { getSubLang, getVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
 import { Clock, leer, Logo, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
+import { ajustes } from './ajustes';
+import { AjustesApp, CopiaSeguridad } from './Ajustes';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -67,6 +69,24 @@ export interface Inicio {
   serie?: SerieRef;
 }
 
+/** Temporizador para dormir: cuándo se para y cuántos minutos se eligieron. */
+export interface Sueno {
+  fin: number;
+  min: number;
+}
+const SUENO_MINUTOS = [30, 60, 90];
+/** Un minuto (las pruebas lo acortan para no esperar media hora). */
+const minuto = () => (window as Window & { __IPTV_MINUTO__?: number }).__IPTV_MINUTO__ || 60_000;
+/** Antes de parar se avisa durante el último minuto. */
+const SUENO_AVISO = 60_000;
+
+/** Entrar en una sección (n cambia en cada entrada, aunque sea la misma). */
+interface Pedido {
+  n: number;
+  section: Section;
+  inicio: Inicio | null;
+}
+
 /** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
 const inicioDe = (ch: Channel): Inicio =>
   ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
@@ -80,6 +100,21 @@ const inicioDeMedia = (m: Media): Inicio => {
   if (slash < 0) return { play: m };
   return { play: m, serie: { id: m.id.slice(0, slash), name: m.name.split(' · ')[0], logo: m.logo } };
 };
+
+/** Texto para comparar: sin mayúsculas ni tildes. */
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Lo que los proveedores añaden al nombre para distinguir calidades o copias del mismo canal.
+const CALIDAD = /\b(u?hd|fhd|qhd|sd|4k|8k|hevc|h\.?26[45]|\d{3,4}p|\d{2}fps|backup|alt|raw|vip|multi|dual)\b/g;
+
+/** Nombre del canal sin la calidad: «ES: La 1 FHD» y «La 1 HD (backup)» dan «la 1». */
+export const baseName = (name: string) =>
+  fold(name)
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/^[a-z]{2,3}\s*[:|]\s*/, ' ')
+    .replace(CALIDAD, ' ')
+    .replace(/[^a-z0-9ñ+]+/g, ' ')
+    .trim();
 
 const MAX_RECIENTES = 12;
 /** Un capítulo cuenta como su serie: en recientes sale una vez, con el último que se vio. */
@@ -141,17 +176,77 @@ function migrateStorage() {
 export function App() {
   const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
-  const [screen, setScreen] = useState<Section | 'home' | 'buscar'>('home');
-  // Lo que hay que poner o abrir al entrar en la sección (desde el buscador o el inicio).
-  const [inicio, setInicio] = useState<Inicio | null>(null);
+  const [screen, setScreen] = useState<'main' | 'home' | 'buscar'>('home');
+  // Sección en la que entrar y lo que hay que poner o abrir al hacerlo (desde el buscador o el
+  // inicio). Mientras exista, la pantalla de canales sigue montada: fuera de ella, el vídeo
+  // sigue en el mini reproductor de la esquina.
+  const [pedido, setPedido] = useState<Pedido | null>(null);
+  // Temporizador para dormir y lo que queda (en ms; se actualiza cada minuto y, al final, cada segundo).
+  const [sueno, setSueno] = useState<Sueno | null>(null);
+  const [quedan, setQuedan] = useState(0);
+  // Se ha parado por el temporizador: se dice en el inicio.
+  const [dormido, setDormido] = useState(false);
+  useEffect(() => {
+    if (!sueno) return;
+    const tick = () => {
+      const ms = sueno.fin - Date.now();
+      if (ms <= 0) {
+        setSueno(null);
+        // En la app de Android el vídeo va en su reproductor, que se para él solo.
+        if (!nativo) {
+          setPedido(null);
+          setScreen('home');
+          setDormido(true);
+        }
+        return;
+      }
+      setQuedan(ms <= SUENO_AVISO ? Math.ceil(ms / 1000) * 1000 : Math.ceil(ms / minuto()) * minuto());
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [sueno]);
+  const avisoSueno = Boolean(sueno && pedido && !nativo && quedan <= SUENO_AVISO);
+  // Durante el aviso, cualquier tecla del mando o del teclado sigue viendo (y quita el temporizador).
+  useEffect(() => {
+    if (!avisoSueno) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setSueno(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [avisoSueno]);
+  /** Botón «Dormir»: sin temporizador → 30 → 60 → 90 minutos → sin temporizador. */
+  const cambiarSueno = () =>
+    setSueno((s) => {
+      const i = s ? SUENO_MINUTOS.indexOf(s.min) + 1 : 0;
+      if (i >= SUENO_MINUTOS.length) return null;
+      setQuedan(SUENO_MINUTOS[i] * minuto());
+      return { fin: Date.now() + SUENO_MINUTOS[i] * minuto(), min: SUENO_MINUTOS[i] };
+    });
   const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
+  const [showAjustes, setShowAjustes] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
   // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
   const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
   // Perfil de quien está viendo (null: hay varios y hay que preguntar).
   const [perfil, setPerfil] = useState<string | null>(perfilInicial);
+
+  // «Al abrir la app: poner el último canal». Una sola vez, en cuanto se sabe quién va a ver.
+  const arrancado = useRef(false);
+  useEffect(() => {
+    if (arrancado.current || !dentro || session === undefined || perfil === null || !nombreDe(perfil)) return;
+    arrancado.current = true;
+    if (ajustes().arranque !== 'ultimo') return;
+    const ultimo = leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0)[0];
+    if (!ultimo) return;
+    setPedido({ n: 1, section: 'live', inicio: { play: ultimo } });
+    setScreen('main');
+  }, [dentro, session, perfil]);
 
   useEffect(() => {
     migrateStorage();
@@ -181,6 +276,7 @@ export function App() {
     ? () => {
         olvidarAcceso();
         olvidarPerfilElegido();
+        setPedido(null);
         setPerfil(perfilInicial());
         setScreen('home');
         setDentro(false);
@@ -205,9 +301,17 @@ export function App() {
       }}
     />
   );
+  const conMini = Boolean(pedido) && screen !== 'main' && !nativo;
+  document.documentElement.classList.toggle('con-mini', conMini);
   const enter = (section: Section, what: Inicio | null = null) => {
-    setInicio(what);
-    setScreen(section);
+    setDormido(false);
+    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section, inicio: what }));
+    setScreen('main');
+  };
+  // En la app de Android el vídeo va en su propio reproductor: al salir de la lista no queda nada.
+  const toHome = () => {
+    if (nativo) setPedido(null);
+    setScreen('home');
   };
   return (
     <>
@@ -219,48 +323,91 @@ export function App() {
           onOpenMedia={(m) => enter(seccionDe(m), inicioDeMedia(m))}
           perfil={perfilActual}
           onPerfiles={() => {
+            setPedido(null);
             olvidarPerfilElegido();
             setPerfil(null);
           }}
           onEnlace={() => setShowEnlace(true)}
+          onAjustes={() => setShowAjustes(true)}
           admin={canLogout}
           onLogout={logout}
+          aviso={dormido ? t('Se ha parado la reproducción con el temporizador para dormir.') : ''}
         />
       ) : screen === 'buscar' ? (
         <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
-      ) : (
+      ) : null}
+      {pedido && (
         <Main
           key={generation}
-          startSection={screen}
-          inicio={inicio}
+          pedido={pedido}
+          mini={screen !== 'main'}
+          onAmpliar={() => setScreen('main')}
+          onCerrar={() => setPedido(null)}
           admin={canLogout}
-          onHome={() => setScreen('home')}
+          onHome={toHome}
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
           dialogOpen={showEnlace}
+          sueno={sueno}
+          quedan={quedan}
+          onSueno={cambiarSueno}
+          onSuenoNativo={(estado) => {
+            // El reproductor de Android ha parado el vídeo o se ha seguido viendo durante el aviso.
+            if (estado === 'apagado') {
+              setSueno(null);
+              setPedido(null);
+              setScreen('home');
+              setDormido(true);
+            } else if (estado === 'cancelado') setSueno(null);
+          }}
         />
       )}
+      {avisoSueno && (
+        <div className="sueno-aviso" role="alert">
+          <span>{t('La reproducción se parará en {n} s por el temporizador para dormir.', { n: Math.round(quedan / 1000) })}</span>
+          <button onClick={() => setSueno(null)}>{t('Seguir viendo')}</button>
+        </div>
+      )}
       {enlace}
+      {showAjustes && (
+        <AjustesApp onClose={() => setShowAjustes(false)}>
+          <CopiaSeguridad />
+        </AjustesApp>
+      )}
     </>
   );
 }
 
 function Main({
-  startSection,
-  inicio,
+  pedido,
+  mini,
+  onAmpliar,
+  onCerrar,
   admin,
   onHome,
   onEnlace,
   onLogout,
   dialogOpen,
+  sueno,
+  quedan,
+  onSueno,
+  onSuenoNativo,
 }: {
-  startSection: Section;
-  inicio: Inicio | null;
+  pedido: Pedido;
+  /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
+  mini: boolean;
+  onAmpliar: () => void;
+  onCerrar: () => void;
   admin: boolean;
   onHome: () => void;
   onEnlace: () => void;
   onLogout: () => void;
   dialogOpen: boolean;
+  sueno: Sueno | null;
+  quedan: number;
+  onSueno: () => void;
+  /** Lo que dice el reproductor de Android del temporizador al cerrarse. */
+  onSuenoNativo: (estado: string) => void;
 }) {
   const [showGuide, setShowGuide] = useState(false);
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
@@ -272,7 +419,7 @@ function Main({
   useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
-  const [section, setSection] = useState<Section>(startSection);
+  const [section, setSection] = useState<Section>(pedido.section);
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(0);
@@ -288,7 +435,7 @@ function Main({
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
   // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
-  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, inicio && inicio.play);
+  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, pedido.inicio ? pedido.inicio.play : undefined);
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
@@ -463,7 +610,42 @@ function Main({
       .catch(() => {});
   };
 
+  // Canales que no han arrancado y aviso de que se ha puesto el mismo canal en otra calidad.
+  const probados = useRef(new Set<string>());
+  const [cambio, setCambio] = useState('');
+  useEffect(() => {
+    if (!cambio) return;
+    const timer = setTimeout(() => setCambio(''), 10000);
+    return () => clearTimeout(timer);
+  }, [cambio]);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  /** El canal no arranca: se busca el mismo con otra calidad («La 1 HD» → «La 1 FHD») y se pone. */
+  const onFallo = useCallback(() => {
+    const m = currentRef.current;
+    if (!m || !m.live || m.id.indexOf('/') >= 0) return;
+    probados.current.add(m.id);
+    const base = baseName(m.name);
+    if (!base) return;
+    api
+      .channels({ section: 'live', q: base, limit: 100 })
+      .then((r) => {
+        const alt = r.items.find((ch) => !probados.current.has(ch.id) && baseName(ch.name) === base);
+        if (!alt || !currentRef.current || currentRef.current.id !== m.id) return;
+        setCambio(t('«{a}» no funciona ahora mismo: se ha puesto «{b}», el mismo canal en otra calidad.', { a: m.name, b: alt.name }));
+        setCurrent(channelMedia(alt));
+      })
+      .catch(() => {});
+  }, [setCurrent]);
+
   const play = (m: Media) => {
+    probados.current.clear();
+    setCambio('');
+    // Lo que ya se está viendo (en el mini reproductor, por ejemplo) no se vuelve a abrir.
+    if (!nativo && current && current.id === m.id && current.src === m.src) {
+      if (tv) setWatching(true);
+      return;
+    }
     setCurrent(m);
     if (tv || nativo) setWatching(true);
   };
@@ -489,11 +671,15 @@ function Main({
     Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
       .then((urls) => {
         const r: Reproduccion = { live: m.live, start: 0, startAt: m.live ? 0 : startAt, items: [] };
+        if (sueno) r.apagarEn = sueno.fin;
+        // Voz y subtítulos preferidos (Ajustes): el reproductor de Android los elige si el vídeo los trae.
+        r.voz = getVoice();
+        r.subtitulos = getSubLang();
         list.forEach((x, i) => {
           const u = urls[i];
           if (!u) return;
           if (i === start) r.start = r.items.length;
-          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls });
+          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
         });
         if (!urls[start]) throw new Error('missing');
         reproducir(r);
@@ -509,6 +695,7 @@ function Main({
   // Al volver del reproductor de Android: se apunta por dónde iba y qué se estaba viendo.
   const onNativeClose = useRef<(c: Cierre) => void>(() => {});
   onNativeClose.current = (c: Cierre) => {
+    if (c.temporizador) onSuenoNativo(c.temporizador);
     for (const p of c.progress) saveProgress(p.id, { t: Math.floor(p.t), d: Math.floor(p.d), done: p.done });
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
@@ -555,11 +742,24 @@ function Main({
 
   // Lo pedido al entrar: ver algo ya o abrir una serie. Se espera a la primera lista para que,
   // en la app de Fire TV, ▲▼ puedan cambiar de canal desde el reproductor.
-  const inicioHecho = useRef(false);
+  const [pendiente, setPendiente] = useState<Inicio | null>(pedido.inicio);
+  // Se vuelve a entrar desde el inicio o el buscador con el vídeo en pequeño: otra sección u
+  // otra cosa que ver, sin cortar lo que se está viendo hasta que se elija otra cosa.
+  // Se hace al pintar (no después) para que no asome ni un momento la sección anterior.
+  const [ultimoPedido, setUltimoPedido] = useState(pedido.n);
+  if (pedido.n !== ultimoPedido) {
+    setUltimoPedido(pedido.n);
+    setWatching(false);
+    if (pedido.section !== section) {
+      setListo(false);
+      changeSection(pedido.section);
+    }
+    setPendiente(pedido.inicio);
+  }
   useEffect(() => {
-    if (!inicio || inicioHecho.current || !listo) return;
-    inicioHecho.current = true;
-    const { play: m, serie } = inicio;
+    if (!pendiente || !listo) return;
+    setPendiente(null);
+    const { play: m, serie } = pendiente;
     if (!serie) {
       if (m) play(m);
       return;
@@ -573,9 +773,9 @@ function Main({
         if (m && pedido) play(m);
       })
       .catch(guard);
-    // Solo una vez, cuando llega la primera lista.
+    // Cuando hay algo pedido y ya ha llegado la lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listo]);
+  }, [listo, pendiente]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -592,6 +792,7 @@ function Main({
     (ch: Channel, fullScreen: boolean) => {
       pendingRef.current = ch;
       setPending(ch);
+      probados.current.clear();
       window.clearTimeout(zapTimer.current);
       zapTimer.current = window.setTimeout(() => {
         pendingRef.current = null;
@@ -681,9 +882,14 @@ function Main({
     [section, current, typeDigit, commitNumber],
   );
 
+  // En pequeño (fuera de la lista) las teclas son de la otra pantalla.
+  useEffect(() => {
+    if (mini) setWatching(false);
+  }, [mini]);
+
   // Fuera del modo tele (ordenador): RePág/AvPág cambian de canal y las cifras saltan a uno.
   useEffect(() => {
-    if (tv) return;
+    if (tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const step = channelStep(e);
@@ -694,10 +900,10 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, channelKey, zap, section, current]);
+  }, [tv, mini, channelKey, zap, section, current]);
 
   useEffect(() => {
-    if (!tv) return;
+    if (!tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const dialog = document.querySelector('dialog[open]');
@@ -787,18 +993,18 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
+  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || dialogOpen || showGuide) return;
+    if (!tv || mini || watching || dialogOpen || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, dialogOpen, showGuide, items, open, browsing]);
+  }, [tv, mini, watching, dialogOpen, showGuide, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
   useEffect(() => {
@@ -865,7 +1071,7 @@ function Main({
     .join(' · ');
 
   return (
-    <div className={watching ? 'app watching' : 'app'}>
+    <div className={`app${watching ? ' watching' : ''}${mini ? ' mini' : ''}${mini && (!current || nativo) ? ' vacio' : ''}`}>
       <header>
         <button className="ghost home-btn" title={t('Volver al inicio')} onClick={onHome}>
           {t('← Inicio')}
@@ -920,6 +1126,13 @@ function Main({
             {tv ? t('Salir del modo tele') : t('Modo tele')}
           </button>
         )}
+        <button
+          className={sueno ? 'ghost sueno on' : 'ghost sueno'}
+          title={t('Temporizador para dormir: para el vídeo dentro de 30, 60 o 90 minutos')}
+          onClick={onSueno}
+        >
+          {sueno ? t('Dormir: {n} min', { n: Math.max(1, Math.round(quedan / minuto())) }) : t('Dormir')}
+        </button>
         <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
           {t('Enlace')}
         </button>
@@ -968,7 +1181,12 @@ function Main({
             )}
           </div>
         ) : (
-        <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded}>
+        <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        {cambio && current && current.live && (
+          <div className="resume-note cambio-note" role="status">
+            <span>{cambio}</span>
+          </div>
+        )}
         {resumed && current && resumed.id === current.id && !upNext && (
           <div className="resume-note">
             <span>{t('Sigues donde lo dejaste ({time})', { time: clock(resumed.at) })}</span>
@@ -1208,6 +1426,17 @@ function Main({
           )}
         </aside>
       </main>
+      {mini && current && !nativo && (
+        <div className="mini-bar" role="region" aria-label={t('Mini reproductor')}>
+          <span className="mini-name">{current.name}</span>
+          <button className="mini-ampliar" title={t('Volver a la lista con el vídeo en grande')} onClick={onAmpliar}>
+            {t('Ver en grande')}
+          </button>
+          <button className="ghost mini-cerrar" title={t('Dejar de ver')} onClick={onCerrar}>
+            {t('Cerrar')}
+          </button>
+        </div>
+      )}
       {showGuide && liveCurrent && (
         <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />
       )}

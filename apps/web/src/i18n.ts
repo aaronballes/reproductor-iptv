@@ -21,6 +21,9 @@ const VOICES: { id: string; name: string; re: RegExp }[] = [
   { id: 'ja', name: 'Japonés', re: /^(ja|jpn)\b|japan|japon/i },
 ];
 
+/** Idiomas que se pueden elegir como voz o subtítulos preferidos (en Ajustes). */
+export const IDIOMAS = VOICES.map(({ id, name }) => ({ id, name }));
+
 const VOICE_KEY = 'iptv.voz';
 
 /** Idioma de voz preferido en este aparato: el último elegido o, si no, español. */

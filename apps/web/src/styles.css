@@ -136,6 +136,10 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
 .player-msg.error { color: var(--warn); }
 /* Aviso de cuenta en uso: es largo, se deja más ancho y con el texto en varias líneas. */
 .player-msg.busy { width: 80%; max-width: 40rem; line-height: 1.4; }
+.player-msg p { margin: 0; }
+div.player-msg.error { max-width: 80%; line-height: 1.4; }
+/* «Reintentar ahora» (con ratón o dedo; en la tele se reintenta solo). */
+.player-msg .retry { pointer-events: auto; margin-top: 0.6rem; }
 /* Subtítulos legibles sobre cualquier imagen. */
 .player video::cue { background: rgba(0, 0, 0, 0.75); color: #fff; }
 
@@ -781,3 +785,81 @@ button.peligro { background: var(--warn); color: #1a1000; }
   .perfil-card.nuevo .avatar { line-height: 4.55rem; }
   .buscar h1 { margin-top: 1rem; }
 }
+
+/* ---- Mini reproductor: fuera de la lista, el vídeo sigue en pequeño en una esquina ---- */
+.app.mini {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 40;
+  width: 24rem;
+  height: auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.6);
+}
+html.tv .app.mini { padding: 0; right: 2.5vw; bottom: 3vh; }
+.app.mini.vacio { display: none; }
+.app.mini > header,
+.app.mini aside,
+.app.mini .osd,
+.app.mini .zap-box,
+.app.mini .vod-opts,
+.app.mini .vod-bar,
+.app.mini .resume-note,
+.app.mini .upnext { display: none; }
+.app.mini main { flex: none; display: block; height: 13.5rem; }
+.app.mini .player { width: 100%; height: 100%; }
+.app.mini .player-msg { max-width: 90%; font-size: 0.8rem; }
+.mini-bar { display: flex; align-items: center; padding: 0.4rem 0.5rem; }
+.mini-name {
+  flex: 1;
+  min-width: 0;
+  margin-right: 0.5rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.mini-bar button { flex: none; margin-left: 0.4rem; padding: 0.35rem 0.7rem; }
+/* Que el mini reproductor no tape lo último del inicio o del buscador. */
+html.con-mini .home { padding-bottom: 17rem; }
+@media (max-width: 40rem) {
+  .app.mini { right: 0.5rem; bottom: 0.5rem; width: 60vw; }
+  .app.mini main { height: 33.75vw; }
+  html.con-mini .home { padding-bottom: calc(33.75vw + 4rem); }
+}
+
+/* ---- Temporizador para dormir ---- */
+header .sueno.on { color: var(--accent); }
+.sueno-aviso {
+  position: fixed;
+  top: 1.5rem;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  max-width: 90%;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+}
+.sueno-aviso button { flex: none; margin-left: 1rem; }
+
+/* ---- Ajustes: tamaño de letra (todo va en rem) ---- */
+html.letra-1 { font-size: 17px; }
+html.letra-2 { font-size: 19.5px; }
+html.tv.letra-1 { font-size: 1.75vw; }
+html.tv.letra-2 { font-size: 1.95vw; }
+dialog.ajustes { width: 32rem; }
+dialog.ajustes label + label { margin-top: 0.75rem; }
+dialog.ajustes h3 { margin: 1.25rem 0 0.5rem; font-size: 1rem; }
+.copia-botones { display: flex; }
+.copia-botones button { flex: 1; }
+.copia-botones button + button { margin-left: 0.5rem; }
+.copia-aviso { color: var(--warn); }

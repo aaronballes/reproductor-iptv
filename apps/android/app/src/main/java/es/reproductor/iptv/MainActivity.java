@@ -3,6 +3,7 @@ package es.reproductor.iptv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.UiModeManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -12,6 +13,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -30,10 +33,13 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     private static final int REPRODUCTOR = 1;
+    private static final int ARCHIVO = 2;
 
     private WebView web;
     private WebViewAssetLoader assets;
     private Actualizador actualizador;
+    /** Archivo que está eligiendo la página (copia de seguridad), si hay uno. */
+    private ValueCallback<Uri[]> elegirArchivo;
 
     /** ¿Es una tele (Fire TV, Android TV) que se maneja con mando, y no un móvil o una tableta? */
     static boolean esTele(Context c) {
@@ -80,6 +86,22 @@ public class MainActivity extends Activity {
                 return !HOST.equals(request.getUrl().getHost());
             }
         });
+        // «Elegir archivo…» de la copia de seguridad: el explorador de archivos del aparato, si tiene.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (elegirArchivo != null) elegirArchivo.onReceiveValue(null);
+                elegirArchivo = callback;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Elige la copia de seguridad"), ARCHIVO);
+                } catch (ActivityNotFoundException e) {
+                    elegirArchivo = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
         actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
         actualizador.comprobar();
@@ -122,6 +144,18 @@ public class MainActivity extends Activity {
         public boolean esTele() {
             return MainActivity.esTele(MainActivity.this);
         }
+
+        /** Guarda la copia de seguridad en la carpeta Descargas. */
+        @JavascriptInterface
+        public String guardarCopia(String nombre, String texto) {
+            return Copias.guardar(MainActivity.this, nombre, texto);
+        }
+
+        /** Lee la última copia de seguridad de la carpeta Descargas. */
+        @JavascriptInterface
+        public String leerCopia() {
+            return Copias.leer(MainActivity.this);
+        }
     }
 
     @Override
@@ -133,6 +167,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ARCHIVO) {
+            if (elegirArchivo != null) {
+                Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+                elegirArchivo.onReceiveValue(u != null ? new Uri[]{u} : null);
+                elegirArchivo = null;
+            }
+            return;
+        }
         if (request != REPRODUCTOR) return;
         String cierre = data != null ? data.getStringExtra(PlayerActivity.CIERRE) : null;
         if (cierre == null) cierre = "{\"last\":\"\",\"progress\":[]}";

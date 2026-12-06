@@ -10,6 +10,8 @@ export interface Channel {
   category: string;
   section: Section;
   kind: Kind;
+  /** Películas y series: cuándo las añadió el proveedor (segundos desde 1970), si lo dice. */
+  added?: number;
 }
 
 export interface Episode {
@@ -140,7 +142,16 @@ export const api = {
   /** Si la cuenta del proveedor ya está usando todas las conexiones que permite. */
   connections: () => call<{ full: boolean; active: number | null; max: number | null }>('/api/conexiones'),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
-  channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number; limit?: number }) => {
+  channels: (p: {
+    section: Section;
+    category?: string;
+    q?: string;
+    ids?: string[];
+    offset?: number;
+    limit?: number;
+    /** «nuevos»: lo último que ha añadido el proveedor. */
+    orden?: 'nuevos';
+  }) => {
     const qs = new URLSearchParams();
     qs.set('section', p.section);
     if (p.category) qs.set('category', p.category);
@@ -148,6 +159,7 @@ export const api = {
     if (p.ids) qs.set('ids', p.ids.join(','));
     if (p.offset) qs.set('offset', String(p.offset));
     if (p.limit) qs.set('limit', String(p.limit));
+    if (p.orden) qs.set('orden', p.orden);
     return call<{ total: number; items: Channel[] }>(`/api/channels?${qs}`);
   },
 };

@@ -37,6 +37,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('inicio: al abrir se ven TV en directo, Series, Películas y Enlace, sin pedir usuario ni contraseña',
     (await admin.locator('.home-tile .home-label').allTextContents()).join('|') === 'TV en directo|Series|Películas|Enlace'
     && (await admin.locator('input[type=password]').count()) === 0);
+  check('novedades: el inicio enseña las películas y series que acaba de añadir el proveedor, con la fecha',
+    await admin.waitForFunction(() => {
+      const fila = (n) => [...document.querySelectorAll('.home-novedades')].find((r) => r.querySelector('h2').textContent === n);
+      const p = fila('Películas nuevas');
+      const s = fila('Series nuevas');
+      return p && s && /Película de Prueba/.test(p.textContent) && /Añadida el 5 dic/.test(p.textContent) && /Serie de Prueba/.test(s.textContent);
+    }, null, { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('.home-novedades .home-card >> text=Serie de Prueba');
+  check('novedades: al elegir una serie nueva se abren sus capítulos',
+    await admin.waitForSelector('.series-head >> text=Serie de Prueba', { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Cerrar', { timeout: 1000 }).catch(() => {});
   await admin.click('.home-tile >> text=Enlace');
   await admin.waitForSelector('dialog input[type=password]');
   check('enlace: pide la contraseña de administrador antes de enseñar los datos del proveedor',
@@ -68,9 +80,27 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('guía: se consulta sin tener que entrar con usuario', anon.status() === 200);
   const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
   check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
+  const pideHls = admin.waitForRequest((r) => /\/api\/stream\/3\?f=hls$/.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   check('cuenta en uso: un canal que falla sin más no dice que la cuenta esté en uso', (await admin.locator('.player-msg.busy').count()) === 0);
+  check('reintento: antes de rendirse prueba el canal de otra forma (HLS en vez de MPEG-TS)', await pideHls);
+  check('reintento: dice que lo volverá a intentar sola y deja reintentar ya',
+    /Se volverá a intentar sola/.test(await admin.textContent('.player-msg.error'))
+    && (await admin.locator('.player-msg.error button', { hasText: 'Reintentar ahora' }).count()) === 1);
+
+  // El canal roto tiene una copia en otra calidad («Canal Roto FHD») que sí funciona.
+  await fetch('http://127.0.0.1:4010/alternativa?si=1');
+  await admin.request.post(`${XTREAM}/api/refresh`);
+  await admin.click('text=Canal Dos');
+  await plays(admin);
+  await admin.click('text=Canal Roto');
+  const cambio = await admin.waitForSelector('.cambio-note', { timeout: 20000 }).then((e) => e.textContent(), () => '');
+  check('reintento: si un canal no va, pone solo el mismo canal en otra calidad y lo avisa',
+    /«Canal Roto» no funciona/.test(cambio) && /«Canal Roto FHD»/.test(cambio) && (await plays(admin))
+    && /Canal Roto FHD/.test(await admin.textContent('header .now')));
+  await fetch('http://127.0.0.1:4010/alternativa?si=0');
+  await admin.request.post(`${XTREAM}/api/refresh`);
 
   // La cuenta del proveedor se está usando en otra casa (sin conexiones libres).
   const ocupar = (si) => fetch(`http://127.0.0.1:4010/ocupada?si=${si ? 1 : 0}`);
@@ -86,6 +116,104 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=Canal Dos');
   check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
     (await plays(admin)) && (await admin.locator('.player-msg.busy').count()) === 0);
+  // Mini reproductor: fuera de la lista el canal sigue en pequeño.
+  let abiertos = 0;
+  const cuentaStream = (r) => /\/api\/stream\//.test(r.url()) && abiertos++;
+  admin.on('request', cuentaStream);
+  await admin.click('header >> text=← Inicio');
+  await admin.waitForSelector('.home-tile');
+  const tMini = await admin.evaluate(() => document.querySelector('video').currentTime);
+  await admin.waitForTimeout(1500);
+  check('mini reproductor: al volver al inicio el canal sigue viéndose en pequeño, en una esquina',
+    (await admin.locator('.app.mini .mini-bar').isVisible())
+    && (await admin.evaluate(() => document.querySelector('video').currentTime)) > tMini
+    && /Canal Dos/.test(await admin.textContent('.mini-bar .mini-name')));
+  await admin.click('.home-volver');
+  await admin.waitForSelector('.channels li');
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Ver en grande');
+  await admin.waitForSelector('.app:not(.mini) .channels li');
+  await admin.waitForTimeout(500);
+  check('mini reproductor: «Ver en grande» o «Volver a» vuelven a la lista sin cortar el vídeo',
+    abiertos === 0 && (await admin.evaluate(() => document.querySelector('video').currentTime)) > tMini);
+  admin.off('request', cuentaStream);
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Cerrar');
+  check('mini reproductor: «Cerrar» deja de verlo', (await admin.locator('video').count()) === 0 && (await admin.locator('.mini-bar').count()) === 0);
+
+  // Temporizador para dormir (con minutos de 0,1 s para no esperar media hora).
+  const dormir = await open(XTREAM);
+  await dormir.evaluate(() => { window.__IPTV_MINUTO__ = 100; });
+  await entrar(dormir);
+  await dormir.click('text=Canal Dos');
+  await plays(dormir);
+  await dormir.click('header button.sueno');
+  check('dormir: el botón pone el temporizador de 30 minutos', /Dormir: (29|30) min/.test(await dormir.textContent('header button.sueno')));
+  check('dormir: avisa antes de parar y dice cómo seguir viendo',
+    await dormir.waitForSelector('.sueno-aviso >> text=/se parará en \\d+ s/', { timeout: 5000 }).then(() => true, () => false)
+    && (await dormir.locator('.sueno-aviso button', { hasText: 'Seguir viendo' }).count()) === 1);
+  await dormir.keyboard.press('Enter');
+  await dormir.waitForTimeout(3500);
+  check('dormir: con cualquier tecla durante el aviso se sigue viendo y se quita el temporizador',
+    (await dormir.locator('.sueno-aviso').count()) === 0 && (await dormir.textContent('header button.sueno')) === 'Dormir'
+    && (await dormir.locator('.app:not(.mini) video').count()) === 1);
+  await dormir.click('header button.sueno');
+  check('dormir: al acabar el tiempo para el vídeo y lo dice en el inicio',
+    await dormir.waitForSelector('.home .update-note >> text=/temporizador para dormir/', { timeout: 8000 }).then(() => true, () => false)
+    && (await dormir.locator('video').count()) === 0);
+  await dormir.close();
+
+  // Ajustes de la app en este aparato.
+  const aj = await open(XTREAM);
+  const letraRaiz = () => aj.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const letraAntes = await letraRaiz();
+  await aj.click('header >> text=Ajustes');
+  await aj.waitForSelector('dialog.ajustes');
+  check('ajustes: se abren desde el inicio con letra, voz, subtítulos y qué hacer al abrir',
+    (await aj.locator('dialog.ajustes select').count()) === 4);
+  await aj.selectOption('dialog.ajustes select[name=letra]', '2');
+  await aj.selectOption('dialog.ajustes select[name=voz]', 'en');
+  await aj.selectOption('dialog.ajustes select[name=subtitulos]', 'es');
+  await aj.selectOption('dialog.ajustes select[name=arranque]', 'ultimo');
+  check('ajustes: la letra muy grande agranda toda la app al momento', (await letraRaiz()) > letraAntes * 1.2);
+  check('ajustes: la voz y los subtítulos elegidos se guardan para las películas y series',
+    (await aj.evaluate(() => localStorage.getItem('iptv.voz') + '|' + localStorage.getItem('iptv.subtitulos'))) === 'en|es');
+  await aj.click('dialog.ajustes >> text=Cerrar');
+  await entrar(aj);
+  await aj.click('text=Canal Dos');
+  await plays(aj);
+  await aj.reload();
+  check('ajustes: con «poner el último canal», al abrir la app se ve directamente ese canal',
+    await aj.waitForFunction(() => !document.querySelector('.home') && /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 10000 }).then(() => true, () => false)
+    && (await plays(aj)));
+  check('ajustes: el tamaño de letra se mantiene al volver a abrir', (await letraRaiz()) > letraAntes * 1.2);
+
+  // Copia de seguridad: de un aparato a otro.
+  await aj.evaluate(() => localStorage.setItem('iptv.favs', JSON.stringify(['2'])));
+  await aj.click('header >> text=← Inicio');
+  await aj.click('.mini-bar >> text=Cerrar');
+  await aj.click('header >> text=Ajustes');
+  const [descarga] = await Promise.all([aj.waitForEvent('download'), aj.click('dialog.ajustes .copia-guardar')]);
+  const copiaTexto = require('fs').readFileSync(await descarga.path(), 'utf8');
+  const copia = JSON.parse(copiaTexto);
+  check('copia: «Guardar copia» descarga un archivo con perfiles, favoritos, lo visto y ajustes, sin datos del proveedor',
+    /^reproductor-iptv-copia-\d{4}-\d\d-\d\d\.json$/.test(descarga.suggestedFilename())
+    && copia.app === 'reproductor-iptv' && copia.datos['iptv.favs'] === '["2"]' && Boolean(copia.datos['iptv.ajustes'])
+    && Boolean(copia.datos['iptv.recientes']) && !/4010|password|iptv\.fuente/.test(copiaTexto));
+  await aj.close();
+  const otroAparato = await open(XTREAM);
+  await otroAparato.click('header >> text=Ajustes');
+  await otroAparato.setInputFiles('dialog.ajustes input[type=file]', { name: 'otra.json', mimeType: 'application/json', buffer: Buffer.from('{"hola":1}') });
+  check('copia: un archivo que no es una copia de la app se rechaza y se explica',
+    await otroAparato.waitForSelector('dialog.ajustes .error >> text=/no es una copia de esta app/', { timeout: 5000 }).then(() => true, () => false)
+    && (await otroAparato.evaluate(() => localStorage.getItem('iptv.favs'))) === null);
+  await otroAparato.setInputFiles('dialog.ajustes input[type=file]', { name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(copiaTexto) });
+  check('copia: «Recuperar copia» en otro aparato pone sus favoritos y ajustes y vuelve a abrir la app',
+    await otroAparato.waitForFunction(() => document.documentElement.classList.contains('letra-2')
+      && localStorage.getItem('iptv.favs') === '["2"]', null, { timeout: 10000 }).then(() => true, () => false));
+  await otroAparato.close();
+
+  await entrar(admin);
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
   check('el buscador filtra', true);
@@ -264,6 +392,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('.home-search');
   await buscar('pelicula', 'Películas:Película de Prueba');
   await busca.click('.buscar-grupo >> text=Película de Prueba');
+  // El canal de antes sigue en el vídeo hasta que se abre la película.
+  await busca.waitForFunction(() => /Película de Prueba/.test(document.querySelector('header .now')?.textContent || ''));
   await plays(busca);
   await busca.evaluate(() => { document.querySelector('video').currentTime = 15; });
   await busca.waitForTimeout(3500);
@@ -274,20 +404,24 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await busca.locator('.home-row .home-card').first().locator('.watched').count()) === 1
     && (await busca.textContent('.home-volver strong')) === 'Canal Dos');
   await busca.click('.home-row .home-card >> text=Película de Prueba');
+  // Seguía viéndose en el mini reproductor: continúa sin volver a empezar.
   check('inicio: desde «Seguir viendo» la película sigue donde se dejó',
-    await busca.waitForSelector('.resume-note', { timeout: 8000 }).then(() => true, () => false));
+    await busca.waitForFunction(() => !document.querySelector('.app.mini') && document.querySelector('video').currentTime >= 14, null, { timeout: 8000 }).then(() => true, () => false));
   await busca.click('.sections >> text=TV en directo');
   await busca.waitForSelector('.channels li .fav');
   await busca.click('.channels li:has-text("Canal Uno HD") .fav');
   await busca.click('header >> text=← Inicio');
   check('inicio: los favoritos salen en el inicio',
-    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
+    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row:not(.home-novedades)')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
   await busca.click('.home-volver');
-  check('inicio: «Volver a» pone el último canal, sin asomar antes lo último que se vio',
-    /Canal Dos/.test(await busca.textContent('header .now')) && (await plays(busca)));
+  check('inicio: «Volver a» pone el último canal',
+    await busca.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(busca)));
   await busca.click('header >> text=← Inicio');
   await busca.click('.home-row:has-text("Favoritos") .home-card');
-  check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
+  check('inicio: un favorito se pone desde el inicio',
+    await busca.waitForFunction(() => /Canal Uno HD/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(busca)));
   await busca.click('header >> text=← Inicio');
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
   await busca.close();
@@ -313,15 +447,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await perf.click('.perfil-card >> text=Ana');
   await perf.waitForSelector('.home-tile');
   check('perfiles: el perfil nuevo empieza sin favoritos ni «Seguir viendo»',
-    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
+    /Ana/.test(await perf.textContent('.perfil-btn')) && (await perf.locator('.home-row:not(.home-novedades)').count()) === 0 && (await perf.locator('.home-volver').count()) === 0);
   await entrar(perf);
   await perf.click('text=Canal Dos');
   await plays(perf);
   await perf.click('.channels li:has-text("Canal Dos") .fav');
   await perf.click('header >> text=← Inicio');
-  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row')].map((r) =>
+  const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row:not(.home-novedades)')].map((r) =>
     `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name')].map((n) => n.textContent).join(',')}`).join('|'));
-  await perf.waitForFunction(() => document.querySelectorAll('.home-row').length === 2);
+  await perf.waitForFunction(() => document.querySelectorAll('.home-row:not(.home-novedades)').length === 2);
   check('perfiles: cada perfil tiene sus favoritos y lo que ha visto', (await filas(perf)) === 'Seguir viendo:Canal Dos|Favoritos:Canal Dos');
   await perf.reload();
   await perf.waitForSelector('.home-tile');
@@ -332,7 +466,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await perf2.waitForSelector('.perfiles >> text=¿Quién va a ver?', { timeout: 5000 }).then(() => true, () => false)
     && (await perf2.locator('.home-tile').count()) === 0);
   await perf2.click('.perfil-card >> text=Principal');
-  await perf2.waitForFunction(() => document.querySelectorAll('.home-row').length === 1);
+  await perf2.waitForFunction(() => document.querySelectorAll('.home-row:not(.home-novedades)').length === 1);
   check('perfiles: el perfil de siempre conserva sus favoritos', (await filas(perf2)) === 'Favoritos:Canal Uno HD');
   await perf2.close();
   await perf.click('.perfil-btn');
@@ -428,6 +562,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await libre.waitForSelector('dialog >> text=necesita una contraseña de administrador').then(() => true, () => false)
     && (await libre.locator('dialog input').count()) === 0);
   await libre.click('dialog >> text=Cerrar');
+  check('novedades: si la lista no dice cuándo se añadió cada cosa (M3U), no salen filas de novedades',
+    (await libre.locator('.home-novedades').count()) === 0);
   await entrar(libre);
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
@@ -774,6 +910,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
       actualizacion: () => JSON.stringify({ estado: 'disponible', version: '1.99' }),
       actualizar: () => { window.__actualizar++; },
+      guardarCopia: (nombre, texto) => { window.__copia = texto; return JSON.stringify({ donde: `la carpeta Descargas (${nombre})` }); },
+      leerCopia: () => JSON.stringify(window.__copia ? { texto: window.__copia } : { error: 'no-encontrada' }),
     };
     // La contraseña de verdad no está en el repositorio: la prueba entra con otra.
     window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
@@ -848,16 +986,26 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.waitForSelector('.channels li');
   check('app Fire TV: carga los canales directamente del proveedor', (await tele.locator('.channels li').count()) === 3);
   check('app Fire TV: la guía de programación también funciona', /Gran Premio/.test(await progOf(tele, 'Canal Uno HD')));
+  await tele.click('header button.sueno');
   await tele.click('text=Canal Uno HD');
   const enDirecto = await tele.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
   check('app Fire TV: el canal se abre en el reproductor de Android con la lista para cambiar de canal',
     Boolean(enDirecto && enDirecto.live && enDirecto.items.length === 3
       && /\/live\/u\/p\/\d+\.ts$/.test(enDirecto.items[enDirecto.start].url) && enDirecto.items[enDirecto.start].name === 'Canal Uno HD'));
   check('app Fire TV: mientras tanto la página no reproduce nada', (await tele.locator('video').count()) === 0);
+  check('app Fire TV: si el directo no arranca, el reproductor tiene el mismo canal en HLS para probar',
+    /\/live\/u\/p\/\d+\.m3u8$/.test(enDirecto.items[enDirecto.start].alt || ''));
+  check('app Fire TV: el reproductor de Android recibe la voz y los subtítulos preferidos',
+    enDirecto.voz === 'es' && enDirecto.subtitulos === '');
+  check('app Fire TV: el temporizador para dormir también para el reproductor de Android',
+    enDirecto.apagarEn > Date.now() + 25 * 60000 && enDirecto.apagarEn < Date.now() + 31 * 60000);
   const otroCanal = enDirecto.items.find((x) => x.name === 'Canal Dos');
   await tele.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), otroCanal.id);
   check('app Fire TV: al volver del reproductor se queda en el canal al que se cambió con el mando',
     await tele.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || '') && !document.querySelector('.app.watching'), null, { timeout: 5000 }).then(() => true, () => false));
+  await tele.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], temporizador: 'cancelado' })));
+  check('app Fire TV: si se sigue viendo durante el aviso, el temporizador se quita',
+    await tele.waitForFunction(() => document.querySelector('header button.sueno')?.textContent === 'Dormir', null, { timeout: 5000 }).then(() => true, () => false));
   await tele.click('.sections >> text=Series');
   await tele.click('.cats >> text=Dramas');
   await tele.click('text=Serie de Prueba');
@@ -890,6 +1038,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.keyboard.press('Enter');
   check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
+  await tele.click('header >> text=Ajustes');
+  await tele.click('dialog.ajustes .copia-recuperar');
+  check('app Fire TV: sin copia en Descargas lo dice y deja elegir el archivo a mano',
+    await tele.waitForSelector('dialog.ajustes .error >> text=/carpeta Descargas/', { timeout: 5000 }).then(() => true, () => false)
+    && /Elegir archivo/.test(await tele.textContent('dialog.ajustes .copia-recuperar')));
+  await tele.click('dialog.ajustes .copia-guardar');
+  const copiaApp = JSON.parse((await tele.evaluate(() => window.__copia)) || '{}');
+  check('app Fire TV: la copia se guarda en Descargas con el enlace del proveedor, y avisa de que lleva la contraseña',
+    Boolean(copiaApp.datos && JSON.parse(copiaApp.datos['iptv.fuente'] || '{}').user === 'u')
+    && await tele.waitForSelector('dialog.ajustes .notice >> text=/Descargas.*no la compartas/', { timeout: 5000 }).then(() => true, () => false)
+    && (await tele.locator('dialog.ajustes .copia-aviso').count()) === 1);
   await tele.close();
 
   // --- La misma app en un móvil o una tableta Android: con el dedo, sin modo tele ---

@@ -1,11 +1,16 @@
 package es.reproductor.iptv;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Rational;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -24,6 +29,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -54,18 +60,24 @@ public class PlayerActivity extends Activity {
     static final String CIERRE = "cierre";
 
     private static final int MAX_REINTENTOS = 6;
+    /** Cuando ya no arranca, se vuelve a probar solo cada 20 s, unas cuantas veces más. */
+    private static final int MAX_LENTOS = 10;
+    private static final long ESPERA_LENTA = 20000L;
 
     private static final class Item {
         final String id;
         final String name;
         final String url;
         final boolean hls;
+        /** El mismo canal pedido de otra forma (HLS), por si así no arranca. Vacío si no hay. */
+        final String alt;
 
         Item(JSONObject o) {
             id = o.optString("id");
             name = o.optString("name");
             url = o.optString("url");
             hls = o.optBoolean("hls");
+            alt = o.optString("alt");
         }
     }
 
@@ -86,6 +98,31 @@ public class PlayerActivity extends Activity {
     private int actual;
     private int elegido;
     private int reintentos;
+    /** El canal actual ya se ha llegado a ver (si no, aún se está intentando abrir). */
+    private boolean visto;
+    /** Se está probando el canal en su otra forma (HLS). */
+    private boolean usandoAlt;
+    private int lentos;
+    /** Temporizador para dormir: aviso en pantalla, se siguió viendo o se paró solo. */
+    private boolean avisoSueno;
+    private String temporizador = "";
+
+    private final Runnable avisarSueno = () -> {
+        avisoSueno = true;
+        mostrarAviso("La reproducción se parará en 1 minuto por el temporizador para dormir.\n"
+                + (tactil ? "Toca la pantalla para seguir viendo." : "Pulsa cualquier botón para seguir viendo."));
+    };
+    private final Runnable apagarSueno = () -> {
+        temporizador = "apagado";
+        finish();
+    };
+
+    private final Runnable reintentar = () -> {
+        if (player == null) return;
+        if (live) player.seekToDefaultPosition();
+        player.prepare();
+        player.setPlayWhenReady(true);
+    };
 
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
@@ -100,6 +137,8 @@ public class PlayerActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int startAt = 0;
+        String voz = "es";
+        String subtitulos = "";
         try {
             JSONObject datos = new JSONObject(getIntent().getStringExtra(DATOS));
             live = datos.optBoolean("live");
@@ -107,6 +146,14 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
             actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
             startAt = datos.optInt("startAt");
+            if (!datos.optString("voz").isEmpty()) voz = datos.optString("voz");
+            subtitulos = datos.optString("subtitulos");
+            long apagarEn = datos.optLong("apagarEn");
+            if (apagarEn > 0) {
+                long falta = apagarEn - System.currentTimeMillis();
+                handler.postDelayed(avisarSueno, Math.max(0, falta - 60000L));
+                handler.postDelayed(apagarSueno, Math.max(0, falta));
+            }
         } catch (JSONException | NullPointerException e) {
             items.clear();
         }
@@ -145,10 +192,13 @@ public class PlayerActivity extends Activity {
                 .setRenderersFactory(new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
                 .build();
-        // Voz en español si el vídeo la trae.
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage("es")
-                .build());
+        // Voz y subtítulos elegidos en Ajustes (español y sin subtítulos si no se ha elegido nada),
+        // si el vídeo los trae. «sí» son unos subtítulos cualquiera.
+        TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage(voz);
+        if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
+        else if (!subtitulos.isEmpty()) pistas.setPreferredTextLanguage(subtitulos);
+        player.setTrackSelectionParameters(pistas.build());
         player.addListener(new Oyente());
         view.setPlayer(player);
 
@@ -156,7 +206,7 @@ public class PlayerActivity extends Activity {
             abrirCanal();
         } else {
             List<MediaItem> list = new ArrayList<>();
-            for (Item it : items) list.add(mediaItem(it));
+            for (Item it : items) list.add(mediaItem(it, false));
             player.setMediaItems(list, actual, startAt > 0 ? startAt * 1000L : C.TIME_UNSET);
             player.prepare();
             player.setPlayWhenReady(true);
@@ -212,20 +262,24 @@ public class PlayerActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private static MediaItem mediaItem(Item it) {
+    private static MediaItem mediaItem(Item it, boolean alt) {
         MediaItem.Builder b = new MediaItem.Builder()
-                .setUri(it.url)
+                .setUri(alt ? it.alt : it.url)
                 .setMediaId(it.id)
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(it.name).build());
-        if (it.hls) b.setMimeType(MimeTypes.APPLICATION_M3U8);
+        if (alt || it.hls) b.setMimeType(MimeTypes.APPLICATION_M3U8);
         return b.build();
     }
 
     private void abrirCanal() {
         reintentos = 0;
+        lentos = 0;
+        visto = false;
+        usandoAlt = false;
+        handler.removeCallbacks(reintentar);
         ocultarAviso();
         Item it = items.get(actual);
-        player.setMediaItem(mediaItem(it));
+        player.setMediaItem(mediaItem(it, false));
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
@@ -256,6 +310,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void ocultarAviso() {
+        // El aviso del temporizador se queda hasta que se pulse algo o se pare.
+        if (avisoSueno) return;
         aviso.setVisibility(View.GONE);
     }
 
@@ -264,6 +320,8 @@ public class PlayerActivity extends Activity {
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY) {
                 reintentos = 0;
+                lentos = 0;
+                visto = true;
                 ocultarAviso();
             } else if (state == Player.STATE_ENDED && live) {
                 // El proveedor ha cerrado el directo (algunos lo hacen cada minuto): se vuelve a conectar.
@@ -296,26 +354,45 @@ public class PlayerActivity extends Activity {
 
     private void reconectar(PlaybackException error) {
         int code = codigoHttp(error);
-        if (code == 429 || code == 458 || code == 509) {
-            mostrarAviso("Tu cuenta del proveedor ya se está usando en otro aparato.\n"
-                    + "Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.");
+        boolean ocupada = code == 429 || code == 458 || code == 509;
+        String enUso = "Tu cuenta del proveedor ya se está usando en otro aparato.\n"
+                + "Cierra la app en el otro aparato o espera a que terminen.";
+        handler.removeCallbacks(reintentar);
+        if (!live && ocupada) {
+            mostrarAviso(enUso + " Luego vuelve a intentarlo.");
             return;
         }
-        reintentos++;
-        if (reintentos > MAX_REINTENTOS) {
-            mostrarAviso(live
-                    ? (tactil ? "No se puede ver este canal ahora mismo.\nDesliza para probar otro o vuelve atrás."
-                            : "No se puede ver este canal ahora mismo.\nPrueba otro con ▲▼ o vuelve con Atrás.")
-                    : "No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
+        if (!ocupada) reintentos++;
+        Item it = items.get(actual);
+        if (live && !visto && !usandoAlt && reintentos == 3 && !it.alt.isEmpty()) {
+            // A la tercera se pide el mismo canal de otra forma (HLS), por si el fallo es ese.
+            usandoAlt = true;
+            mostrarAviso("Probando otra forma de conectar con el canal…");
+            player.setMediaItem(mediaItem(it, true));
+            player.prepare();
+            player.setPlayWhenReady(true);
+            return;
+        }
+        if (ocupada || reintentos > MAX_REINTENTOS) {
+            if (!live) {
+                mostrarAviso("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
+                return;
+            }
+            String otro = tactil ? "Desliza para probar otro canal o vuelve atrás."
+                    : "Prueba otro canal con ▲▼ o vuelve con Atrás.";
+            if (lentos >= MAX_LENTOS) {
+                mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.") + "\n" + otro);
+                return;
+            }
+            // En vez de rendirse, se vuelve a probar sola dentro de un rato.
+            lentos++;
+            mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.")
+                    + "\nSe volverá a intentar sola en 20 segundos. " + otro);
+            handler.postDelayed(reintentar, ESPERA_LENTA);
             return;
         }
         mostrarAviso(live ? "Se ha cortado la señal. Volviendo a conectar…" : "Se ha cortado el vídeo. Volviendo a conectar…");
-        handler.postDelayed(() -> {
-            if (player == null) return;
-            if (live) player.seekToDefaultPosition();
-            player.prepare();
-            player.setPlayWhenReady(true);
-        }, Math.min(1000L * reintentos, 5000L));
+        handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
     }
 
     private static int codigoHttp(Throwable e) {
@@ -356,8 +433,19 @@ public class PlayerActivity extends Activity {
         if (hasFocus && tactil) pantallaCompleta();
     }
 
+    /** Durante el aviso del temporizador, cualquier botón o toque sigue viendo (sin temporizador). */
+    private boolean seguirViendo() {
+        if (!avisoSueno) return false;
+        avisoSueno = false;
+        temporizador = "cancelado";
+        handler.removeCallbacks(apagarSueno);
+        ocultarAviso();
+        return true;
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN && seguirViendo()) return true;
         if (gestos != null && gestos.onTouchEvent(e)) {
             // Ha sido un deslizamiento para cambiar de canal: el reproductor no lo toma como un toque.
             MotionEvent cancelar = MotionEvent.obtain(e);
@@ -374,6 +462,7 @@ public class PlayerActivity extends Activity {
         int key = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         boolean controles = view != null && view.isControllerFullyVisible();
+        if (down && seguirViendo()) return true;
 
         if (key == KeyEvent.KEYCODE_BACK) {
             if (!down) return true;
@@ -429,11 +518,42 @@ public class PlayerActivity extends Activity {
                 list.put(o);
             }
             out.put("progress", list);
+            out.put("temporizador", temporizador);
         } catch (JSONException ignored) {
             // Sin datos que devolver: la página vuelve a la lista igualmente.
         }
         setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
         super.finish();
+    }
+
+    /**
+     * Móvil o tableta: al salir con el botón de inicio, el vídeo sigue en una ventanita (mini
+     * reproductor de Android) mientras se usa otra cosa. En la tele no existe: se cierra como antes.
+     */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!tactil || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || player == null) return;
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9))
+                    .build());
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // El aparato no lo deja: se cierra al salir, como en la tele.
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean enVentana, Configuration nueva) {
+        super.onPictureInPictureModeChanged(enVentana, nueva);
+        if (view == null) return;
+        // En la ventanita no caben los controles ni los rótulos.
+        view.setUseController(!enVentana);
+        if (enVentana) {
+            rotulo.setVisibility(View.GONE);
+            view.hideController();
+        }
     }
 
     @Override

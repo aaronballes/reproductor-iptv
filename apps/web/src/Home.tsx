@@ -52,11 +52,15 @@ export function Home({
   onOpenChannel,
   onOpenMedia,
   onEnlace,
+  onAjustes,
   admin,
   onLogout,
   perfil,
   onPerfiles,
+  aviso,
 }: {
+  /** Algo que contar al llegar al inicio (que se paró con el temporizador, por ejemplo). */
+  aviso?: string;
   perfil: Perfil;
   onPerfiles: () => void;
   onPick: (section: Section) => void;
@@ -64,6 +68,7 @@ export function Home({
   onOpenChannel: (ch: Channel) => void;
   onOpenMedia: (m: Media) => void;
   onEnlace: () => void;
+  onAjustes: () => void;
   admin: boolean;
   onLogout: () => void;
 }) {
@@ -91,6 +96,19 @@ export function Home({
   const [progreso] = useState(() => leer<Record<string, Progress>>(clave('progress'), {}));
   const ultimo = recientes.find((m) => m.live);
   const [favoritos, setFavoritos] = useState<Channel[]>([]);
+  // Novedades: lo último que ha añadido el proveedor (si dice cuándo, como Xtream).
+  const [nuevas, setNuevas] = useState<{ movie: Channel[]; series: Channel[] }>({ movie: [], series: [] });
+  useEffect(() => {
+    let stale = false;
+    const pedir = (section: Section) =>
+      api.channels({ section, orden: 'nuevos', limit: 15 }).then((r) => r.items, () => [] as Channel[]);
+    Promise.all([pedir('movie'), pedir('series')]).then(([movie, series]) => {
+      if (!stale) setNuevas({ movie, series });
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
   useEffect(() => {
     const ids = leer<string[]>(clave('favs'), []);
     if (!ids.length) return;
@@ -127,6 +145,9 @@ export function Home({
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
         </button>
+        <button className="ghost ajustes-btn" title={t('Tamaño de letra, voz, subtítulos y copia de seguridad')} onClick={onAjustes}>
+          {t('Ajustes')}
+        </button>
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
@@ -162,6 +183,11 @@ export function Home({
           {nueva.estado !== 'descargando' && (
             <button onClick={actualizar}>{nueva.estado === 'error' ? t('Reintentar') : t('Actualizar ahora')}</button>
           )}
+        </div>
+      )}
+      {aviso && (
+        <div className="update-note" role="status">
+          <span>{aviso}</span>
         </div>
       )}
       <h1>{t('¿Qué quieres ver?')}</h1>
@@ -215,6 +241,12 @@ export function Home({
           </div>
         </section>
       )}
+      {nuevas.movie.length > 0 && (
+        <FilaNovedades titulo={t('Películas nuevas')} items={nuevas.movie} onOpen={onOpenChannel} />
+      )}
+      {nuevas.series.length > 0 && (
+        <FilaNovedades titulo={t('Series nuevas')} items={nuevas.series} onOpen={onOpenChannel} />
+      )}
       {favoritos.length > 0 && (
         <section className="home-row">
           <h2>{t('Favoritos')}</h2>
@@ -233,6 +265,33 @@ export function Home({
       )}
       {tv && <p className="hint">{t('◀▶▲▼ moverse · OK entrar')}</p>}
     </div>
+  );
+}
+
+/** Día en que el proveedor añadió algo: «5 dic.». */
+const diaDe = (segundos: number) => {
+  try {
+    return new Date(segundos * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  } catch {
+    return '';
+  }
+};
+
+/** Fila del inicio con lo último que ha añadido el proveedor. */
+function FilaNovedades({ titulo, items, onOpen }: { titulo: string; items: Channel[]; onOpen: (ch: Channel) => void }) {
+  return (
+    <section className="home-row home-novedades">
+      <h2>{titulo}</h2>
+      <div className="home-row-items">
+        {items.map((ch) => (
+          <button key={ch.id} className="home-card" onClick={() => onOpen(ch)}>
+            <Logo name={ch.name} logo={ch.logo} />
+            <span className="home-card-name">{ch.name}</span>
+            <span className="home-card-sub">{ch.added ? t('Añadida el {dia}', { dia: diaDe(ch.added) }) : ch.category}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

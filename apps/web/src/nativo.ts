@@ -31,6 +31,10 @@ interface Puente {
   actualizar?(): void;
   /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
   esTele?(): boolean;
+  /** Guarda la copia de seguridad en la carpeta Descargas: JSON {donde} o {error}. */
+  guardarCopia?(nombre: string, texto: string): string;
+  /** Lee la última copia de la carpeta Descargas: JSON {texto} o {error} («no-encontrada» si no hay). */
+  leerCopia?(): string;
 }
 
 declare global {
@@ -277,23 +281,34 @@ export interface Reproduccion {
   start: number;
   /** Segundo por el que empezar el primero (seguir donde se dejó). */
   startAt: number;
-  items: { id: string; name: string; url: string; hls: boolean }[];
+  /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
+  items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
+  /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
+  apagarEn?: number;
+  /** Idioma de voz preferido ('es', 'en'…) y de subtítulos ('' sin subtítulos). */
+  voz?: string;
+  subtitulos?: string;
 }
 
 /** Lo que cuenta la app al volver del reproductor: lo último que se vio y por dónde se quedó. */
 export interface Cierre {
   last: string;
   progress: { id: string; t: number; d: number; done: boolean }[];
+  /** Temporizador para dormir: «apagado» (se paró solo), «cancelado» (se siguió viendo) o nada. */
+  temporizador?: string;
 }
 
 /** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
-export async function direccion(src: string): Promise<{ url: string; hls: boolean } | null> {
+export async function direccion(src: string): Promise<{ url: string; hls: boolean; alt?: string } | null> {
   const c = await lista();
   const m = src.match(/^\/api\/(stream|series)\/([^/?]+)(?:\/([^/?]+))?/);
   if (!m) return null;
   const ch = c.byId.get(decodeURIComponent(m[2]));
   if (!ch) return null;
-  if (m[1] === 'stream') return ch.section === 'series' ? null : { url: ch.url, hls: ch.kind === 'hls' };
+  if (m[1] === 'stream') {
+    if (ch.section === 'series') return null;
+    return ch.kind === 'mpegts' && ch.hlsUrl ? { url: ch.url, hls: false, alt: ch.hlsUrl } : { url: ch.url, hls: ch.kind === 'hls' };
+  }
   const ep = (await episodiosDe(ch).catch(() => [])).find((e) => e.id === decodeURIComponent(m[3] ?? ''));
   return ep ? { url: ep.url, hls: ep.kind === 'hls' } : null;
 }
@@ -306,7 +321,13 @@ export function reproducir(r: Reproduccion) {
 export function alCerrar(fn: (c: Cierre) => void) {
   window.iptvNativoCerrado = (json: string) => {
     const c = parseJson(json);
-    if (c && typeof c.last === 'string') fn({ last: c.last, progress: Array.isArray(c.progress) ? c.progress : [] });
+    if (c && typeof c.last === 'string') {
+      fn({
+        last: c.last,
+        progress: Array.isArray(c.progress) ? c.progress : [],
+        temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
+      });
+    }
   };
   return () => {
     window.iptvNativoCerrado = undefined;
@@ -352,6 +373,17 @@ export function alActualizacion(fn: (a: Actualizacion | null) => void) {
   window.iptvActualizacion = (json: string) => fn(leerActualizacion(json));
   return () => {
     window.iptvActualizacion = undefined;
+  };
+}
+
+/** Copia de seguridad en la app: la guarda o la lee Android en la carpeta Descargas. */
+export function copiaNativa(): { guardar(nombre: string, texto: string): { donde?: string; error?: string }; leer(): { texto?: string; error?: string } } | null {
+  const puente = window.IPTVNativo;
+  if (!puente || typeof puente.guardarCopia !== 'function' || typeof puente.leerCopia !== 'function') return null;
+  const json = (s: string) => parseJson(s) || { error: 'La app no ha respondido. Vuelve a intentarlo.' };
+  return {
+    guardar: (nombre, texto) => json(puente.guardarCopia!(nombre, texto)),
+    leer: () => json(puente.leerCopia!()),
   };
 }
 
