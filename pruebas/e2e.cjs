@@ -2,6 +2,8 @@
 const { chromium } = require('playwright');
 const XTREAM = 'http://127.0.0.1:3100';
 const M3U = 'http://127.0.0.1:3101';
+/** Botón «Dormir»: desactivado de momento. Debe coincidir con CON_DORMIR de apps/web/src/App.tsx. */
+const DORMIR = false;
 
 const checks = [];
 const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'} ${name}`); };
@@ -153,6 +155,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('mini reproductor: «Cerrar» deja de verlo', (await admin.locator('video').count()) === 0 && (await admin.locator('.mini-bar').count()) === 0);
 
   // Temporizador para dormir (con minutos de 0,1 s para no esperar media hora).
+  if (DORMIR) {
   const dormir = await open(XTREAM);
   await dormir.evaluate(() => { window.__IPTV_MINUTO__ = 100; });
   await entrar(dormir);
@@ -173,6 +176,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await dormir.waitForSelector('.home .update-note >> text=/temporizador para dormir/', { timeout: 8000 }).then(() => true, () => false)
     && (await dormir.locator('video').count()) === 0);
   await dormir.close();
+  } else {
+    const sinDormir = await open(XTREAM);
+    await entrar(sinDormir);
+    await sinDormir.click('text=Canal Dos');
+    await plays(sinDormir);
+    check('dormir: el botón «Dormir» no aparece mientras está desactivado',
+      (await sinDormir.locator('header button.sueno').count()) === 0 && (await sinDormir.locator('header >> text=Dormir').count()) === 0);
+    await sinDormir.close();
+  }
 
   // Ajustes de la app en este aparato.
   const aj = await open(XTREAM);
@@ -1165,7 +1177,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.waitForSelector('.channels li');
   check('app Fire TV: carga los canales directamente del proveedor', (await tele.locator('.channels li').count()) === 3);
   check('app Fire TV: la guía de programación también funciona', /Gran Premio/.test(await progOf(tele, 'Canal Uno HD')));
-  await tele.click('header button.sueno');
+  if (DORMIR) await tele.click('header button.sueno');
   await tele.click('text=Canal Uno HD');
   const enDirecto = await tele.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
   check('app Fire TV: el canal se abre en el reproductor de Android con la lista para cambiar de canal',
@@ -1176,15 +1188,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     /\/live\/u\/p\/\d+\.m3u8$/.test(enDirecto.items[enDirecto.start].alt || ''));
   check('app Fire TV: el reproductor de Android recibe la voz y los subtítulos preferidos',
     enDirecto.voz === 'es' && enDirecto.subtitulos === '');
-  check('app Fire TV: el temporizador para dormir también para el reproductor de Android',
+  if (DORMIR) check('app Fire TV: el temporizador para dormir también para el reproductor de Android',
     enDirecto.apagarEn > Date.now() + 25 * 60000 && enDirecto.apagarEn < Date.now() + 31 * 60000);
+  else check('app Fire TV: sin el botón «Dormir» el reproductor de Android no recibe temporizador', !enDirecto.apagarEn);
   const otroCanal = enDirecto.items.find((x) => x.name === 'Canal Dos');
   await tele.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), otroCanal.id);
   check('app Fire TV: al volver del reproductor se queda en el canal al que se cambió con el mando',
     await tele.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || '') && !document.querySelector('.app.watching'), null, { timeout: 5000 }).then(() => true, () => false));
-  await tele.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], temporizador: 'cancelado' })));
-  check('app Fire TV: si se sigue viendo durante el aviso, el temporizador se quita',
-    await tele.waitForFunction(() => document.querySelector('header button.sueno')?.textContent === 'Dormir', null, { timeout: 5000 }).then(() => true, () => false));
+  if (DORMIR) {
+    await tele.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], temporizador: 'cancelado' })));
+    check('app Fire TV: si se sigue viendo durante el aviso, el temporizador se quita',
+      await tele.waitForFunction(() => document.querySelector('header button.sueno')?.textContent === 'Dormir', null, { timeout: 5000 }).then(() => true, () => false));
+  }
   await tele.click('.sections >> text=Series');
   await tele.click('.cats >> text=Dramas');
   await tele.click('text=Serie de Prueba');
