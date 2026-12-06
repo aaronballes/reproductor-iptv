@@ -97,6 +97,13 @@ if (!builtAt || statSync('package-lock.json').mtimeMs > builtAt) {
   run('npm run build', 'la preparación');
 }
 
+// Con --preparar solo configura e instala: el arranque lo hace otro (por ejemplo, el servicio
+// de la Raspberry Pi, ver raspberry/instalar.sh).
+if (process.argv.includes('--preparar')) {
+  say('\nTodo preparado.');
+  process.exit(0);
+}
+
 // ---------- 3. Arranque ----------
 const port = (readFileSync('.env', 'utf8').match(/^PORT=(\d+)/m) ?? [])[1] ?? '3000';
 const addresses = Object.values(networkInterfaces())

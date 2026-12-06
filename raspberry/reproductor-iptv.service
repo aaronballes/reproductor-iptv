@@ -1,0 +1,25 @@
+# Servicio de systemd: arranca el Reproductor IPTV al encender la Raspberry y lo vuelve a
+# arrancar si se cae. raspberry/instalar.sh lo copia a /etc/systemd/system/ cambiando
+# @USUARIO@, @CARPETA@ y @NODE@ por los de tu Raspberry.
+[Unit]
+Description=Reproductor IPTV
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=@USUARIO@
+WorkingDirectory=@CARPETA@
+ExecStart=@NODE@ --env-file=.env apps/server/dist/index.js
+Environment=NODE_ENV=production
+Environment=LOG_LEVEL=warn
+Restart=always
+RestartSec=5
+# Protección básica: la app solo puede escribir en su carpeta de datos.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@CARPETA@/data
+
+[Install]
+WantedBy=multi-user.target

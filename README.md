@@ -45,6 +45,14 @@ Los datos del proveedor se cambian desde la app (**Enlace**). El resto de la
 configuración está en el archivo `.env`; para empezar de cero, bórralo y vuelve a ejecutar el
 instalador.
 
+### En una Raspberry Pi, sin el ordenador encendido
+
+Para tenerla funcionando siempre y entrar desde cualquier casa, el móvil o el PC con el mismo
+enlace (`https://iptv.tu-red.ts.net`), sigue [docs/raspberry-tailscale.md](docs/raspberry-tailscale.md).
+Un instalador (`raspberry/instalar.sh`) lo deja todo listo: arranque automático y Tailscale.
+Recuerda que el proveedor suele permitir **una sola conexión a la vez**: aunque la app se abra en
+varios sitios, solo uno puede estar viendo algo.
+
 ### A mano o con Docker
 
 Copia `.env.example` a `.env`, rellénalo y usa una de estas opciones:

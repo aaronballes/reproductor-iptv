@@ -31,7 +31,12 @@ import {
   type SessionUser,
 } from './users.js';
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' } });
+const app = Fastify({
+  logger: { level: process.env.LOG_LEVEL || 'info' },
+  // Detrás de Tailscale Serve todos los visitantes llegan desde 127.0.0.1: sin esto, el bloqueo
+  // por intentos fallidos dejaría fuera a todos a la vez.
+  trustProxy: config.trustProxy ? ['127.0.0.1', '::1'] : false,
+});
 await app.register(cookie, { secret: config.secret });
 
 const COOKIE = 'sesion';
@@ -95,6 +100,7 @@ app.post<{ Body: { username?: string; password?: string } }>('/api/login', async
     signed: true,
     httpOnly: true,
     sameSite: 'lax',
+    secure: req.protocol === 'https',
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
   });

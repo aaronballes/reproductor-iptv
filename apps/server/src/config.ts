@@ -22,4 +22,7 @@ export const config = {
   // Guía XMLTV propia. Si se deja vacía se usa la que indique la lista o el servidor Xtream.
   epgUrl: env('IPTV_EPG_URL'),
   refreshHours: Number(env('IPTV_REFRESH_HOURS') || 6),
+  // La app va detrás de un intermediario en el mismo equipo (Tailscale Serve, Caddy…) que le pasa
+  // la IP real del visitante. Solo se cree a ese intermediario si llama desde el propio equipo.
+  trustProxy: /^(1|si|sí|true)$/i.test(env('TRUST_PROXY')),
 };
