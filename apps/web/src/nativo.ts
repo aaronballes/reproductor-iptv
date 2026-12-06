@@ -25,6 +25,10 @@ import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 interface Puente {
   /** Abre el reproductor de Android con una lista (JSON de Reproduccion). */
   reproducir(json: string): void;
+  /** Versión nueva de la app: JSON de Actualizacion, o vacío. (No existe en las primeras versiones.) */
+  actualizacion?(): string;
+  /** Descarga e instala la versión nueva. */
+  actualizar?(): void;
 }
 
 declare global {
@@ -34,6 +38,8 @@ declare global {
     iptvNativoCerrado?: (json: string) => void;
     /** La app pregunta qué hacer con el botón "atrás" del mando: true si lo gestiona la página. */
     iptvAtras?: () => boolean;
+    /** La app avisa de cambios en la actualización (JSON de Actualizacion). */
+    iptvActualizacion?: (json: string) => void;
   }
 }
 
@@ -310,4 +316,31 @@ export function iniciarAtras() {
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     return true;
   };
+}
+
+// ---------- Versiones nuevas de la app ----------
+
+export type Actualizacion =
+  | { estado: 'disponible'; version: string }
+  | { estado: 'descargando' }
+  | { estado: 'error'; mensaje: string };
+
+const leerActualizacion = (json: string | undefined): Actualizacion | null => {
+  const a = json ? parseJson(json) : null;
+  return a && (a.estado === 'disponible' || a.estado === 'descargando' || a.estado === 'error') ? a : null;
+};
+
+/** Lo que se sabe ahora y, después, cada cambio (la app mira en GitHub al abrirse). */
+export function alActualizacion(fn: (a: Actualizacion | null) => void) {
+  const puente = window.IPTVNativo;
+  if (!puente || typeof puente.actualizacion !== 'function') return () => {};
+  fn(leerActualizacion(puente.actualizacion()));
+  window.iptvActualizacion = (json: string) => fn(leerActualizacion(json));
+  return () => {
+    window.iptvActualizacion = undefined;
+  };
+}
+
+export function actualizar() {
+  window.IPTVNativo?.actualizar?.();
 }

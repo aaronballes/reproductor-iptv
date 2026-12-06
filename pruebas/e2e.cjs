@@ -574,7 +574,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   tele.on('pageerror', (e) => errors.push(String(e)));
   await tele.addInitScript(() => {
     window.__reproducido = [];
-    window.IPTVNativo = { reproducir: (json) => window.__reproducido.push(JSON.parse(json)) };
+    window.__actualizar = 0;
+    window.IPTVNativo = {
+      reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+      actualizacion: () => JSON.stringify({ estado: 'disponible', version: '1.99' }),
+      actualizar: () => { window.__actualizar++; },
+    };
     // La contraseña de verdad no está en el repositorio: la prueba entra con otra.
     window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
   });
@@ -612,6 +617,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await tele.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false)
     && (await tele.locator('.acceso').count()) === 0);
   await tele.waitForSelector('.home-tile');
+  check('app Fire TV: si hay una versión nueva lo avisa en el inicio',
+    /versión nueva de la app \(1\.99\)/.test(await tele.textContent('.update-note')));
+  await tele.click('.update-note button');
+  await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'descargando' })));
+  check('app Fire TV: «Actualizar ahora» descarga la versión nueva y dice qué está pasando',
+    (await tele.evaluate(() => window.__actualizar)) === 1
+    && await tele.waitForSelector('.update-note >> text=/Descargando/', { timeout: 5000 }).then(() => true, () => false));
+  await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'error', mensaje: 'No se ha podido descargar la versión nueva.' })));
+  check('app Fire TV: si falla la actualización lo explica y deja reintentar',
+    await tele.waitForSelector('.update-note button >> text=Reintentar', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: abre en el inicio y en modo tele', await tele.evaluate(() => document.documentElement.classList.contains('tv')));
   await tele.click('.home-tile >> text=TV en directo');
   check('app Fire TV: sin proveedor guardado, explica cómo añadirlo',
