@@ -234,7 +234,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('.sections >> text=Películas');
   await admin.waitForSelector('.cats >> text=Cine español');
   check('películas: se empieza por las categorías del proveedor, con cuántas hay',
-    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|Cine español 1');
+    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|⏱ Ver más tarde|Cine español 1');
   await admin.click('.cats >> text=Cine español');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba');
   check('películas: al abrir una categoría se ven sus películas', (await admin.textContent('.series-head strong')) === 'Cine español');
@@ -461,6 +461,34 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('header >> text=← Inicio');
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
   await busca.close();
+
+  // --- Ver más tarde: películas y series guardadas para otro día ---
+  const luego = await open(XTREAM);
+  await luego.waitForSelector('.home-tile');
+  await entrar(luego, 'Películas');
+  await luego.click('.cats >> text=Todas');
+  await luego.click('.channels >> text=Película de Prueba');
+  await luego.click('dialog.ficha .ficha-despues');
+  const marcado = await luego.textContent('dialog.ficha .ficha-despues');
+  await luego.click('dialog.ficha .ficha-cerrar');
+  await luego.click('.series-head >> text=← Categorías');
+  await luego.click('.cats >> text=Ver más tarde');
+  const enCategoria = await luego.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba', null, { timeout: 5000 }).then(() => true, () => false);
+  check('ver más tarde: se guarda desde la ficha y sale en su propia categoría', /En «Ver más tarde»/.test(marcado) && enCategoria);
+  await luego.click('header >> text=← Inicio');
+  const filaLuego = await luego.waitForSelector('.home-despues', { timeout: 5000 }).then((e) => e.textContent(), () => '');
+  check('ver más tarde: sale en el inicio', /Ver más tarde/.test(filaLuego) && /Película de Prueba/.test(filaLuego));
+  await luego.click('.home-despues .home-card');
+  await luego.waitForSelector('dialog.ficha[open]');
+  await luego.click('dialog.ficha .ficha-despues');
+  await luego.click('dialog.ficha .ficha-cerrar');
+  await luego.click('header >> text=← Inicio');
+  await luego.waitForSelector('.home-tile');
+  await luego.waitForTimeout(500);
+  check('ver más tarde: desde el inicio se abre su ficha y se puede quitar',
+    (await luego.locator('.home-despues').count()) === 0
+    && (await luego.evaluate(() => localStorage.getItem('iptv.despues'))) === '[]');
+  await luego.close();
 
   // --- Perfiles: favoritos, «Seguir viendo» y por dónde va cada cosa, por persona ---
   const perfCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });

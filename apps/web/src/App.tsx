@@ -25,6 +25,8 @@ import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
 
 const FAVS = '★ Favoritos';
+/** Películas y series guardadas para otro día. */
+const LATER = '⏱ Ver más tarde';
 const ALL = 'Todos';
 // En películas y series se empieza eligiendo categoría.
 const PICK = '';
@@ -443,6 +445,8 @@ function Main({
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
+  // «Ver más tarde»: películas y series guardadas para otro día (lo último que se guarda, al final).
+  const [despues, setDespues] = useStored<string[]>(clave('despues'), []);
   const [recientes, setRecientes] = useStored<Media[]>(clave('recientes'), []);
   // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
   useEffect(() => {
@@ -500,10 +504,11 @@ function Main({
 
   const query = useMemo(() => {
     if (category === FAVS) return { section, ids: favs, q };
+    if (category === LATER) return { section, ids: despues, q };
     return { section, category: category === ALL || category === PICK ? undefined : category, q };
     // Los favoritos solo cambian la consulta cuando se está viendo esa lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, category, q, category === FAVS ? favs : null]);
+  }, [section, category, q, category === FAVS ? favs : null, category === LATER ? despues : null]);
 
   useEffect(() => {
     let stale = false;
@@ -537,6 +542,8 @@ function Main({
 
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
+  const toggleDespues = (id: string) =>
+    setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : (Array.isArray(l) ? l : []).concat([id])));
 
   const browsing = section !== 'live' && category === PICK && !q;
 
@@ -547,15 +554,18 @@ function Main({
   };
 
   const saveProgress = useCallback(
-    (id: string, p: Progress) =>
+    (id: string, p: Progress) => {
+      // Una película vista entera sale sola de «Ver más tarde».
+      if (p.done && id.indexOf('/') < 0) setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : l));
       setProgressMap((all) => {
         const next = { ...all, [id]: p };
         // Se guarda solo lo último que se ha visto para no llenar el almacenamiento.
         const ids = Object.keys(next);
         if (ids.length > MAX_PROGRESS) for (const old of ids.slice(0, ids.length - MAX_PROGRESS)) delete next[old];
         return next;
-      }),
-    [setProgressMap],
+      });
+    },
+    [setProgressMap, setDespues],
   );
 
   // Seguir viendo: cada pocos segundos se apunta por dónde va la película o el capítulo.
@@ -1371,7 +1381,7 @@ function Main({
                 >
                   {t('← Categorías')}
                 </button>
-                <strong>{category === PICK ? t('Resultados') : category === FAVS ? t(FAVS) : category === ALL ? t('Todas') : category}</strong>
+                <strong>{category === PICK ? t('Resultados') : category === FAVS || category === LATER ? t(category) : category === ALL ? t('Todas') : category}</strong>
               </div>
             )
           ) : (
@@ -1405,7 +1415,11 @@ function Main({
             </ul>
           ) : browsing ? (
             <ul className="channels cats">
-              {[{ name: t('Todas'), value: ALL, count: total }, { name: t(FAVS), value: FAVS, count: -1 }]
+              {[
+                { name: t('Todas'), value: ALL, count: total },
+                { name: t(FAVS), value: FAVS, count: -1 },
+                { name: t(LATER), value: LATER, count: -1 },
+              ]
                 .concat(categories.map((c) => ({ ...c, value: c.name })))
                 .map((c) => (
                   <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
@@ -1456,6 +1470,8 @@ function Main({
                 ? t('Tu lista no incluye {what}.', { what: t(info.none) })
                 : category === FAVS && !q
                   ? t('Aún no tienes favoritos aquí. Márcalos con la estrella.')
+                  : category === LATER && !q
+                    ? t('No has guardado nada para ver más tarde. Ábrelo y pulsa «Ver más tarde» en su ficha.')
                   : t('No hay {what} que coincidan.', { what: t(info.none) })}
             </p>
           )}
@@ -1494,6 +1510,8 @@ function Main({
           progreso={progressMap[ficha.id]}
           fav={favs.includes(ficha.id)}
           onFav={() => toggleFav(ficha.id)}
+          despues={despues.includes(ficha.id)}
+          onDespues={() => toggleDespues(ficha.id)}
           onClose={() => setFicha(null)}
           onVer={(desdeElPrincipio) => {
             const f = ficha;

@@ -21,6 +21,8 @@ export function Ficha({
   progreso,
   fav,
   onFav,
+  despues,
+  onDespues,
   onVer,
   onClose,
   children,
@@ -30,6 +32,9 @@ export function Ficha({
   progreso?: Progress;
   fav: boolean;
   onFav: () => void;
+  /** Está en «Ver más tarde». */
+  despues: boolean;
+  onDespues: () => void;
   /** Película: ponerla (desde el principio o donde se dejó). Serie: abrir sus capítulos. */
   onVer: (desdeElPrincipio: boolean) => void;
   onClose: () => void;
@@ -111,6 +116,9 @@ export function Ficha({
                 {t('Desde el principio')}
               </button>
             )}
+            <button className={`ghost ficha-despues${despues ? ' on' : ''}`} aria-pressed={despues} onClick={onDespues}>
+              {despues ? t('✓ En «Ver más tarde»') : t('＋ Ver más tarde')}
+            </button>
             {children}
             <button className={`ghost ficha-fav${fav ? ' on' : ''}`} aria-pressed={fav} onClick={onFav}>
               {fav ? t('★ En favoritos') : t('☆ Favorito')}
