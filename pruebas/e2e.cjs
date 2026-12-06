@@ -187,7 +187,31 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await aj.waitForFunction(() => !document.querySelector('.home') && /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 10000 }).then(() => true, () => false)
     && (await plays(aj)));
   check('ajustes: el tamaño de letra se mantiene al volver a abrir', (await letraRaiz()) > letraAntes * 1.2);
+
+  // Copia de seguridad: de un aparato a otro.
+  await aj.evaluate(() => localStorage.setItem('iptv.favs', JSON.stringify(['2'])));
+  await aj.click('header >> text=← Inicio');
+  await aj.click('.mini-bar >> text=Cerrar');
+  await aj.click('header >> text=Ajustes');
+  const [descarga] = await Promise.all([aj.waitForEvent('download'), aj.click('dialog.ajustes .copia-guardar')]);
+  const copiaTexto = require('fs').readFileSync(await descarga.path(), 'utf8');
+  const copia = JSON.parse(copiaTexto);
+  check('copia: «Guardar copia» descarga un archivo con perfiles, favoritos, lo visto y ajustes, sin datos del proveedor',
+    /^reproductor-iptv-copia-\d{4}-\d\d-\d\d\.json$/.test(descarga.suggestedFilename())
+    && copia.app === 'reproductor-iptv' && copia.datos['iptv.favs'] === '["2"]' && Boolean(copia.datos['iptv.ajustes'])
+    && Boolean(copia.datos['iptv.recientes']) && !/4010|password|iptv\.fuente/.test(copiaTexto));
   await aj.close();
+  const otroAparato = await open(XTREAM);
+  await otroAparato.click('header >> text=Ajustes');
+  await otroAparato.setInputFiles('dialog.ajustes input[type=file]', { name: 'otra.json', mimeType: 'application/json', buffer: Buffer.from('{"hola":1}') });
+  check('copia: un archivo que no es una copia de la app se rechaza y se explica',
+    await otroAparato.waitForSelector('dialog.ajustes .error >> text=/no es una copia de esta app/', { timeout: 5000 }).then(() => true, () => false)
+    && (await otroAparato.evaluate(() => localStorage.getItem('iptv.favs'))) === null);
+  await otroAparato.setInputFiles('dialog.ajustes input[type=file]', { name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(copiaTexto) });
+  check('copia: «Recuperar copia» en otro aparato pone sus favoritos y ajustes y vuelve a abrir la app',
+    await otroAparato.waitForFunction(() => document.documentElement.classList.contains('letra-2')
+      && localStorage.getItem('iptv.favs') === '["2"]', null, { timeout: 10000 }).then(() => true, () => false));
+  await otroAparato.close();
 
   await entrar(admin);
   await admin.fill('input[type=search]', 'dos');
@@ -882,6 +906,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
       actualizacion: () => JSON.stringify({ estado: 'disponible', version: '1.99' }),
       actualizar: () => { window.__actualizar++; },
+      guardarCopia: (nombre, texto) => { window.__copia = texto; return JSON.stringify({ donde: `la carpeta Descargas (${nombre})` }); },
+      leerCopia: () => JSON.stringify(window.__copia ? { texto: window.__copia } : { error: 'no-encontrada' }),
     };
     // La contraseña de verdad no está en el repositorio: la prueba entra con otra.
     window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
@@ -1008,6 +1034,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.keyboard.press('Enter');
   check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
+  await tele.click('header >> text=Ajustes');
+  await tele.click('dialog.ajustes .copia-recuperar');
+  check('app Fire TV: sin copia en Descargas lo dice y deja elegir el archivo a mano',
+    await tele.waitForSelector('dialog.ajustes .error >> text=/carpeta Descargas/', { timeout: 5000 }).then(() => true, () => false)
+    && /Elegir archivo/.test(await tele.textContent('dialog.ajustes .copia-recuperar')));
+  await tele.click('dialog.ajustes .copia-guardar');
+  const copiaApp = JSON.parse((await tele.evaluate(() => window.__copia)) || '{}');
+  check('app Fire TV: la copia se guarda en Descargas con el enlace del proveedor, y avisa de que lleva la contraseña',
+    Boolean(copiaApp.datos && JSON.parse(copiaApp.datos['iptv.fuente'] || '{}').user === 'u')
+    && await tele.waitForSelector('dialog.ajustes .notice >> text=/Descargas.*no la compartas/', { timeout: 5000 }).then(() => true, () => false)
+    && (await tele.locator('dialog.ajustes .copia-aviso').count()) === 1);
   await tele.close();
 
   // --- La misma app en un móvil o una tableta Android: con el dedo, sin modo tele ---

@@ -21,7 +21,7 @@ import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
 import { ajustes } from './ajustes';
-import { AjustesApp } from './Ajustes';
+import { AjustesApp, CopiaSeguridad } from './Ajustes';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -369,7 +369,11 @@ export function App() {
         </div>
       )}
       {enlace}
-      {showAjustes && <AjustesApp onClose={() => setShowAjustes(false)} />}
+      {showAjustes && (
+        <AjustesApp onClose={() => setShowAjustes(false)}>
+          <CopiaSeguridad />
+        </AjustesApp>
+      )}
     </>
   );
 }

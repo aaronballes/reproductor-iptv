@@ -31,6 +31,10 @@ interface Puente {
   actualizar?(): void;
   /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
   esTele?(): boolean;
+  /** Guarda la copia de seguridad en la carpeta Descargas: JSON {donde} o {error}. */
+  guardarCopia?(nombre: string, texto: string): string;
+  /** Lee la última copia de la carpeta Descargas: JSON {texto} o {error} («no-encontrada» si no hay). */
+  leerCopia?(): string;
 }
 
 declare global {
@@ -369,6 +373,17 @@ export function alActualizacion(fn: (a: Actualizacion | null) => void) {
   window.iptvActualizacion = (json: string) => fn(leerActualizacion(json));
   return () => {
     window.iptvActualizacion = undefined;
+  };
+}
+
+/** Copia de seguridad en la app: la guarda o la lee Android en la carpeta Descargas. */
+export function copiaNativa(): { guardar(nombre: string, texto: string): { donde?: string; error?: string }; leer(): { texto?: string; error?: string } } | null {
+  const puente = window.IPTVNativo;
+  if (!puente || typeof puente.guardarCopia !== 'function' || typeof puente.leerCopia !== 'function') return null;
+  const json = (s: string) => parseJson(s) || { error: 'La app no ha respondido. Vuelve a intentarlo.' };
+  return {
+    guardar: (nombre, texto) => json(puente.guardarCopia!(nombre, texto)),
+    leer: () => json(puente.leerCopia!()),
   };
 }
 

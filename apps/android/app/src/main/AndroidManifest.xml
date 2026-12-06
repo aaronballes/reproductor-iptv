@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Para instalar las versiones nuevas desde la propia app (Android pide confirmarlo). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Copia de seguridad en la carpeta Descargas (los Android nuevos no piden permiso para eso). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Se instala en Fire TV, Android TV, móviles y tabletas. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

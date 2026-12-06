@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ajustes, guardarAjustes, type Ajustes as Datos } from './ajustes';
 import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t } from './i18n';
+import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
+import { copiaNativa, nativo } from './nativo';
 
 /**
  * Ajustes de la app en este aparato: tamaño de letra, voz y subtítulos preferidos y qué hacer al
@@ -92,5 +94,108 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
         {t('Cerrar')}
       </button>
     </dialog>
+  );
+}
+
+/** Copia de seguridad: guardar en un archivo lo de este aparato y recuperarlo en otro. */
+export function CopiaSeguridad() {
+  const [msg, setMsg] = useState<{ texto: string; error?: boolean } | null>(null);
+  // En la app: no hay copia en Descargas y se deja elegir el archivo a mano.
+  const [elegir, setElegir] = useState(false);
+  const archivo = useRef<HTMLInputElement>(null);
+
+  const guardar = () => {
+    const { texto, conEnlace } = hacerCopia();
+    const nombre = nombreCopia();
+    const aviso = conEnlace
+      ? ` ${t('Lleva tu usuario y contraseña del proveedor: guárdala solo en tus aparatos y no la compartas ni la subas a internet.')}`
+      : '';
+    if (nativo) {
+      const c = copiaNativa();
+      if (!c) {
+        setMsg({ texto: t('Esta versión de la app no puede guardar copias. Actualízala desde el inicio y vuelve a intentarlo.'), error: true });
+        return;
+      }
+      const r = c.guardar(nombre, texto);
+      if (r.error || !r.donde) setMsg({ texto: r.error || t('No se ha podido guardar la copia.'), error: true });
+      else setMsg({ texto: t('Copia guardada en {donde}.', { donde: r.donde }) + aviso });
+      return;
+    }
+    descargar(nombre, texto);
+    setMsg({ texto: t('Copia descargada ({nombre}). En el otro aparato, ábrela con «Recuperar copia».', { nombre }) + aviso });
+  };
+
+  const aplicar = (texto: string) => {
+    try {
+      const enlace = restaurar(leerCopia(texto));
+      setMsg({
+        texto: enlace
+          ? t('Copia recuperada, también el enlace con el proveedor. La app se vuelve a abrir…')
+          : t('Copia recuperada. La app se vuelve a abrir…'),
+      });
+      window.setTimeout(() => location.reload(), 1500);
+    } catch (err) {
+      setMsg({ texto: (err as Error).message, error: true });
+    }
+  };
+
+  const recuperar = () => {
+    const c = nativo ? copiaNativa() : null;
+    if (c && !elegir) {
+      // La app busca la última copia en la carpeta Descargas de este aparato.
+      const r = c.leer();
+      if (r.texto) return aplicar(r.texto);
+      if (r.error && r.error !== 'no-encontrada') return setMsg({ texto: r.error, error: true });
+      setMsg({
+        texto: t('No hay ninguna copia en la carpeta Descargas de este aparato. Copia ahí el archivo o elígelo a mano.'),
+        error: true,
+      });
+      setElegir(true);
+      return;
+    }
+    archivo.current?.click();
+  };
+
+  return (
+    <section className="copia">
+      <h3>{t('Copia de seguridad')}</h3>
+      <p className="hint-text">
+        {nativo
+          ? t('Guarda en un archivo el enlace con tu proveedor, los perfiles, los favoritos, lo que has visto y estos ajustes, para pasarlos a otro aparato.')
+          : t('Guarda en un archivo los perfiles, los favoritos, lo que has visto y estos ajustes, para pasarlos a otro aparato. El enlace con el proveedor no hace falta: lo guarda el servidor de la app.')}
+      </p>
+      {nativo && (
+        <p className="hint-text copia-aviso">
+          {t('El archivo lleva tu usuario y contraseña del proveedor: no lo compartas ni lo subas a internet.')}
+        </p>
+      )}
+      <div className="copia-botones">
+        <button className="copia-guardar" onClick={guardar}>
+          {t('Guardar copia')}
+        </button>
+        <button className="copia-recuperar" onClick={recuperar}>
+          {elegir ? t('Elegir archivo…') : t('Recuperar copia')}
+        </button>
+      </div>
+      <p className="hint-text copia-nota">
+        {t('Al recuperar una copia, lo de este aparato se cambia por lo de la copia.')}
+      </p>
+      <input
+        ref={archivo}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files && e.target.files[0];
+          e.target.value = '';
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => aplicar(String(r.result || ''));
+          r.onerror = () => setMsg({ texto: t('No se ha podido leer el archivo. Vuelve a intentarlo.'), error: true });
+          r.readAsText(f);
+        }}
+      />
+      {msg && <p className={msg.error ? 'error' : 'notice'}>{msg.texto}</p>}
+    </section>
   );
 }
