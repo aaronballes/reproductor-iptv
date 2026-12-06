@@ -102,6 +102,19 @@ public class PlayerActivity extends Activity {
     /** Se está probando el canal en su otra forma (HLS). */
     private boolean usandoAlt;
     private int lentos;
+    /** Temporizador para dormir: aviso en pantalla, se siguió viendo o se paró solo. */
+    private boolean avisoSueno;
+    private String temporizador = "";
+
+    private final Runnable avisarSueno = () -> {
+        avisoSueno = true;
+        mostrarAviso("La reproducción se parará en 1 minuto por el temporizador para dormir.\n"
+                + (tactil ? "Toca la pantalla para seguir viendo." : "Pulsa cualquier botón para seguir viendo."));
+    };
+    private final Runnable apagarSueno = () -> {
+        temporizador = "apagado";
+        finish();
+    };
 
     private final Runnable reintentar = () -> {
         if (player == null) return;
@@ -130,6 +143,12 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
             actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
             startAt = datos.optInt("startAt");
+            long apagarEn = datos.optLong("apagarEn");
+            if (apagarEn > 0) {
+                long falta = apagarEn - System.currentTimeMillis();
+                handler.postDelayed(avisarSueno, Math.max(0, falta - 60000L));
+                handler.postDelayed(apagarSueno, Math.max(0, falta));
+            }
         } catch (JSONException | NullPointerException e) {
             items.clear();
         }
@@ -283,6 +302,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void ocultarAviso() {
+        // El aviso del temporizador se queda hasta que se pulse algo o se pare.
+        if (avisoSueno) return;
         aviso.setVisibility(View.GONE);
     }
 
@@ -404,8 +425,19 @@ public class PlayerActivity extends Activity {
         if (hasFocus && tactil) pantallaCompleta();
     }
 
+    /** Durante el aviso del temporizador, cualquier botón o toque sigue viendo (sin temporizador). */
+    private boolean seguirViendo() {
+        if (!avisoSueno) return false;
+        avisoSueno = false;
+        temporizador = "cancelado";
+        handler.removeCallbacks(apagarSueno);
+        ocultarAviso();
+        return true;
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN && seguirViendo()) return true;
         if (gestos != null && gestos.onTouchEvent(e)) {
             // Ha sido un deslizamiento para cambiar de canal: el reproductor no lo toma como un toque.
             MotionEvent cancelar = MotionEvent.obtain(e);
@@ -422,6 +454,7 @@ public class PlayerActivity extends Activity {
         int key = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         boolean controles = view != null && view.isControllerFullyVisible();
+        if (down && seguirViendo()) return true;
 
         if (key == KeyEvent.KEYCODE_BACK) {
             if (!down) return true;
@@ -477,6 +510,7 @@ public class PlayerActivity extends Activity {
                 list.put(o);
             }
             out.put("progress", list);
+            out.put("temporizador", temporizador);
         } catch (JSONException ignored) {
             // Sin datos que devolver: la página vuelve a la lista igualmente.
         }

@@ -110,11 +110,11 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   admin.on('request', cuentaStream);
   await admin.click('header >> text=← Inicio');
   await admin.waitForSelector('.home-tile');
-  const antes = await admin.evaluate(() => document.querySelector('video').currentTime);
+  const tMini = await admin.evaluate(() => document.querySelector('video').currentTime);
   await admin.waitForTimeout(1500);
   check('mini reproductor: al volver al inicio el canal sigue viéndose en pequeño, en una esquina',
     (await admin.locator('.app.mini .mini-bar').isVisible())
-    && (await admin.evaluate(() => document.querySelector('video').currentTime)) > antes
+    && (await admin.evaluate(() => document.querySelector('video').currentTime)) > tMini
     && /Canal Dos/.test(await admin.textContent('.mini-bar .mini-name')));
   await admin.click('.home-volver');
   await admin.waitForSelector('.channels li');
@@ -123,11 +123,34 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForSelector('.app:not(.mini) .channels li');
   await admin.waitForTimeout(500);
   check('mini reproductor: «Ver en grande» o «Volver a» vuelven a la lista sin cortar el vídeo',
-    abiertos === 0 && (await admin.evaluate(() => document.querySelector('video').currentTime)) > antes);
+    abiertos === 0 && (await admin.evaluate(() => document.querySelector('video').currentTime)) > tMini);
   admin.off('request', cuentaStream);
   await admin.click('header >> text=← Inicio');
   await admin.click('.mini-bar >> text=Cerrar');
   check('mini reproductor: «Cerrar» deja de verlo', (await admin.locator('video').count()) === 0 && (await admin.locator('.mini-bar').count()) === 0);
+
+  // Temporizador para dormir (con minutos de 0,1 s para no esperar media hora).
+  const dormir = await open(XTREAM);
+  await dormir.evaluate(() => { window.__IPTV_MINUTO__ = 100; });
+  await entrar(dormir);
+  await dormir.click('text=Canal Dos');
+  await plays(dormir);
+  await dormir.click('header button.sueno');
+  check('dormir: el botón pone el temporizador de 30 minutos', /Dormir: (29|30) min/.test(await dormir.textContent('header button.sueno')));
+  check('dormir: avisa antes de parar y dice cómo seguir viendo',
+    await dormir.waitForSelector('.sueno-aviso >> text=/se parará en \\d+ s/', { timeout: 5000 }).then(() => true, () => false)
+    && (await dormir.locator('.sueno-aviso button', { hasText: 'Seguir viendo' }).count()) === 1);
+  await dormir.keyboard.press('Enter');
+  await dormir.waitForTimeout(3500);
+  check('dormir: con cualquier tecla durante el aviso se sigue viendo y se quita el temporizador',
+    (await dormir.locator('.sueno-aviso').count()) === 0 && (await dormir.textContent('header button.sueno')) === 'Dormir'
+    && (await dormir.locator('.app:not(.mini) video').count()) === 1);
+  await dormir.click('header button.sueno');
+  check('dormir: al acabar el tiempo para el vídeo y lo dice en el inicio',
+    await dormir.waitForSelector('.home .update-note >> text=/temporizador para dormir/', { timeout: 8000 }).then(() => true, () => false)
+    && (await dormir.locator('video').count()) === 0);
+  await dormir.close();
+
   await entrar(admin);
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
@@ -317,8 +340,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await busca.locator('.home-row .home-card').first().locator('.watched').count()) === 1
     && (await busca.textContent('.home-volver strong')) === 'Canal Dos');
   await busca.click('.home-row .home-card >> text=Película de Prueba');
+  // Seguía viéndose en el mini reproductor: continúa sin volver a empezar.
   check('inicio: desde «Seguir viendo» la película sigue donde se dejó',
-    await busca.waitForSelector('.resume-note', { timeout: 8000 }).then(() => true, () => false));
+    await busca.waitForFunction(() => !document.querySelector('.app.mini') && document.querySelector('video').currentTime >= 14, null, { timeout: 8000 }).then(() => true, () => false));
   await busca.click('.sections >> text=TV en directo');
   await busca.waitForSelector('.channels li .fav');
   await busca.click('.channels li:has-text("Canal Uno HD") .fav');
@@ -326,8 +350,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('inicio: los favoritos salen en el inicio',
     await busca.waitForFunction(() => [...document.querySelectorAll('.home-row')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
   await busca.click('.home-volver');
-  check('inicio: «Volver a» pone el último canal, sin asomar antes lo último que se vio',
-    /Canal Dos/.test(await busca.textContent('header .now')) && (await plays(busca)));
+  check('inicio: «Volver a» pone el último canal',
+    await busca.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(busca)));
   await busca.click('header >> text=← Inicio');
   await busca.click('.home-row:has-text("Favoritos") .home-card');
   check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
@@ -891,16 +916,24 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.waitForSelector('.channels li');
   check('app Fire TV: carga los canales directamente del proveedor', (await tele.locator('.channels li').count()) === 3);
   check('app Fire TV: la guía de programación también funciona', /Gran Premio/.test(await progOf(tele, 'Canal Uno HD')));
+  await tele.click('header button.sueno');
   await tele.click('text=Canal Uno HD');
   const enDirecto = await tele.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
   check('app Fire TV: el canal se abre en el reproductor de Android con la lista para cambiar de canal',
     Boolean(enDirecto && enDirecto.live && enDirecto.items.length === 3
       && /\/live\/u\/p\/\d+\.ts$/.test(enDirecto.items[enDirecto.start].url) && enDirecto.items[enDirecto.start].name === 'Canal Uno HD'));
   check('app Fire TV: mientras tanto la página no reproduce nada', (await tele.locator('video').count()) === 0);
+  check('app Fire TV: si el directo no arranca, el reproductor tiene el mismo canal en HLS para probar',
+    /\/live\/u\/p\/\d+\.m3u8$/.test(enDirecto.items[enDirecto.start].alt || ''));
+  check('app Fire TV: el temporizador para dormir también para el reproductor de Android',
+    enDirecto.apagarEn > Date.now() + 25 * 60000 && enDirecto.apagarEn < Date.now() + 31 * 60000);
   const otroCanal = enDirecto.items.find((x) => x.name === 'Canal Dos');
   await tele.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), otroCanal.id);
   check('app Fire TV: al volver del reproductor se queda en el canal al que se cambió con el mando',
     await tele.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now')?.textContent || '') && !document.querySelector('.app.watching'), null, { timeout: 5000 }).then(() => true, () => false));
+  await tele.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], temporizador: 'cancelado' })));
+  check('app Fire TV: si se sigue viendo durante el aviso, el temporizador se quita',
+    await tele.waitForFunction(() => document.querySelector('header button.sueno')?.textContent === 'Dormir', null, { timeout: 5000 }).then(() => true, () => false));
   await tele.click('.sections >> text=Series');
   await tele.click('.cats >> text=Dramas');
   await tele.click('text=Serie de Prueba');

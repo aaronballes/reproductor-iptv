@@ -279,12 +279,16 @@ export interface Reproduccion {
   startAt: number;
   /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
   items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
+  /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
+  apagarEn?: number;
 }
 
 /** Lo que cuenta la app al volver del reproductor: lo último que se vio y por dónde se quedó. */
 export interface Cierre {
   last: string;
   progress: { id: string; t: number; d: number; done: boolean }[];
+  /** Temporizador para dormir: «apagado» (se paró solo), «cancelado» (se siguió viendo) o nada. */
+  temporizador?: string;
 }
 
 /** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
@@ -310,7 +314,13 @@ export function reproducir(r: Reproduccion) {
 export function alCerrar(fn: (c: Cierre) => void) {
   window.iptvNativoCerrado = (json: string) => {
     const c = parseJson(json);
-    if (c && typeof c.last === 'string') fn({ last: c.last, progress: Array.isArray(c.progress) ? c.progress : [] });
+    if (c && typeof c.last === 'string') {
+      fn({
+        last: c.last,
+        progress: Array.isArray(c.progress) ? c.progress : [],
+        temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
+      });
+    }
   };
   return () => {
     window.iptvNativoCerrado = undefined;

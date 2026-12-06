@@ -56,7 +56,10 @@ export function Home({
   onLogout,
   perfil,
   onPerfiles,
+  aviso,
 }: {
+  /** Algo que contar al llegar al inicio (que se paró con el temporizador, por ejemplo). */
+  aviso?: string;
   perfil: Perfil;
   onPerfiles: () => void;
   onPick: (section: Section) => void;
@@ -162,6 +165,11 @@ export function Home({
           {nueva.estado !== 'descargando' && (
             <button onClick={actualizar}>{nueva.estado === 'error' ? t('Reintentar') : t('Actualizar ahora')}</button>
           )}
+        </div>
+      )}
+      {aviso && (
+        <div className="update-note" role="status">
+          <span>{aviso}</span>
         </div>
       )}
       <h1>{t('¿Qué quieres ver?')}</h1>

@@ -67,6 +67,17 @@ export interface Inicio {
   serie?: SerieRef;
 }
 
+/** Temporizador para dormir: cuándo se para y cuántos minutos se eligieron. */
+export interface Sueno {
+  fin: number;
+  min: number;
+}
+const SUENO_MINUTOS = [30, 60, 90];
+/** Un minuto (las pruebas lo acortan para no esperar media hora). */
+const minuto = () => (window as Window & { __IPTV_MINUTO__?: number }).__IPTV_MINUTO__ || 60_000;
+/** Antes de parar se avisa durante el último minuto. */
+const SUENO_AVISO = 60_000;
+
 /** Entrar en una sección (n cambia en cada entrada, aunque sea la misma). */
 interface Pedido {
   n: number;
@@ -168,6 +179,51 @@ export function App() {
   // inicio). Mientras exista, la pantalla de canales sigue montada: fuera de ella, el vídeo
   // sigue en el mini reproductor de la esquina.
   const [pedido, setPedido] = useState<Pedido | null>(null);
+  // Temporizador para dormir y lo que queda (en ms; se actualiza cada minuto y, al final, cada segundo).
+  const [sueno, setSueno] = useState<Sueno | null>(null);
+  const [quedan, setQuedan] = useState(0);
+  // Se ha parado por el temporizador: se dice en el inicio.
+  const [dormido, setDormido] = useState(false);
+  useEffect(() => {
+    if (!sueno) return;
+    const tick = () => {
+      const ms = sueno.fin - Date.now();
+      if (ms <= 0) {
+        setSueno(null);
+        // En la app de Android el vídeo va en su reproductor, que se para él solo.
+        if (!nativo) {
+          setPedido(null);
+          setScreen('home');
+          setDormido(true);
+        }
+        return;
+      }
+      setQuedan(ms <= SUENO_AVISO ? Math.ceil(ms / 1000) * 1000 : Math.ceil(ms / minuto()) * minuto());
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [sueno]);
+  const avisoSueno = Boolean(sueno && pedido && !nativo && quedan <= SUENO_AVISO);
+  // Durante el aviso, cualquier tecla del mando o del teclado sigue viendo (y quita el temporizador).
+  useEffect(() => {
+    if (!avisoSueno) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setSueno(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [avisoSueno]);
+  /** Botón «Dormir»: sin temporizador → 30 → 60 → 90 minutos → sin temporizador. */
+  const cambiarSueno = () =>
+    setSueno((s) => {
+      const i = s ? SUENO_MINUTOS.indexOf(s.min) + 1 : 0;
+      if (i >= SUENO_MINUTOS.length) return null;
+      setQuedan(SUENO_MINUTOS[i] * minuto());
+      return { fin: Date.now() + SUENO_MINUTOS[i] * minuto(), min: SUENO_MINUTOS[i] };
+    });
   const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
@@ -233,6 +289,7 @@ export function App() {
   const conMini = Boolean(pedido) && screen !== 'main' && !nativo;
   document.documentElement.classList.toggle('con-mini', conMini);
   const enter = (section: Section, what: Inicio | null = null) => {
+    setDormido(false);
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section, inicio: what }));
     setScreen('main');
   };
@@ -258,6 +315,7 @@ export function App() {
           onEnlace={() => setShowEnlace(true)}
           admin={canLogout}
           onLogout={logout}
+          aviso={dormido ? t('Se ha parado la reproducción con el temporizador para dormir.') : ''}
         />
       ) : screen === 'buscar' ? (
         <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
@@ -274,7 +332,25 @@ export function App() {
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
           dialogOpen={showEnlace}
+          sueno={sueno}
+          quedan={quedan}
+          onSueno={cambiarSueno}
+          onSuenoNativo={(estado) => {
+            // El reproductor de Android ha parado el vídeo o se ha seguido viendo durante el aviso.
+            if (estado === 'apagado') {
+              setSueno(null);
+              setPedido(null);
+              setScreen('home');
+              setDormido(true);
+            } else if (estado === 'cancelado') setSueno(null);
+          }}
         />
+      )}
+      {avisoSueno && (
+        <div className="sueno-aviso" role="alert">
+          <span>{t('La reproducción se parará en {n} s por el temporizador para dormir.', { n: Math.round(quedan / 1000) })}</span>
+          <button onClick={() => setSueno(null)}>{t('Seguir viendo')}</button>
+        </div>
       )}
       {enlace}
     </>
@@ -291,6 +367,10 @@ function Main({
   onEnlace,
   onLogout,
   dialogOpen,
+  sueno,
+  quedan,
+  onSueno,
+  onSuenoNativo,
 }: {
   pedido: Pedido;
   /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
@@ -302,6 +382,11 @@ function Main({
   onEnlace: () => void;
   onLogout: () => void;
   dialogOpen: boolean;
+  sueno: Sueno | null;
+  quedan: number;
+  onSueno: () => void;
+  /** Lo que dice el reproductor de Android del temporizador al cerrarse. */
+  onSuenoNativo: (estado: string) => void;
 }) {
   const [showGuide, setShowGuide] = useState(false);
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
@@ -565,6 +650,7 @@ function Main({
     Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
       .then((urls) => {
         const r: Reproduccion = { live: m.live, start: 0, startAt: m.live ? 0 : startAt, items: [] };
+        if (sueno) r.apagarEn = sueno.fin;
         list.forEach((x, i) => {
           const u = urls[i];
           if (!u) return;
@@ -585,6 +671,7 @@ function Main({
   // Al volver del reproductor de Android: se apunta por dónde iba y qué se estaba viendo.
   const onNativeClose = useRef<(c: Cierre) => void>(() => {});
   onNativeClose.current = (c: Cierre) => {
+    if (c.temporizador) onSuenoNativo(c.temporizador);
     for (const p of c.progress) saveProgress(p.id, { t: Math.floor(p.t), d: Math.floor(p.d), done: p.done });
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
@@ -1017,6 +1104,13 @@ function Main({
             {tv ? t('Salir del modo tele') : t('Modo tele')}
           </button>
         )}
+        <button
+          className={sueno ? 'ghost sueno on' : 'ghost sueno'}
+          title={t('Temporizador para dormir: para el vídeo dentro de 30, 60 o 90 minutos')}
+          onClick={onSueno}
+        >
+          {sueno ? t('Dormir: {n} min', { n: Math.max(1, Math.round(quedan / minuto())) }) : t('Dormir')}
+        </button>
         <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
           {t('Enlace')}
         </button>

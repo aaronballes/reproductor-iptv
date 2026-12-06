@@ -831,3 +831,22 @@ html.con-mini .home { padding-bottom: 17rem; }
   .app.mini main { height: 33.75vw; }
   html.con-mini .home { padding-bottom: calc(33.75vw + 4rem); }
 }
+
+/* ---- Temporizador para dormir ---- */
+header .sueno.on { color: var(--accent); }
+.sueno-aviso {
+  position: fixed;
+  top: 1.5rem;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  max-width: 90%;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+}
+.sueno-aviso button { flex: none; margin-left: 1rem; }
