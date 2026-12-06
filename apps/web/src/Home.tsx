@@ -1,7 +1,8 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, type Section } from './api';
 import { SourceSettings } from './Source';
-import { detectTv, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { detectTv, saveTv } from './tv';
+import { useFlechas } from './comun';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
@@ -56,11 +57,13 @@ export function Clock() {
 /** Pantalla de inicio: lo primero que se ve al abrir la app, sin tener que entrar con usuario. */
 export function Home({
   onPick,
+  onSearch,
   onEnlace,
   admin,
   onLogout,
 }: {
   onPick: (section: Section) => void;
+  onSearch: () => void;
   onEnlace: () => void;
   admin: boolean;
   onLogout: () => void;
@@ -82,21 +85,11 @@ export function Home({
   }, []);
 
   // Con el mando (o las flechas del teclado) se pasa de un recuadro a otro.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const dir = keyDir(e);
-      if (!dir) return;
-      const dialog = document.querySelector('dialog[open]');
-      if (isTextInput(e.target) && (dir === 'left' || dir === 'right')) return;
-      e.preventDefault();
-      moveFocus(dir, dialog ?? document);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  useFlechas();
 
   return (
-    <div className="home">
+    // data-salir: en la app de Fire TV, «atrás» aquí sale de la app.
+    <div className="home" data-salir="">
       <header>
         <span className="brand">
           <span className="brand-logo" aria-hidden="true">
@@ -144,6 +137,13 @@ export function Home({
         </div>
       )}
       <h1>{t('¿Qué quieres ver?')}</h1>
+      <button className="home-search" onClick={onSearch}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="M15.5 15.5l5.5 5.5" />
+        </svg>
+        <span>{t('Buscar un canal, una película o una serie')}</span>
+      </button>
       <div className="home-tiles">
         {HOME_ITEMS.map((item, i) => (
           <button

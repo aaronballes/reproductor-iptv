@@ -220,6 +220,43 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('enlace desde la lista: también pide la contraseña', (await visita.locator('dialog input[name=host]').count()) === 0);
   await visita.close();
 
+  // --- Buscador: canales, películas y series a la vez, desde el inicio ---
+  const busca = await open(XTREAM);
+  await busca.click('.home-search');
+  await busca.waitForSelector('.buscar input[type=search]');
+  check('buscador: se abre desde el inicio con el cuadro listo para escribir',
+    await busca.evaluate(() => document.activeElement && document.activeElement.getAttribute('name') === 'buscar'));
+  const grupos = () => busca.evaluate(() => [...document.querySelectorAll('.buscar-grupo')].map((g) =>
+    `${g.querySelector('h2').firstChild.textContent.trim()}:${[...g.querySelectorAll('.name')].map((n) => n.textContent).join(',')}`).join('|'));
+  const buscar = async (texto, want) => {
+    await busca.fill('.buscar input[type=search]', texto);
+    return busca.waitForFunction(([w]) => {
+      const out = [...document.querySelectorAll('.buscar-grupo')].map((g) =>
+        `${g.querySelector('h2').firstChild.textContent.trim()}:${[...g.querySelectorAll('.name')].map((n) => n.textContent).join(',')}`).join('|');
+      return w === '' ? Boolean(document.querySelector('.buscar .empty')) && !document.querySelector('.buscar-grupo') : out === w;
+    }, [want], { timeout: 5000 }).then(() => true, async () => { console.log('   encontrado:', await grupos()); return false; });
+  };
+  check('buscador: busca a la vez en películas y series', await buscar('prueba', 'Películas:Película de Prueba|Series:Serie de Prueba'));
+  check('buscador: no hacen falta tildes ni mayúsculas', await buscar('PELICULA', 'Películas:Película de Prueba'));
+  check('buscador: las palabras valen en cualquier orden', await buscar('dos canal', 'TV en directo:Canal Dos'));
+  check('buscador: si no hay nada lo dice', await buscar('zzzz', '')
+    && /No hay nada que se llame así/.test(await busca.textContent('.buscar')));
+  await buscar('serie', 'Series:Serie de Prueba');
+  await busca.click('.buscar-grupo >> text=Serie de Prueba');
+  check('buscador: una serie se abre con sus capítulos',
+    await busca.waitForSelector('.episodes li', { timeout: 5000 }).then(() => true, () => false)
+    && (await busca.textContent('.series-head strong')) === 'Serie de Prueba');
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-search');
+  await buscar('canal dos', 'TV en directo:Canal Dos');
+  await busca.click('.buscar-grupo >> text=Canal Dos');
+  check('buscador: un canal se pone a ver directamente', (await plays(busca))
+    && /Canal Dos/.test(await busca.textContent('header .now')));
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-search');
+  await busca.keyboard.press('Escape');
+  check('buscador: «atrás» vuelve al inicio', await busca.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false));
+
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
   await admin.fill('input[type=search]', '');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
@@ -494,6 +531,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   check('tele: "atrás" desde las categorías vuelve al inicio, con el foco en un recuadro',
     (await tv.locator('.home-tile').count()) === 4 && (await focused()).startsWith('home-tile:'));
+
+  // Buscador con el mando: ▲ desde los recuadros, escribir, ▼ a los resultados y OK.
+  await pressUntil('ArrowUp', 'home-search', 4);
+  await press('Enter');
+  await tv.waitForSelector('.buscar input[type=search]');
+  await tv.keyboard.type('ts');
+  await tv.waitForSelector('.buscar-grupo .channel');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-buscar.png` });
+  await press('ArrowDown');
+  const enResultado = await focused();
+  await press('Enter');
+  check('tele: el buscador se maneja con el mando y OK pone el canal a pantalla completa',
+    enResultado === 'channel:Canal TS' && (await tv.waitForSelector('.app.watching', { timeout: 5000 }).then(() => true, () => false)) && (await plays(tv)));
+  await press('Escape');
+  await press('Escape');
+  await tv.waitForSelector('.home-tile');
 
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();

@@ -16,6 +16,8 @@ import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
+import { Logo } from './comun';
+import { Buscar } from './Buscar';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -34,35 +36,42 @@ const SEEK_STEP = 10;
 /** "Todos" y "Favoritos" son nuestros y se traducen; las categorías del proveedor, no. */
 const label = (name: string) => (name === ALL || name === FAVS ? t(name) : name);
 
+/** Lo que hace falta de una serie para enseñar y poner sus capítulos. */
+type SerieRef = { id: string; name: string; logo?: string };
+
 const channelMedia = (ch: Channel): Media => ({
   id: ch.id,
   name: ch.name,
   kind: ch.kind,
   src: `/api/stream/${ch.id}`,
   live: ch.section !== 'movie',
+  logo: ch.logo || undefined,
 });
 
-const episodeMedia = (s: Channel, ep: Episode): Media => ({
+const episodeMedia = (s: SerieRef, ep: Episode): Media => ({
   id: `${s.id}/${ep.id}`,
   name: `${s.name} · ${t('T{s} E{e}', { s: ep.season, e: ep.episode })} · ${ep.name}`,
   kind: ep.kind,
   src: `/api/series/${s.id}/${ep.id}`,
   live: false,
+  logo: s.logo || undefined,
 });
+
+/** Lo que se pide al entrar en una sección desde el inicio o el buscador. */
+export interface Inicio {
+  /** Ponerlo a ver nada más entrar. */
+  play?: Media;
+  /** Abrir los capítulos de esta serie (y, si hay play, ese capítulo). */
+  serie?: SerieRef;
+}
+
+/** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
+const inicioDe = (ch: Channel): Inicio =>
+  ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
 
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
-
-/** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
-const initials = (name: string) =>
-  name
-    .replace(/[^0-9A-Za-zÀ-ÿ\s]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';
@@ -98,7 +107,7 @@ function Watched({ p }: { p?: Progress }) {
 }
 
 interface OpenSeries {
-  series: Channel;
+  series: SerieRef;
   episodes: Episode[];
   season: number;
 }
@@ -141,7 +150,10 @@ function migrateStorage() {
 export function App() {
   const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
-  const [screen, setScreen] = useState<Section | 'home'>('home');
+  const [screen, setScreen] = useState<Section | 'home' | 'buscar'>('home');
+  // Lo que hay que poner o abrir al entrar en la sección (desde el buscador o el inicio).
+  const [inicio, setInicio] = useState<Inicio | null>(null);
+  const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
@@ -185,14 +197,27 @@ export function App() {
       }}
     />
   );
+  const enter = (section: Section, what: Inicio | null = null) => {
+    setInicio(what);
+    setScreen(section);
+  };
   return (
     <>
       {screen === 'home' ? (
-        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={canLogout} onLogout={logout} />
+        <Home
+          onPick={(section) => enter(section)}
+          onSearch={() => setScreen('buscar')}
+          onEnlace={() => setShowEnlace(true)}
+          admin={canLogout}
+          onLogout={logout}
+        />
+      ) : screen === 'buscar' ? (
+        <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
       ) : (
         <Main
           key={generation}
           startSection={screen}
+          inicio={inicio}
           admin={canLogout}
           onHome={() => setScreen('home')}
           onEnlace={() => setShowEnlace(true)}
@@ -207,6 +232,7 @@ export function App() {
 
 function Main({
   startSection,
+  inicio,
   admin,
   onHome,
   onEnlace,
@@ -214,6 +240,7 @@ function Main({
   dialogOpen,
 }: {
   startSection: Section;
+  inicio: Inicio | null;
   admin: boolean;
   onHome: () => void;
   onEnlace: () => void;
@@ -241,6 +268,8 @@ function Main({
   const [items, setItems] = useState<Channel[]>([]);
   const [found, setFound] = useState(0);
   const [busy, setBusy] = useState(false);
+  // La primera lista ya ha llegado (para cumplir lo pedido al entrar con la lista a mano).
+  const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
   const [stored, setCurrent] = useStored<Media | null>('iptv.current', null);
@@ -311,7 +340,11 @@ function Main({
           setFound(r.total);
         })
         .catch((e) => !stale && guard(e))
-        .finally(() => !stale && setBusy(false));
+        .finally(() => {
+          if (stale) return;
+          setBusy(false);
+          setListo(true);
+        });
     }, 200);
     return () => {
       stale = true;
@@ -493,6 +526,30 @@ function Main({
       })
       .catch(guard);
   };
+
+  // Lo pedido al entrar: ver algo ya o abrir una serie. Se espera a la primera lista para que,
+  // en la app de Fire TV, ▲▼ puedan cambiar de canal desde el reproductor.
+  const inicioHecho = useRef(false);
+  useEffect(() => {
+    if (!inicio || inicioHecho.current || !listo) return;
+    inicioHecho.current = true;
+    const { play: m, serie } = inicio;
+    if (!serie) {
+      if (m) play(m);
+      return;
+    }
+    api
+      .series(serie.id)
+      .then((r) => {
+        const pedido = m ? r.episodes.find((ep) => m.id === `${serie.id}/${ep.id}`) : undefined;
+        const first = pedido ?? r.episodes[0];
+        setOpen({ series: serie, episodes: r.episodes, season: first ? first.season : 1 });
+        if (m && pedido) play(episodeMedia(serie, pedido));
+      })
+      .catch(guard);
+    // Solo una vez, cuando llega la primera lista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listo]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -1073,11 +1130,7 @@ function Main({
                     >
                       {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
                       {ch.section === 'live' && <span className="num" data-n={i + 1} />}
-                      {ch.logo ? (
-                        <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                      ) : (
-                        <span className="nologo" data-i={initials(ch.name)} />
-                      )}
+                      <Logo name={ch.name} logo={ch.logo} />
                       <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
                       {ch.section === 'movie' && <Watched p={progressMap[ch.id]} />}
                     </button>

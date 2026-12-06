@@ -563,3 +563,42 @@ html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
 .update-note button { flex: none; margin-left: 1rem; }
 .update-note.error { background: #3a2410; border-color: var(--warn); }
 .home .update-note + h1 { margin-top: 1.5rem; }
+
+/* ---- Buscador ---- */
+.home-search {
+  display: flex;
+  align-items: center;
+  width: 31rem;
+  max-width: 92%;
+  margin: 0 auto 0.75rem;
+  padding: 0.75rem 1.1rem;
+  background: var(--panel);
+  color: var(--muted);
+  border: 2px solid var(--line);
+  border-radius: 2rem;
+  font-weight: 500;
+  text-align: left;
+}
+.home-search svg {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-right: 0.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.home-search:hover,
+.home-search:focus { outline: none; border-color: var(--accent); color: var(--text); }
+html.tv .home-search:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
+
+.buscar-cuerpo { width: 46rem; max-width: 100%; margin: 0 auto; padding: 0 1rem 2rem; }
+.buscar-cuerpo > * + * { margin-top: 0.75rem; }
+.buscar h1 { margin: 1.5rem 0 1rem; text-align: left; }
+.buscar input[type=search] { font-size: 1.15rem; padding: 0.8rem 1rem; }
+.buscar .hint { text-align: left; }
+.buscar-grupo h2 { margin: 1.25rem 0 0.4rem; font-size: 1.05rem; }
+.buscar-grupo h2 .count { margin-left: 0.4rem; color: var(--muted); font-weight: 500; font-size: 0.9rem; }
+.buscar-grupo .channels { overflow: visible; }
+.buscar-grupo .prog { color: var(--muted); }

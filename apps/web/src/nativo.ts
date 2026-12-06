@@ -311,7 +311,8 @@ export function iniciarAtras() {
       dialog.close();
       return true;
     }
-    if (document.querySelector('.home')) return false;
+    // En el inicio, «atrás» sale de la app.
+    if (document.querySelector('[data-salir]')) return false;
     const target = document.activeElement || document.body;
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     return true;
