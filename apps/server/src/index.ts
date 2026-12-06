@@ -37,36 +37,35 @@ await app.register(cookie, { secret: config.secret });
 const COOKIE = 'sesion';
 const authRequired = Boolean(config.admin.password);
 if (!authRequired) {
-  app.log.warn('ADMIN_PASSWORD está vacío: la app queda abierta, sin cuentas, a cualquiera que llegue a este puerto.');
+  app.log.warn('ADMIN_PASSWORD está vacío: nadie podrá cambiar el enlace con el proveedor desde la app.');
 }
 await loadUsers();
 await loadSourceSettings();
 
-const OPEN_USER: SessionUser = { name: '', admin: false };
-
 function currentUser(raw?: string): SessionUser | null {
-  if (!authRequired) return OPEN_USER;
-  if (!raw) return null;
+  if (!authRequired || !raw) return null;
   const r = app.unsignCookie(raw);
   return r.valid && r.value ? readSession(r.value) : null;
 }
 
+// Ver canales, películas y series no pide entrar: la app abre directamente en el inicio.
+// Solo lo de administrador (el enlace con el proveedor y las cuentas) exige su sesión.
+const ADMIN_PATHS = ['/api/users', '/api/settings'];
+
 app.addHook('onRequest', async (req, reply) => {
   const path = req.url.split('?')[0];
-  if (!path.startsWith('/api/') || path === '/api/login' || path === '/api/session') return;
+  if (!ADMIN_PATHS.some((p) => path.startsWith(p))) return;
+  if (!authRequired) {
+    return reply.code(403).send({ error: 'Para cambiar esto, la app necesita una contraseña de administrador' });
+  }
   const user = currentUser(req.cookies[COOKIE]);
-  if (!user) return reply.code(401).send({ error: 'No autorizado' });
-  if (path.startsWith('/api/users') && !user.admin) {
-    return reply.code(403).send({ error: 'Solo el administrador puede gestionar usuarios' });
-  }
-  if (path.startsWith('/api/settings') && !user.admin) {
-    return reply.code(403).send({ error: 'Solo el administrador puede cambiar los datos del proveedor' });
-  }
+  if (!user) return reply.code(401).send({ error: 'Hace falta la contraseña de administrador' });
+  if (!user.admin) return reply.code(403).send({ error: 'Solo el administrador puede cambiar esto' });
 });
 
 app.get('/api/session', async (req) => {
   const user = currentUser(req.cookies[COOKIE]);
-  return { logged: Boolean(user), authRequired, user };
+  return { authRequired, admin: Boolean(user?.admin) };
 });
 
 // Freno a los intentos de adivinar contraseñas: 5 fallos por IP y se bloquea 10 minutos.
@@ -84,11 +83,12 @@ app.post<{ Body: { username?: string; password?: string } }>('/api/login', async
   if (f && f.count >= MAX_FAILS && f.until > now) {
     return reply.code(429).send({ error: 'Demasiados intentos. Espera unos minutos.' });
   }
-  const user = authRequired ? await authenticate(req.body?.username, req.body?.password) : null;
+  // Sin nombre de usuario se entiende que es el administrador (el enlace solo pide la contraseña).
+  const user = authRequired ? await authenticate(req.body?.username || config.admin.user, req.body?.password) : null;
   if (!user) {
     const prev = f && f.until > now ? f.count : 0;
     fails.set(req.ip, { count: prev + 1, until: now + BLOCK_MS });
-    return reply.code(401).send({ error: 'Usuario o contraseña incorrectos' });
+    return reply.code(401).send({ error: 'La contraseña no es correcta. Vuelve a escribirla.' });
   }
   fails.delete(req.ip);
   reply.setCookie(COOKIE, issueSession(user.name), {

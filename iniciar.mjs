@@ -39,8 +39,8 @@ if (!existsSync('.env')) {
     }
   };
 
-  say('\nContraseña del administrador. Con ella entrarás tú (usuario "admin") y');
-  say('crearás las cuentas de los demás. Lo que escribas se verá en pantalla.');
+  say('\nContraseña del administrador. Ver la tele no la pide: solo hace falta para cambiar');
+  say('los datos del proveedor desde «Enlace». Lo que escribas se verá en pantalla.');
   const adminPassword = await ask('Contraseña (mínimo 8 caracteres)', (v) => v.length >= 8, 'Tiene que tener al menos 8 caracteres.');
 
   say('\n¿Qué datos te ha dado tu proveedor de IPTV?');
@@ -60,7 +60,7 @@ if (!existsSync('.env')) {
 
   writeFileSync('.env', [
     '# Creado por iniciar.mjs. Para cambiar algo, edita este archivo y vuelve a arrancar.',
-    '# Los datos del proveedor se cambian mejor desde la app (botón "Proveedor"), que manda sobre estos.',
+    '# Los datos del proveedor se cambian mejor desde la app (sección "Enlace"), que manda sobre estos.',
     '# Para empezar de cero, bórralo y ejecuta de nuevo el instalador.',
     `IPTV_M3U_URL=${source.m3u}`,
     `IPTV_XTREAM_HOST=${source.host}`,
@@ -108,7 +108,7 @@ title('Reproductor IPTV en marcha');
 say(`En este ordenador:        http://localhost:${port}`);
 if (addresses.length) say(`En la tele o el móvil:    ${addresses.join('   o   ')}`);
 else say('No he encontrado la dirección de este equipo en la red: ¿está conectado a la wifi?');
-say('\nUsuario: admin    Contraseña: la que elegiste al configurar');
+say('\nPara cambiar el enlace con el proveedor: la contraseña que elegiste al configurar');
 say('La tele y el móvil tienen que estar en la misma wifi que este ordenador.');
 say('Si Windows pregunta si permite el acceso a la red, acepta.');
 say('\nDeja esta ventana abierta. Para parar, ciérrala o pulsa Ctrl + C.\n');

@@ -31,16 +31,17 @@ demás aparatos se conectan a ese ordenador por la wifi.
 3. La primera vez te pregunta la contraseña de administrador y los datos de tu IPTV, descarga
    lo necesario y arranca. Las siguientes veces arranca directamente.
 4. Al terminar muestra la dirección que hay que abrir en la tele o el móvil, del tipo
-   `http://192.168.1.40:3000`. Entra con el usuario `admin`.
-5. Con el botón **Usuarios** crea una cuenta para cada persona.
-6. Si cambias de proveedor o te cambian el usuario o la contraseña, usa el botón **Proveedor**:
-   comprueba que los datos funcionan antes de guardarlos y carga la lista nueva al momento.
+   `http://192.168.1.40:3000`. Al abrirla se ve el inicio, sin pedir usuario: **TV en directo**,
+   **Series**, **Películas** y **Enlace**.
+5. Si cambias de proveedor o te cambian el usuario o la contraseña, entra en **Enlace** con la
+   contraseña de administrador: comprueba que los datos funcionan antes de guardarlos y carga
+   la lista nueva al momento.
 
 Mientras esa ventana esté abierta, la aplicación funciona; al cerrarla o apagar el ordenador,
 se para. Si falta Node.js (el programa que la hace funcionar), el instalador de Windows intenta
 instalarlo; en Mac y Linux se descarga de <https://nodejs.org> (versión 22 o superior).
 
-Los datos del proveedor se cambian desde la app (botón **Proveedor**). El resto de la
+Los datos del proveedor se cambian desde la app (**Enlace**). El resto de la
 configuración está en el archivo `.env`; para empezar de cero, bórralo y vuelve a ejecutar el
 instalador.
 
@@ -61,15 +62,18 @@ npm start
 Para desarrollar: `npm run dev` (interfaz en el puerto 5173, servidor en el 3000).
 Para probar: `npm test` (usa un proveedor falso local; necesita `ffmpeg` y Playwright).
 
-### Usuarios
+### Acceso y contraseña
 
-- El administrador se define en `.env`; solo él crea usuarios, les cambia la contraseña o los elimina.
-- Las contraseñas se guardan con hash (scrypt) en `data/users.json`, fuera del repositorio.
-- Al eliminar a alguien o cambiarle la contraseña, sus sesiones abiertas se cierran.
-- Tras 5 intentos fallidos desde una misma IP, el acceso se bloquea 10 minutos.
-- Favoritos y último canal son propios de cada usuario (se guardan en su navegador).
+- Ver canales, series y películas no pide usuario: cualquiera que abra la dirección de la app
+  los ve. **No la dejes abierta a internet sin más**: quien tenga la dirección podría usar tu
+  cuenta del proveedor (y muchas solo permiten una conexión a la vez). Para verla fuera de
+  casa, mejor por una red privada como Tailscale.
+- Solo **Enlace** (los datos del proveedor) pide contraseña: la de administrador de `.env`
+  (`ADMIN_PASSWORD`). Si se deja vacía, el enlace no se puede cambiar desde la app.
+- Tras 5 intentos fallidos desde una misma IP, se bloquea 10 minutos.
+- Favoritos y "seguir viendo" se guardan en el navegador de cada aparato.
 - Si la app va a ser accesible desde fuera de casa, ponla detrás de HTTPS (por ejemplo con
-  Caddy o un túnel): sin él las contraseñas viajan en claro.
+  Caddy o un túnel): sin él la contraseña viaja en claro.
 
 ### Instalarla como app (móvil y ordenador)
 
@@ -107,7 +111,8 @@ antes hasta dos días después.
 
 1. Abre el navegador de la tele y entra en `http://<ip-del-equipo>:3000` (la tele y el
    servidor tienen que estar en la misma red, o el servidor ser accesible desde fuera).
-2. Inicia sesión una vez con el teclado en pantalla; la sesión dura 30 días.
+2. Se abre en el inicio: elige con las flechas **TV en directo**, **Series** o **Películas**.
+   «Atrás» desde la lista vuelve al inicio.
 3. La app detecta la tele y activa sola el **modo tele**. Si no lo hace, pulsa el botón
    «Modo tele» de arriba (también sirve para probarlo en un ordenador).
 
@@ -168,7 +173,7 @@ Todavía no es una app instalable desde la tienda de la tele; se usa desde su na
 - Reproductor con cambio rápido de canal, pantalla completa y "seguir viendo".
 - Guía de programación (EPG, formato XMLTV) si el proveedor la ofrece.
 - Películas y series (VOD) si la cuenta las incluye — fase posterior.
-- Acceso con usuario y contraseña para cada persona; las credenciales de la IPTV nunca llegan al navegador.
+- Sin usuario para ver; contraseña de administrador solo para el enlace con el proveedor. Las credenciales de la IPTV nunca llegan al navegador.
 
 ## 2. Arquitectura
 

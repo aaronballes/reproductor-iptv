@@ -59,18 +59,43 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 .empty { color: var(--muted); margin: 0; padding: 0.5rem 0.25rem; }
 .hint { color: var(--muted); margin: 0; font-size: 0.8rem; text-align: center; }
 
-.login {
-  width: 21rem;
-  max-width: 92%;
-  margin: 18vh auto 0;
-  padding: 1.5rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
+/* ---- Inicio: cuatro recuadros grandes (sin grid ni gap: márgenes) ---- */
+.home { min-height: 100%; display: flex; flex-direction: column; }
+.home h1 { margin: 2rem 1rem 1rem; font-size: 1.5rem; text-align: center; }
+.home-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 64rem;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0 0.5rem;
 }
-.login h1 { margin: 0 0 1rem; font-size: 1.3rem; }
-.login > * + * { margin-top: 0.75rem; }
-.login button { display: block; width: 100%; }
+.home-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 14.5rem;
+  height: 11rem;
+  margin: 0.5rem;
+  padding: 1.1rem;
+  text-align: left;
+  background: var(--panel);
+  color: var(--text);
+  border: 2px solid var(--line);
+  border-radius: 0.9rem;
+}
+.home-tile:hover { border-color: var(--accent); }
+.home-label { font-size: 1.35rem; font-weight: 700; }
+.home-text { margin-top: 0.35rem; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+.home-tile:focus { outline: none; border-color: var(--accent); }
+html.tv .home-tile:focus { background: var(--accent); color: var(--on-accent); }
+html.tv .home-tile:focus .home-text { color: var(--on-accent); }
+.home .hint { margin-top: 1.5rem; }
+@media (max-width: 40rem) {
+  .home-tile { width: 44%; height: 8.5rem; margin: 3%; }
+  .home h1 { margin-top: 1.25rem; }
+}
 
 .app { height: 100%; display: flex; flex-direction: column; }
 

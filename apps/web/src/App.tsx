@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
-  Unauthorized,
   type Category,
   type Channel,
   type Episode,
   type Media,
   type Programme,
   type Section,
-  type User,
 } from './api';
-import { Users } from './Users';
 import { Guide, hhmm, onAir, progress } from './Guide';
-import { SourceSettings } from './Source';
+import { Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
@@ -25,7 +22,7 @@ const PICK = '';
 
 // Los textos se traducen al pintarlos, con t().
 const SECTIONS: { id: Section; label: string; search: string; none: string }[] = [
-  { id: 'live', label: 'Canales', search: 'Buscar canal…', none: 'canales' },
+  { id: 'live', label: 'TV en directo', search: 'Buscar canal…', none: 'canales' },
   { id: 'movie', label: 'Películas', search: 'Buscar película…', none: 'películas' },
   { id: 'series', label: 'Series', search: 'Buscar serie…', none: 'series' },
 ];
@@ -107,83 +104,99 @@ function useStored<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-function Login({ onDone }: { onDone: (user: User) => void }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  return (
-    <form
-      className="login"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        try {
-          onDone((await api.login(username, password)).user);
-        } catch (err) {
-          setError((err as Error).message);
+/**
+ * Favoritos, "seguir viendo" y lo último que se vio ya no van por usuario (no hay que entrar
+ * con ninguno). Lo guardado antes con un usuario se aprovecha la primera vez.
+ */
+function migrateStorage() {
+  try {
+    for (const what of ['favs', 'progress', 'current']) {
+      const key = `iptv.${what}`;
+      if (localStorage.getItem(key) !== null) continue;
+      for (let i = 0; i < localStorage.length; i++) {
+        const old = localStorage.key(i);
+        if (old && old.indexOf(`${key}.`) === 0) {
+          localStorage.setItem(key, localStorage.getItem(old) || '');
+          break;
         }
-      }}
-    >
-      <h1>{t('Reproductor IPTV')}</h1>
-      <input
-        placeholder={t('Usuario')}
-        autoFocus
-        autoCapitalize="none"
-        autoComplete="username"
-        value={username}
-        onChange={(e) => setUsername(e.target.value)}
-      />
-      <input
-        type="password"
-        placeholder={t('Contraseña')}
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      <button type="submit">{t('Entrar')}</button>
-      {error && <p className="error">{error}</p>}
-    </form>
-  );
+      }
+    }
+  } catch {
+    // Sin almacenamiento no hay nada que aprovechar.
+  }
 }
 
 export function App() {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [authRequired, setAuthRequired] = useState(true);
-
+  const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
+  // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
+  const [screen, setScreen] = useState<Section | 'home'>('home');
+  const [showEnlace, setShowEnlace] = useState(false);
+  // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
+    migrateStorage();
     api
       .session()
-      .then((s) => {
-        setAuthRequired(s.authRequired);
-        setUser(s.user);
-      })
-      .catch(() => setUser(null));
+      .then(setSession)
+      .catch(() => setSession({ authRequired: true, admin: false }));
   }, []);
 
-  if (user === undefined) return null;
-  if (!user) return <Login onDone={setUser} />;
-  // La clave hace que favoritos y último canal sean propios de cada usuario.
-  return (
-    <Main
-      key={user.name}
-      user={user}
-      authRequired={authRequired}
-      onLogout={() => setUser(null)}
+  if (session === undefined) return null;
+  const setAdmin = (admin: boolean) => setSession({ ...session, admin });
+  const logout = () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
+  const enlace = showEnlace && (
+    <Enlace
+      admin={session.admin}
+      authRequired={session.authRequired}
+      onAdmin={setAdmin}
+      onClose={() => setShowEnlace(false)}
+      onSaved={() => {
+        // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
+        try {
+          localStorage.removeItem('iptv.current');
+        } catch {
+          // Nada que borrar.
+        }
+        setGeneration((n) => n + 1);
+      }}
     />
+  );
+  return (
+    <>
+      {screen === 'home' ? (
+        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={session.admin} onLogout={logout} />
+      ) : (
+        <Main
+          key={generation}
+          startSection={screen}
+          admin={session.admin}
+          onHome={() => setScreen('home')}
+          onEnlace={() => setShowEnlace(true)}
+          onLogout={logout}
+          dialogOpen={showEnlace}
+        />
+      )}
+      {enlace}
+    </>
   );
 }
 
 function Main({
-  user,
-  authRequired,
+  startSection,
+  admin,
+  onHome,
+  onEnlace,
   onLogout,
+  dialogOpen,
 }: {
-  user: User;
-  authRequired: boolean;
+  startSection: Section;
+  admin: boolean;
+  onHome: () => void;
+  onEnlace: () => void;
   onLogout: () => void;
+  dialogOpen: boolean;
 }) {
-  const [showUsers, setShowUsers] = useState(false);
-  const [showSource, setShowSource] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
   const [epg, setEpg] = useState<Record<string, Programme[]>>({});
@@ -194,7 +207,7 @@ function Main({
   useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
-  const [section, setSection] = useStored<Section>(`iptv.section.${user.name}`, 'live');
+  const [section, setSection] = useState<Section>(startSection);
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(0);
@@ -207,13 +220,13 @@ function Main({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
-  const [stored, setCurrent] = useStored<Media | null>(`iptv.current.${user.name}`, null);
+  const [stored, setCurrent] = useStored<Media | null>('iptv.current', null);
   const current = useMemo(() => normalize(stored), [stored]);
-  const [favs, setFavs] = useStored<string[]>(`iptv.favs.${user.name}`, []);
+  const [favs, setFavs] = useStored<string[]>('iptv.favs', []);
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
   const player = useRef<PlayerHandle>(null);
-  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>(`iptv.progress.${user.name}`, {});
+  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>('iptv.progress', {});
   // Siguiente capítulo que va a empezar solo, con la cuenta atrás.
   const [upNext, setUpNext] = useState<{ media: Media; secs: number } | null>(null);
   // Aviso de que se sigue donde se dejó.
@@ -227,11 +240,7 @@ function Main({
     return () => clearInterval(t);
   }, [watchingVod]);
 
-  const guard = useCallback((err: unknown) => {
-    if (err instanceof Unauthorized) onLogout();
-    else setError((err as Error).message);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const guard = useCallback((err: unknown) => setError((err as Error).message), []);
 
   const info = SECTIONS.find((x) => x.id === section) ?? SECTIONS[0];
 
@@ -601,9 +610,10 @@ function Main({
         setCategory(PICK);
         return;
       }
-      if (isBack(e) && current) {
+      if (isBack(e)) {
+        // Desde la lista, "atrás" vuelve al inicio (el vídeo sigue a la izquierda con ◀).
         e.preventDefault();
-        setWatching(true);
+        onHome();
         return;
       }
       if (!dir) return;
@@ -614,18 +624,18 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, channelKey, flushPending, current, open, section, category, upNext]);
+  }, [tv, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || showUsers || showSource || showGuide) return;
+    if (!tv || watching || dialogOpen || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, showUsers, showSource, showGuide, items, open, browsing]);
+  }, [tv, watching, dialogOpen, showGuide, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
   useEffect(() => {
@@ -656,7 +666,7 @@ function Main({
       api
         .epg(missing.slice(i, i + 200))
         .then((r) => setEpg((prev) => ({ ...prev, ...r.guide })))
-        .catch((e) => e instanceof Unauthorized && onLogout());
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guideIds, now]);
@@ -694,6 +704,9 @@ function Main({
   return (
     <div className={watching ? 'app watching' : 'app'}>
       <header>
+        <button className="ghost home-btn" title={t('Volver al inicio')} onClick={onHome}>
+          {t('← Inicio')}
+        </button>
         <strong>{t('Reproductor IPTV')}</strong>
         <span className="now">
           {current ? current.name : ''}
@@ -736,18 +749,11 @@ function Main({
         >
           {tv ? t('Salir del modo tele') : t('Modo tele')}
         </button>
-        {user.admin && (
-          <button className="ghost" onClick={() => setShowUsers(true)}>
-            {t('Usuarios')}
-          </button>
-        )}
-        {user.admin && (
-          <button className="ghost" onClick={() => setShowSource(true)}>
-            {t('Proveedor')}
-          </button>
-        )}
-        {authRequired && (
-          <button className="ghost" title={t('Sesión de {name}', { name: user.name })} onClick={() => api.logout().then(onLogout)}>
+        <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
+          {t('Enlace')}
+        </button>
+        {admin && (
+          <button className="ghost" title={t('Cerrar la sesión de administrador')} onClick={onLogout}>
             {t('Salir')}
           </button>
         )}
@@ -998,22 +1004,7 @@ function Main({
         </aside>
       </main>
       {showGuide && liveCurrent && (
-        <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={onLogout} />
-      )}
-      {showUsers && <Users onClose={() => setShowUsers(false)} onExpired={onLogout} />}
-      {showSource && (
-        <SourceSettings
-          onClose={() => setShowSource(false)}
-          onExpired={onLogout}
-          onSaved={() => {
-            // Con otra lista los números de canal cambian: lo que se estaba viendo ya no vale.
-            setCurrent(null);
-            setCategory(section === 'live' ? ALL : PICK);
-            setEpg({});
-            epgRequested.clear();
-            void loadCategories();
-          }}
-        />
+        <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />
       )}
     </div>
   );
