@@ -81,6 +81,12 @@ export interface Sueno {
   min: number;
 }
 const SUENO_MINUTOS = [30, 60, 90];
+/**
+ * Botón «Dormir» de la cabecera. Desactivado de momento (lo pidió el dueño, 2026-12).
+ * Sin el botón no se pone nunca el temporizador, así que tampoco llega al reproductor de Android.
+ * Para recuperarlo basta con ponerlo a true (y DORMIR a true en pruebas/e2e.cjs).
+ */
+const CON_DORMIR = false;
 /** Un minuto (las pruebas lo acortan para no esperar media hora). */
 const minuto = () => (window as Window & { __IPTV_MINUTO__?: number }).__IPTV_MINUTO__ || 60_000;
 /** Antes de parar se avisa durante el último minuto. */
@@ -1232,13 +1238,15 @@ function Main({
             {tv ? t('Salir del modo tele') : t('Modo tele')}
           </button>
         )}
-        <button
-          className={sueno ? 'ghost sueno on' : 'ghost sueno'}
-          title={t('Temporizador para dormir: para el vídeo dentro de 30, 60 o 90 minutos')}
-          onClick={onSueno}
-        >
-          {sueno ? t('Dormir: {n} min', { n: Math.max(1, Math.round(quedan / minuto())) }) : t('Dormir')}
-        </button>
+        {CON_DORMIR && (
+          <button
+            className={sueno ? 'ghost sueno on' : 'ghost sueno'}
+            title={t('Temporizador para dormir: para el vídeo dentro de 30, 60 o 90 minutos')}
+            onClick={onSueno}
+          >
+            {sueno ? t('Dormir: {n} min', { n: Math.max(1, Math.round(quedan / minuto())) }) : t('Dormir')}
+          </button>
+        )}
         <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
           {t('Enlace')}
         </button>
