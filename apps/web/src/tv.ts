@@ -50,6 +50,9 @@ export const channelStep = (e: KeyboardEvent): -1 | 0 | 1 => {
   return 0;
 };
 
+/** Tecla «canal anterior» de algunos mandos (Android TV la llama LAST_CHANNEL). */
+export const esCanalAnterior = (e: KeyboardEvent) => e.key === 'LastChannel' || e.key === 'MediaLast';
+
 /** Tecla numérica (fila de arriba, teclado numérico o mando). Devuelve la cifra o null. */
 export const digitOf = (e: KeyboardEvent): number | null => {
   if (/^[0-9]$/.test(e.key)) return Number(e.key);

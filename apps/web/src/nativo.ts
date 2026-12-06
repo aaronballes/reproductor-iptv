@@ -283,6 +283,8 @@ export interface Reproduccion {
   startAt: number;
   /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
   items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
+  /** En directo: posición en items del canal que se veía antes (◀ o la tecla de canal anterior vuelve a él). */
+  anterior?: number;
   /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
   apagarEn?: number;
   /** Idioma de voz preferido ('es', 'en'…) y de subtítulos ('' sin subtítulos). */

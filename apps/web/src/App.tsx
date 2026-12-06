@@ -10,7 +10,7 @@ import {
 } from './api';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { Enlace, Home } from './Home';
-import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { channelStep, detectTv, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, t, voiceLabel } from './i18n';
@@ -439,7 +439,7 @@ function Main({
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
-  const [, setRecientes] = useStored<Media[]>(clave('recientes'), []);
+  const [recientes, setRecientes] = useStored<Media[]>(clave('recientes'), []);
   // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
   useEffect(() => {
     if (!current) return;
@@ -638,6 +638,12 @@ function Main({
       .catch(() => {});
   }, [setCurrent]);
 
+  // Canal anterior: el último canal en directo que se vio antes del actual (como el botón de la tele).
+  const anterior = useMemo(() => {
+    if (!current || !current.live || current.id.indexOf('/') >= 0) return null;
+    const list = Array.isArray(recientes) ? recientes : [];
+    return list.filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && m.id !== current.id)[0] || null;
+  }, [current, recientes]);
   const play = (m: Media) => {
     probados.current.clear();
     setCambio('');
@@ -667,6 +673,9 @@ function Main({
         return { id: e.id, name: e.name, src: e.src };
       });
     }
+    // Canal anterior: el reproductor de Android vuelve a él con ◀ (o la tecla de canal anterior).
+    const previo = m.live && slash < 0 ? anterior : null;
+    if (previo && !list.some((x) => x.id === previo.id)) list.push({ id: previo.id, name: previo.name, src: previo.src });
     const start = Math.max(0, list.findIndex((x) => x.id === m.id));
     Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
       .then((urls) => {
@@ -679,6 +688,7 @@ function Main({
           const u = urls[i];
           if (!u) return;
           if (i === start) r.start = r.items.length;
+          if (previo && x.id === previo.id) r.anterior = r.items.length;
           r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
         });
         if (!urls[start]) throw new Error('missing');
@@ -700,8 +710,9 @@ function Main({
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
       const ch = items.find((x) => x.id === c.last);
+      const antes = !ch && anterior && anterior.id === c.last ? anterior : null;
       const ep = slash >= 0 && open ? open.episodes.find((e) => `${open.series.id}/${e.id}` === c.last) : undefined;
-      const next = ch ? channelMedia(ch) : ep && open ? episodeMedia(open.series, ep) : null;
+      const next = ch ? channelMedia(ch) : antes ? antes : ep && open ? episodeMedia(open.series, ep) : null;
       if (next) {
         launched.current = next;
         setCurrent(next);
@@ -814,6 +825,16 @@ function Main({
     setCurrent(channelMedia(ch));
   }, [setCurrent]);
 
+  const irAnterior = useCallback(() => {
+    if (!anterior) return;
+    window.clearTimeout(zapTimer.current);
+    pendingRef.current = null;
+    setPending(null);
+    probados.current.clear();
+    setCambio('');
+    setCurrent(anterior);
+  }, [anterior, setCurrent]);
+
   // Cambia al canal anterior o siguiente de la lista que se está viendo (la categoría elegida).
   const zap = useCallback(
     (step: number) => {
@@ -893,14 +914,22 @@ function Main({
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const step = channelStep(e);
-      if (!step || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
+      const atras = esCanalAnterior(e) || e.key === 'Backspace';
+      if ((!step && !atras) || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
+      if (atras) {
+        // Retroceso (o la tecla de canal anterior del mando): vuelve al canal de antes.
+        if (!anterior) return;
+        e.preventDefault();
+        irAnterior();
+        return;
+      }
       if (section !== 'live' || (current && !current.live)) return;
       e.preventDefault();
       zap(step);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, channelKey, zap, section, current]);
+  }, [tv, mini, channelKey, zap, section, current, anterior, irAnterior]);
 
   useEffect(() => {
     if (!tv || mini) return;
@@ -947,6 +976,7 @@ function Main({
       }
       if (watching && !dialog) {
         if (dir === 'up' || dir === 'down' || step) zap(step || (dir === 'up' ? -1 : 1));
+        else if ((dir === 'left' || esCanalAnterior(e)) && anterior) irAnterior();
         else if (dir || isOk(e) || isBack(e)) {
           flushPending();
           setWatching(false);
@@ -993,7 +1023,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
+  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome, anterior, irAnterior]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
@@ -1090,6 +1120,15 @@ function Main({
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
+          </button>
+        )}
+        {liveCurrent && anterior && !nativo && (
+          <button
+            className="ghost anterior-btn"
+            title={t('Volver a «{name}», el canal que veías antes', { name: anterior.name })}
+            onClick={irAnterior}
+          >
+            {t('↺ Canal anterior')}
           </button>
         )}
         {liveCurrent && (
@@ -1239,7 +1278,11 @@ function Main({
                 <b>{t('Después')}</b> {hhmm(air.next.start)} {air.next.title}
               </p>
             )}
-            <span>{t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}</span>
+            <span>
+              {anterior
+                ? t('▲▼ cambiar de canal · ◀ volver a {name} · 0-9 ir a un número · OK lista de canales', { name: anterior.name })
+                : t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}
+            </span>
           </div>
         )}
         {watching && !nativo && current && !current.live && !upNext && (

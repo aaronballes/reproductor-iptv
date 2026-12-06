@@ -116,6 +116,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=Canal Dos');
   check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
     (await plays(admin)) && (await admin.locator('.player-msg.busy').count()) === 0);
+  // Canal anterior: como el botón de la tele, salta entre los dos últimos canales.
+  const tituloAnterior = await admin.getAttribute('header .anterior-btn', 'title').catch(() => '');
+  await admin.click('header .anterior-btn');
+  const enAnterior = await admin.waitForFunction(() => /Canal Uno HD/.test(document.querySelector('header .now').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+  await plays(admin);
+  await admin.keyboard.press('Backspace');
+  check('canal anterior: el botón salta al canal de antes y Retroceso vuelve, como en la tele',
+    /Canal Uno HD/.test(tituloAnterior) && enAnterior
+    && await admin.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now').textContent), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(admin)));
   // Mini reproductor: fuera de la lista el canal sigue en pequeño.
   let abiertos = 0;
   const cuentaStream = (r) => /\/api\/stream\//.test(r.url()) && abiertos++;
@@ -679,6 +689,15 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-viendo.png` });
   await press('PageDown');
   check('tele: la tecla de canal + / - también cambia', (await tv.textContent('.osd strong')) === 'Canal TS');
+  await tv.waitForTimeout(900);
+  const ayudaAnterior = await tv.textContent('.osd');
+  await press('ArrowLeft');
+  const alAnterior = await tv.textContent('.osd strong');
+  await tv.waitForTimeout(300);
+  await press('ArrowLeft');
+  check('canal anterior: viendo la tele, ◀ salta al canal de antes y otra vez ◀ vuelve',
+    /◀ volver a Canal HLS/.test(ayudaAnterior) && alAnterior === 'Canal HLS' && (await tv.textContent('.osd strong')) === 'Canal TS'
+    && (await watching()) && (await plays(tv)));
   await press('Enter');
   check('tele: OK vuelve a la lista con el foco en el canal actual', !(await watching()) && (await focused()) === 'channel:Canal TS');
   await press('ArrowRight');

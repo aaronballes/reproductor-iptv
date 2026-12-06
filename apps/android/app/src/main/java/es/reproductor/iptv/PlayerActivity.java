@@ -97,6 +97,8 @@ public class PlayerActivity extends Activity {
     /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
     private int actual;
     private int elegido;
+    /** Canal que se veía antes del actual (◀ o la tecla de canal anterior vuelve a él), o -1. */
+    private int previo = -1;
     private int reintentos;
     /** El canal actual ya se ha llegado a ver (si no, aún se está intentando abrir). */
     private boolean visto;
@@ -127,6 +129,7 @@ public class PlayerActivity extends Activity {
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
         if (elegido != actual) {
+            previo = actual;
             actual = elegido;
             abrirCanal();
         }
@@ -146,6 +149,8 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
             actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
             startAt = datos.optInt("startAt");
+            int antes = datos.optInt("anterior", -1);
+            if (antes >= 0 && antes < items.size() && antes != actual) previo = antes;
             if (!datos.optString("voz").isEmpty()) voz = datos.optString("voz");
             subtitulos = datos.optString("subtitulos");
             long apagarEn = datos.optLong("apagarEn");
@@ -173,6 +178,11 @@ public class PlayerActivity extends Activity {
                     if (!live || e1 == null || items.size() < 2) return false;
                     float dy = e2.getY() - e1.getY();
                     float dx = e2.getX() - e1.getX();
+                    // Deslizar hacia la derecha: el canal que se veía antes.
+                    if (dx > dp(80) && Math.abs(dx) > Math.abs(dy) * 1.5f && previo >= 0) {
+                        irAlAnterior();
+                        return true;
+                    }
                     if (Math.abs(dy) < dp(60) || Math.abs(dy) < Math.abs(dx) * 1.5f) return false;
                     cambiarCanal(dy < 0 ? 1 : -1);
                     return true;
@@ -283,7 +293,9 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
-                : tactil ? "Desliza hacia arriba o abajo para cambiar de canal"
+                : tactil ? (previo >= 0 ? "Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior"
+                        : "Desliza hacia arriba o abajo para cambiar de canal")
+                : previo >= 0 ? "▲▼ cambiar de canal · ◀ canal anterior · OK opciones · Atrás volver"
                 : "▲▼ cambiar de canal · OK opciones · Atrás volver";
         mostrarRotulo(it.name, ayuda, 4000);
     }
@@ -295,6 +307,17 @@ public class PlayerActivity extends Activity {
         mostrarRotulo(items.get(elegido).name, "", 4000);
         handler.removeCallbacks(abrirElegido);
         handler.postDelayed(abrirElegido, 600);
+    }
+
+    /** Vuelve al canal que se veía antes, como el botón de la tele (y otra vez, al de después). */
+    private void irAlAnterior() {
+        if (previo < 0 || previo >= items.size()) return;
+        handler.removeCallbacks(abrirElegido);
+        int ahora = actual;
+        actual = previo;
+        elegido = previo;
+        previo = ahora;
+        abrirCanal();
     }
 
     private void mostrarRotulo(String titulo, String ayuda, int ms) {
@@ -475,6 +498,11 @@ public class PlayerActivity extends Activity {
             boolean abajo = key == KeyEvent.KEYCODE_CHANNEL_DOWN || (!controles && key == KeyEvent.KEYCODE_DPAD_DOWN);
             if (arriba || abajo) {
                 if (down) cambiarCanal(arriba ? -1 : 1);
+                return true;
+            }
+            boolean anterior = key == KeyEvent.KEYCODE_LAST_CHANNEL || (!controles && key == KeyEvent.KEYCODE_DPAD_LEFT);
+            if (anterior && previo >= 0) {
+                if (down && e.getRepeatCount() == 0) irAlAnterior();
                 return true;
             }
         } else if (!controles && player != null) {
