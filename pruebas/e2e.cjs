@@ -354,6 +354,42 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await perf.waitForSelector('.home-tile');
   await perfCtx.close();
 
+  // --- Móvil y tableta: todo cabe a lo ancho y se toca bien con el dedo ---
+  const movilCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const movil = await movilCtx.newPage();
+  movil.on('pageerror', (e) => errors.push(String(e)));
+  const sinDesbordar = () => movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  await movil.goto(XTREAM);
+  await movil.waitForSelector('.home-tile');
+  const tiles = await movil.locator('.home-tile').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+  check('móvil: el inicio cabe a lo ancho, con los recuadros de dos en dos', (await sinDesbordar()) && tiles.every((w) => w > 120 && w < 195));
+  if (process.env.CAPTURAS) await movil.screenshot({ path: `${process.env.CAPTURAS}/movil-inicio.png` });
+  await movil.tap('.home-tile >> text=TV en directo');
+  await movil.waitForSelector('.channels li');
+  const alto = await movil.locator('.channels .channel').first().evaluate((e) => e.getBoundingClientRect().height);
+  const estrella = await movil.locator('.channels .fav').first().evaluate((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); });
+  check('móvil: la lista no se sale de la pantalla y los canales y la estrella se tocan bien con el dedo',
+    (await sinDesbordar()) && alto >= 44 && estrella >= 40);
+  await movil.tap('.channels >> text=Canal Dos');
+  check('móvil: tocando un canal se ve encima de la lista', (await plays(movil))
+    && await movil.evaluate(() => document.querySelector('.player').getBoundingClientRect().bottom <= document.querySelector('aside').getBoundingClientRect().top + 1));
+  const fuente = await movil.locator('aside input[type=search]').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  check('móvil: los cuadros de texto no hacen que el móvil amplíe la página al escribir', fuente >= 16);
+  if (process.env.CAPTURAS) await movil.screenshot({ path: `${process.env.CAPTURAS}/movil-lista.png` });
+  await movil.tap('header >> text=← Inicio');
+  await movil.tap('.home-search');
+  await movil.fill('.buscar input[type=search]', 'prueba');
+  await movil.waitForSelector('.buscar-grupo');
+  check('móvil: el buscador también cabe a lo ancho', await sinDesbordar());
+  await movilCtx.close();
+  const tableta = await open(XTREAM, { width: 1024, height: 768 }, { hasTouch: true, isMobile: true });
+  await entrar(tableta);
+  check('tableta: en horizontal, vídeo y lista lado a lado sin salirse',
+    await tableta.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.querySelector('aside').getBoundingClientRect().left > document.querySelector('.player').getBoundingClientRect().left));
+  if (process.env.CAPTURAS) await tableta.screenshot({ path: `${process.env.CAPTURAS}/tableta.png` });
+  await tableta.close();
+
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
   await admin.fill('input[type=search]', '');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
@@ -855,6 +891,51 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
   await tele.close();
+
+  // --- La misma app en un móvil o una tableta Android: con el dedo, sin modo tele ---
+  const appMovil = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })).newPage();
+  appMovil.on('pageerror', (e) => errors.push(String(e)));
+  await appMovil.addInitScript(() => {
+    window.__reproducido = [];
+    window.IPTVNativo = {
+      reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+      actualizacion: () => '',
+      actualizar: () => {},
+      esTele: () => false,
+    };
+    window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
+    localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+  });
+  await appMovil.route('**/nativo/get?**', async (route) => {
+    const u = new URL(route.request().url()).searchParams.get('u');
+    try {
+      const res = await fetch(u);
+      let body = Buffer.from(await res.arrayBuffer());
+      if (body[0] === 0x1f && body[1] === 0x8b) body = zlib.gunzipSync(body);
+      await route.fulfill({ status: res.status, body, headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream' } });
+    } catch {
+      await route.fulfill({ status: 502, body: '', headers: { 'x-nativo': 'sin-conexion' } });
+    }
+  });
+  await appMovil.goto(M3U);
+  await appMovil.waitForSelector('.acceso input[name=usuario]');
+  check('app en el móvil: la entrada se ve a tamaño normal, sin modo tele',
+    !(await appMovil.evaluate(() => document.documentElement.classList.contains('tv'))));
+  await appMovil.fill('.acceso input[name=usuario]', 'Prueba');
+  await appMovil.fill('.acceso input[name=clave]', 'clave-de-prueba');
+  await appMovil.tap('.acceso button[type=submit]');
+  await appMovil.waitForSelector('.home-tile');
+  check('app en el móvil: el inicio cabe a lo ancho y no está en modo tele',
+    await appMovil.evaluate(() => !document.documentElement.classList.contains('tv') && document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await appMovil.tap('.home-tile >> text=TV en directo');
+  await appMovil.waitForSelector('.channels li');
+  check('app en el móvil: explica que se toca para ver', /Toca un canal/.test(await appMovil.textContent('.nativo-card')));
+  await appMovil.tap('.channels >> text=Canal Dos');
+  const enMovil = await appMovil.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
+  check('app en el móvil: tocar un canal lo abre en el reproductor de Android con la lista para cambiar de canal',
+    Boolean(enMovil && enMovil.live && enMovil.items.length === 3 && enMovil.items[enMovil.start].name === 'Canal Dos'));
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
+  await appMovil.close();
 
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);

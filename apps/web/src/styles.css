@@ -720,3 +720,64 @@ html.tv .perfil-card:focus .perfil-sub { color: var(--on-accent); }
 .perfil-acciones { display: flex; flex-wrap: wrap; align-items: center; }
 .perfil-acciones > * { margin: 0.25rem 0.5rem 0.25rem 0; }
 button.peligro { background: var(--warn); color: #1a1000; }
+
+/* ---- Móvil y tableta: con el dedo ---- */
+
+/* Pantallas con muesca (app instalada a pantalla completa). Las teles antiguas ignoran env(). */
+#root {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Controles grandes para el dedo (solo con pantalla táctil). */
+@media (pointer: coarse) {
+  html:not(.tv) .channel { min-height: 3.4rem; }
+  html:not(.tv) .fav { padding: 0.9rem 0.8rem; color: var(--muted); }
+  html:not(.tv) .fav.on { color: #ffd166; }
+  html:not(.tv) button.ghost { padding: 0.6rem 0.75rem; }
+  html:not(.tv) select { padding: 0.75rem 0.8rem; }
+  html:not(.tv) .channels { -webkit-overflow-scrolling: touch; }
+  html:not(.tv) .home-row-items { -webkit-overflow-scrolling: touch; }
+  /* Sin ratón no hay "pasar por encima": no se queda marcado lo último que se tocó. */
+  html:not(.tv) .channels li:hover { background: none; }
+  html:not(.tv) .channels li.active:hover { background: #1d2a40; }
+}
+
+@media (max-width: 800px) {
+  /* Cabecera: los botones se desplazan de lado en vez de apretarse. */
+  html:not(.tv) header {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-top: calc(0.5rem + env(safe-area-inset-top));
+  }
+  html:not(.tv) header > * { flex: none; white-space: nowrap; }
+  html:not(.tv) header .now { flex: 1 1 auto; min-width: 2rem; }
+  html:not(.tv) .perfil-btn-nombre,
+  html:not(.tv) header .brand-logo { display: none; }
+  html:not(.tv) .perfil-btn .avatar { margin-right: 0; }
+  /* 16 px como mínimo: así el móvil no amplía la página al escribir. */
+  html:not(.tv) input,
+  html:not(.tv) select { font-size: 16px; }
+  /* En la app de Android el vídeo se ve aparte: el recuadro de información, más bajo. */
+  html:not(.tv) .player.nativo-info { height: auto; min-height: 9rem; padding: 1rem 0; }
+  html:not(.tv) .nativo-name { font-size: 1.4rem; }
+  html:not(.tv) .nativo-hint { margin-top: 0.8rem; }
+}
+
+@media (max-width: 40rem) {
+  .home h1 { margin: 1rem 1rem 0.75rem; font-size: 1.4rem; }
+  .home-top .home-search,
+  .home-top .home-volver { width: 100%; max-width: none; margin: 0.25rem 0; }
+  .home-tiles { padding: 0 1%; }
+  .home-tile { height: 7.5rem; padding: 0.8rem; }
+  .home-icon { top: 0.75rem; left: 0.75rem; width: 2.2rem; height: 2.2rem; }
+  .home-label { font-size: 1.1rem; }
+  .home-tile .home-text { display: none; }
+  .home-row { padding: 0 0.75rem; margin-top: 1rem; }
+  .home-card { width: 8.5rem; padding: 0.6rem; margin-right: 0.6rem; }
+  .perfil-card { width: 8rem; margin: 0.5rem; }
+  .perfil-card .avatar { width: 4.8rem; height: 4.8rem; line-height: 4.8rem; font-size: 2rem; }
+  .perfil-card.nuevo .avatar { line-height: 4.55rem; }
+  .buscar h1 { margin-top: 1rem; }
+}

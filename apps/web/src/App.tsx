@@ -954,12 +954,16 @@ function Main({
                     )}
                   </div>
                 )}
-                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+                <p className="nativo-hint">{tv
+                    ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
+                    : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
               </div>
             ) : (
               <div className="nativo-card">
                 <strong className="nativo-name">{t('¿Qué te apetece ver?')}</strong>
-                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+                <p className="nativo-hint">{tv
+                    ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
+                    : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
               </div>
             )}
           </div>
@@ -1001,7 +1005,7 @@ function Main({
             {typed ? <strong>{typed}</strong> : zapMsg || (pending ? pending.name : '')}
           </div>
         )}
-        {watching && current && current.live && (
+        {watching && !nativo && current && current.live && (
           <div className="osd" key={pending ? pending.id : current.id}>
             <strong>{pending ? pending.name : current.name}</strong>
             {air.live && (
@@ -1020,7 +1024,7 @@ function Main({
             <span>{t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}</span>
           </div>
         )}
-        {watching && current && !current.live && !upNext && (
+        {watching && !nativo && current && !current.live && !upNext && (
           <div className="osd" key={`${current.id}-${osdTick}`}>
             <strong>{current.name}</strong>
             {video && player.current && (

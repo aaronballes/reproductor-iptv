@@ -132,7 +132,7 @@ export function Home({
             {t('Instalar app')}
           </button>
         )}
-        {/* La app de Fire TV siempre va con mando. */}
+        {/* En la app lo decide el aparato (Fire TV con mando; móvil o tableta con el dedo). */}
         {!nativo && (
           <button
             className="ghost"
@@ -156,7 +156,7 @@ export function Home({
             {nueva.estado === 'disponible'
               ? t('Hay una versión nueva de la app ({v}).', { v: nueva.version })
               : nueva.estado === 'descargando'
-                ? t('Descargando la versión nueva… Cuando termine, el Fire TV te pedirá confirmar la instalación.')
+                ? t('Descargando la versión nueva… Cuando termine, el aparato te pedirá confirmar la instalación.')
                 : nueva.mensaje}
           </span>
           {nueva.estado !== 'descargando' && (

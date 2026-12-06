@@ -32,8 +32,10 @@
             </intent-filter>
         </activity>
 
+        <!-- En móviles y tabletas el vídeo se ve en horizontal (en la tele no cambia nada). -->
         <activity
             android:name=".PlayerActivity"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false" />
     </application>
