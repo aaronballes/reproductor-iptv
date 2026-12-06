@@ -174,14 +174,14 @@ const server = http.createServer((req, res) => {
     }
     if (action === 'get_vod_streams') {
       return res.end(JSON.stringify([
-        { stream_id: 201, name: 'Película de Prueba', stream_icon: '', category_id: '10', container_extension: 'mp4' },
+        { stream_id: 201, name: 'Película de Prueba', stream_icon: '', category_id: '10', container_extension: 'mp4', added: '1764930000' },
       ]));
     }
     if (action === 'get_series_categories') {
       return res.end(JSON.stringify([{ category_id: '20', category_name: 'Dramas' }]));
     }
     if (action === 'get_series') {
-      return res.end(JSON.stringify([{ series_id: 7, name: 'Serie de Prueba', cover: '', category_id: '20' }]));
+      return res.end(JSON.stringify([{ series_id: 7, name: 'Serie de Prueba', cover: '', category_id: '20', last_modified: '1764940000' }]));
     }
     if (action === 'get_series_info' && u.searchParams.get('series_id') === '7') {
       return res.end(JSON.stringify({

@@ -60,10 +60,12 @@ export interface Channel {
   seriesId?: string;
   /** Series de una lista M3U: los capítulos vienen ya en la lista. */
   episodes?: Episode[];
+  /** Películas y series de Xtream: cuándo las añadió el proveedor (segundos desde 1970). */
+  added?: number;
 }
 
 /** Lo que se enseña de un canal: sin direcciones ni datos internos. */
-export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind'>;
+export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind' | 'added'>;
 
 type Item = Omit<Channel, 'id'>;
 
@@ -254,6 +256,12 @@ export function connectionsOf(info: any): { active: number; max: number } | null
   return { active, max };
 }
 
+/** Fecha de alta que da Xtream (segundos, en número o texto), o undefined si no la da. */
+const fecha = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+};
+
 async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
   const [live, movies, series, ext] = await Promise.all([
     xtreamList(src, get, 'get_live_categories', 'get_live_streams', true),
@@ -281,6 +289,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
         section: 'movie' as const,
         kind: kindOf(url),
         url,
+        added: fecha(s.added),
       };
     }),
     ...series.map(({ s, category }) => ({
@@ -291,6 +300,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
       kind: 'file' as const,
       url: '',
       seriesId: String(s.series_id),
+      added: fecha(s.last_modified),
     })),
   ];
 }
@@ -368,6 +378,8 @@ export interface ChannelQuery {
   ids?: string;
   offset?: string;
   limit?: string;
+  /** «nuevos»: solo lo que tiene fecha de alta, lo último que añadió el proveedor primero. */
+  orden?: string;
 }
 
 export const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
@@ -408,12 +420,15 @@ export function findChannels(c: Catalog, query: ChannelQuery): { total: number; 
       return words.every((w) => name.includes(w));
     });
   }
+  if (query.orden === 'nuevos') list = list.filter((ch) => ch.added).sort((a, b) => b.added! - a.added!);
 
   return {
     total: list.length,
     // La URL real no se enseña.
     items: list
       .slice(offset, offset + limit)
-      .map(({ id, name, logo, category: cat, section: sec, kind }) => ({ id, name, logo, category: cat, section: sec, kind })),
+      .map(({ id, name, logo, category: cat, section: sec, kind, added }) =>
+        added ? { id, name, logo, category: cat, section: sec, kind, added } : { id, name, logo, category: cat, section: sec, kind },
+      ),
   };
 }

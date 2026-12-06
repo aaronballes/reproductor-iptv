@@ -37,6 +37,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('inicio: al abrir se ven TV en directo, Series, Películas y Enlace, sin pedir usuario ni contraseña',
     (await admin.locator('.home-tile .home-label').allTextContents()).join('|') === 'TV en directo|Series|Películas|Enlace'
     && (await admin.locator('input[type=password]').count()) === 0);
+  check('novedades: el inicio enseña las películas y series que acaba de añadir el proveedor, con la fecha',
+    await admin.waitForFunction(() => {
+      const fila = (n) => [...document.querySelectorAll('.home-novedades')].find((r) => r.querySelector('h2').textContent === n);
+      const p = fila('Películas nuevas');
+      const s = fila('Series nuevas');
+      return p && s && /Película de Prueba/.test(p.textContent) && /Añadida el 5 dic/.test(p.textContent) && /Serie de Prueba/.test(s.textContent);
+    }, null, { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('.home-novedades .home-card >> text=Serie de Prueba');
+  check('novedades: al elegir una serie nueva se abren sus capítulos',
+    await admin.waitForSelector('.series-head >> text=Serie de Prueba', { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Cerrar', { timeout: 1000 }).catch(() => {});
   await admin.click('.home-tile >> text=Enlace');
   await admin.waitForSelector('dialog input[type=password]');
   check('enlace: pide la contraseña de administrador antes de enseñar los datos del proveedor',
@@ -496,6 +508,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await libre.waitForSelector('dialog >> text=necesita una contraseña de administrador').then(() => true, () => false)
     && (await libre.locator('dialog input').count()) === 0);
   await libre.click('dialog >> text=Cerrar');
+  check('novedades: si la lista no dice cuándo se añadió cada cosa (M3U), no salen filas de novedades',
+    (await libre.locator('.home-novedades').count()) === 0);
   await entrar(libre);
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));

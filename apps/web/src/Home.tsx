@@ -94,6 +94,19 @@ export function Home({
   const [progreso] = useState(() => leer<Record<string, Progress>>(clave('progress'), {}));
   const ultimo = recientes.find((m) => m.live);
   const [favoritos, setFavoritos] = useState<Channel[]>([]);
+  // Novedades: lo último que ha añadido el proveedor (si dice cuándo, como Xtream).
+  const [nuevas, setNuevas] = useState<{ movie: Channel[]; series: Channel[] }>({ movie: [], series: [] });
+  useEffect(() => {
+    let stale = false;
+    const pedir = (section: Section) =>
+      api.channels({ section, orden: 'nuevos', limit: 15 }).then((r) => r.items, () => [] as Channel[]);
+    Promise.all([pedir('movie'), pedir('series')]).then(([movie, series]) => {
+      if (!stale) setNuevas({ movie, series });
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
   useEffect(() => {
     const ids = leer<string[]>(clave('favs'), []);
     if (!ids.length) return;
@@ -223,6 +236,12 @@ export function Home({
           </div>
         </section>
       )}
+      {nuevas.movie.length > 0 && (
+        <FilaNovedades titulo={t('Películas nuevas')} items={nuevas.movie} onOpen={onOpenChannel} />
+      )}
+      {nuevas.series.length > 0 && (
+        <FilaNovedades titulo={t('Series nuevas')} items={nuevas.series} onOpen={onOpenChannel} />
+      )}
       {favoritos.length > 0 && (
         <section className="home-row">
           <h2>{t('Favoritos')}</h2>
@@ -241,6 +260,33 @@ export function Home({
       )}
       {tv && <p className="hint">{t('◀▶▲▼ moverse · OK entrar')}</p>}
     </div>
+  );
+}
+
+/** Día en que el proveedor añadió algo: «5 dic.». */
+const diaDe = (segundos: number) => {
+  try {
+    return new Date(segundos * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  } catch {
+    return '';
+  }
+};
+
+/** Fila del inicio con lo último que ha añadido el proveedor. */
+function FilaNovedades({ titulo, items, onOpen }: { titulo: string; items: Channel[]; onOpen: (ch: Channel) => void }) {
+  return (
+    <section className="home-row home-novedades">
+      <h2>{titulo}</h2>
+      <div className="home-row-items">
+        {items.map((ch) => (
+          <button key={ch.id} className="home-card" onClick={() => onOpen(ch)}>
+            <Logo name={ch.name} logo={ch.logo} />
+            <span className="home-card-name">{ch.name}</span>
+            <span className="home-card-sub">{ch.added ? t('Añadida el {dia}', { dia: diaDe(ch.added) }) : ch.category}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
