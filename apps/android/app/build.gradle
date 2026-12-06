@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Número de versión: el de la compilación en GitHub (cada APK nuevo es mayor que el anterior).
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'es.reproductor.iptv'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'es.reproductor.iptv'
+        // Fire OS 5 (los Fire TV más antiguos) es Android 5.1.
+        minSdk 22
+        targetSdk 34
+        versionCode build
+        versionName "1.${build}"
+    }
+
+    // Firma fija para que cada versión nueva se instale encima de la anterior sin borrar nada.
+    // No protege ningún dato: solo identifica la app ante Android.
+    signingConfigs {
+        firma {
+            storeFile file('firma.jks')
+            storePassword 'reproductor-iptv'
+            keyAlias 'iptv'
+            keyPassword 'reproductor-iptv'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.firma
+        }
+        debug {
+            signingConfig signingConfigs.firma
+        }
+    }
+
+    // La interfaz es la misma que la de la web: se copia ya compilada (npm run build).
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../web/dist']
+        }
+    }
+
+    // Las comprobaciones de Google Play no aplican: la app se instala a mano con Downloader.
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
+    implementation 'androidx.media3:media3-ui:1.5.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

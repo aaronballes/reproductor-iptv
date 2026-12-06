@@ -1,0 +1,313 @@
+// App de Fire TV: la misma interfaz va dentro de una app de Android que habla directamente con el
+// proveedor desde el propio aparato, sin servidor. Aquí está lo que en la web hace el servidor:
+// los datos del proveedor se guardan en el aparato y la lista se lee con el mismo código
+// (catalogo.ts y xmltv.ts). El vídeo lo pone el reproductor de Android.
+
+import {
+  connectionsOf,
+  findChannels,
+  loadCatalog,
+  parseJson,
+  publicSource,
+  readSourceInput,
+  sectionOf,
+  SourceError,
+  xtreamApi,
+  xtreamEpisodes,
+  type Catalog,
+  type Channel,
+  type Episode,
+  type Source,
+} from '../../server/src/catalogo';
+import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
+
+/** Lo que la app de Android pone a disposición de la página. */
+interface Puente {
+  /** Abre el reproductor de Android con una lista (JSON de Reproduccion). */
+  reproducir(json: string): void;
+}
+
+declare global {
+  interface Window {
+    IPTVNativo?: Puente;
+    /** La app avisa al cerrar el reproductor (JSON de Cierre). */
+    iptvNativoCerrado?: (json: string) => void;
+    /** La app pregunta qué hacer con el botón "atrás" del mando: true si lo gestiona la página. */
+    iptvAtras?: () => boolean;
+  }
+}
+
+/** ¿Estamos dentro de la app de Fire TV? */
+export const nativo = typeof window !== 'undefined' && Boolean(window.IPTVNativo);
+
+// ---------- Descargas a través de la app (sin CORS: las hace Android) ----------
+
+const SIN_CONEXION = 'No se ha podido conectar con el proveedor. Revisa la dirección del servidor y la conexión a internet de este aparato.';
+
+async function pedir(url: string, ms: number): Promise<Response> {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = window.setTimeout(() => ctrl?.abort(), ms);
+  let res: Response;
+  try {
+    res = await fetch(`/nativo/get?u=${encodeURIComponent(url)}`, { signal: ctrl?.signal });
+  } catch {
+    throw new Error(SIN_CONEXION);
+  } finally {
+    window.clearTimeout(timer);
+  }
+  if (res.headers.get('x-nativo') === 'sin-conexion') throw new Error(SIN_CONEXION);
+  if (!res.ok) {
+    throw new Error(`El proveedor ha respondido con un error (${res.status}). Revisa los datos o inténtalo más tarde.`);
+  }
+  return res;
+}
+
+const getText = async (url: string) => (await pedir(url, 60_000)).text();
+
+/** La guía puede ser enorme: se lee por trozos. La app ya la descomprime si viene en .gz. */
+async function* trozos(url: string): AsyncIterable<string> {
+  const res = await pedir(url, 5 * 60_000);
+  const reader = res.body && typeof TextDecoder === 'function' ? res.body.getReader() : null;
+  if (!reader) {
+    yield await res.text();
+    return;
+  }
+  const dec = new TextDecoder('utf-8');
+  for (;;) {
+    const r = await reader.read();
+    if (r.done) break;
+    yield dec.decode(r.value, { stream: true });
+  }
+  yield dec.decode();
+}
+
+// ---------- Proveedor guardado en este aparato ----------
+
+const FUENTE = 'iptv.fuente';
+const REFRESCO = 12 * 3_600_000;
+
+const vacia: Source = { kind: 'm3u', host: '', user: '', pass: '', m3u: '' };
+
+function fuente(): Source {
+  try {
+    const s = JSON.parse(localStorage.getItem(FUENTE) || 'null');
+    if (s && (s.kind === 'xtream' || s.kind === 'm3u')) return { ...vacia, ...s };
+  } catch {
+    // Sin datos guardados.
+  }
+  return vacia;
+}
+
+let catalogo: Catalog | null = null;
+let cargando: Promise<Catalog> | null = null;
+let guia: Guide | null = null;
+let cargandoGuia: Promise<Guide | null> | null = null;
+let falloGuia = 0;
+const capitulos = new Map<string, Episode[]>();
+
+function olvidar() {
+  catalogo = null;
+  cargando = null;
+  guia = null;
+  cargandoGuia = null;
+  falloGuia = 0;
+  capitulos.clear();
+}
+
+async function lista(force = false): Promise<Catalog> {
+  if (!force && catalogo && Date.now() - catalogo.loadedAt < REFRESCO) return catalogo;
+  if (!cargando) {
+    const p = loadCatalog(fuente(), getText)
+      .then((c) => {
+        capitulos.clear();
+        return (catalogo = c);
+      })
+      .finally(() => {
+        if (cargando === p) cargando = null;
+      });
+    cargando = p;
+  }
+  try {
+    return await cargando;
+  } catch (err) {
+    // Si falla una recarga, se sigue con la lista anterior.
+    if (catalogo && !force) return catalogo;
+    throw err;
+  }
+}
+
+async function laGuia(c: Catalog): Promise<Guide | null> {
+  if (!c.epgUrl) return null;
+  if (guia && guia.url === c.epgUrl && Date.now() - guia.loadedAt < REFRESCO) return guia;
+  if (Date.now() - falloGuia < 10 * 60_000) return guia;
+  if (!cargandoGuia) {
+    const url = c.epgUrl;
+    cargandoGuia = parseXmltv(trozos(url))
+      .then(({ byId, byName }) => (guia = { url, byId, byName, loadedAt: Date.now() }))
+      .catch(() => {
+        falloGuia = Date.now();
+        return guia;
+      })
+      .finally(() => (cargandoGuia = null));
+  }
+  return cargandoGuia;
+}
+
+async function episodiosDe(serie: Channel): Promise<Episode[]> {
+  if (serie.episodes) return serie.episodes;
+  if (!serie.seriesId) return [];
+  const hit = capitulos.get(serie.id);
+  if (hit) return hit;
+  const eps = await xtreamEpisodes(fuente(), serie.seriesId, getText);
+  capitulos.set(serie.id, eps);
+  return eps;
+}
+
+// ---------- Las mismas rutas que el servidor, resueltas aquí ----------
+
+class Fallo extends Error {}
+
+async function ruta(method: string, path: string, body: any): Promise<unknown> {
+  const [p, qs] = path.split('?');
+  const q: Record<string, string> = {};
+  new URLSearchParams(qs || '').forEach((v, k) => (q[k] = v));
+  const parts = p.split('/').slice(2).map(decodeURIComponent); // ['channels'] o ['series', '5']
+
+  // En la app no hay cuentas: el aparato es de quien lo tiene en casa.
+  if (parts[0] === 'session') return { authRequired: false, admin: true };
+  if (parts[0] === 'login' || parts[0] === 'logout') return { ok: true };
+  if (parts[0] === 'users') throw new Fallo('En la app de la tele no hay cuentas de usuario.');
+
+  if (parts[0] === 'settings' && parts[1] === 'source') {
+    if (method === 'GET') return { source: publicSource(fuente()) };
+    const next = readSourceInput(body ?? {}, fuente());
+    let fresca: Catalog;
+    try {
+      fresca = await loadCatalog(next, getText);
+    } catch (err) {
+      throw new SourceError(`No se han guardado los cambios: ${(err as Error).message}`);
+    }
+    localStorage.setItem(FUENTE, JSON.stringify(next));
+    olvidar();
+    catalogo = fresca;
+    return { source: publicSource(next), total: fresca.channels.length };
+  }
+
+  if (parts[0] === 'refresh') {
+    const c = await lista(true);
+    guia = null;
+    void laGuia(c);
+    return { total: c.channels.length };
+  }
+
+  if (parts[0] === 'categories') {
+    const c = await lista();
+    const section = sectionOf(q.section);
+    return { total: c.totals[section], totals: c.totals, categories: c.categories[section], loadedAt: c.loadedAt };
+  }
+
+  if (parts[0] === 'channels') return findChannels(await lista(), q);
+
+  if (parts[0] === 'epg') {
+    const c = await lista().catch(() => null);
+    const g = c && (await laGuia(c));
+    const out: Record<string, unknown> = {};
+    if (!c || !g) return { available: false, guide: out };
+    const limit = Math.min(50, Math.max(1, Number(q.limit) || 2));
+    for (const id of (q.ids ?? '').split(',').filter(Boolean).slice(0, 500)) {
+      const ch = c.byId.get(id);
+      const list = ch && ch.section === 'live' ? upcoming(g, ch, limit) : [];
+      if (list.length) out[id] = list;
+    }
+    return { available: true, guide: out };
+  }
+
+  if (parts[0] === 'series' && parts.length === 2) {
+    const s = (await lista()).byId.get(parts[1]);
+    if (!s || s.section !== 'series') throw new Fallo('Serie no encontrada');
+    try {
+      return { episodes: (await episodiosDe(s)).map(({ url: _u, ...pub }) => pub) };
+    } catch {
+      throw new Fallo('No se pudieron cargar los capítulos de esta serie');
+    }
+  }
+
+  if (parts[0] === 'conexiones') {
+    const s = fuente();
+    const c = s.kind === 'xtream' && s.host ? connectionsOf(parseJson(await getText(xtreamApi(s, '')).catch(() => ''))) : null;
+    return { full: c !== null && c.active >= c.max, active: c?.active ?? null, max: c?.max ?? null };
+  }
+
+  // Voces y subtítulos los elige el reproductor de Android desde su propio menú.
+  if (parts[parts.length - 1] === 'audio') return { available: false, tracks: [], duration: 0 };
+
+  throw new Fallo('Esta opción no está disponible en la app de la tele.');
+}
+
+/** Hace en el propio aparato lo que en la web hace el servidor. Mismas respuestas, mismos errores. */
+export async function llamadaLocal<T>(path: string, init?: RequestInit): Promise<T> {
+  const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+  return (await ruta((init && init.method) || 'GET', path, body)) as T;
+}
+
+// ---------- Reproductor de Android ----------
+
+export interface Reproduccion {
+  /** En directo, ▲▼ cambian de canal; en capítulos, al acabar uno empieza el siguiente. */
+  live: boolean;
+  start: number;
+  /** Segundo por el que empezar el primero (seguir donde se dejó). */
+  startAt: number;
+  items: { id: string; name: string; url: string; hls: boolean }[];
+}
+
+/** Lo que cuenta la app al volver del reproductor: lo último que se vio y por dónde se quedó. */
+export interface Cierre {
+  last: string;
+  progress: { id: string; t: number; d: number; done: boolean }[];
+}
+
+/** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
+export async function direccion(src: string): Promise<{ url: string; hls: boolean } | null> {
+  const c = await lista();
+  const m = src.match(/^\/api\/(stream|series)\/([^/?]+)(?:\/([^/?]+))?/);
+  if (!m) return null;
+  const ch = c.byId.get(decodeURIComponent(m[2]));
+  if (!ch) return null;
+  if (m[1] === 'stream') return ch.section === 'series' ? null : { url: ch.url, hls: ch.kind === 'hls' };
+  const ep = (await episodiosDe(ch).catch(() => [])).find((e) => e.id === decodeURIComponent(m[3] ?? ''));
+  return ep ? { url: ep.url, hls: ep.kind === 'hls' } : null;
+}
+
+export function reproducir(r: Reproduccion) {
+  window.IPTVNativo?.reproducir(JSON.stringify(r));
+}
+
+/** Avisa cuando se cierra el reproductor de Android. */
+export function alCerrar(fn: (c: Cierre) => void) {
+  window.iptvNativoCerrado = (json: string) => {
+    const c = parseJson(json);
+    if (c && typeof c.last === 'string') fn({ last: c.last, progress: Array.isArray(c.progress) ? c.progress : [] });
+  };
+  return () => {
+    window.iptvNativoCerrado = undefined;
+  };
+}
+
+/**
+ * Botón "atrás" del mando: Android no se lo pasa a la página, así que la app pregunta aquí.
+ * Cierra un diálogo abierto o hace lo mismo que la tecla Escape; en el inicio sale de la app.
+ */
+export function iniciarAtras() {
+  window.iptvAtras = () => {
+    const dialog = document.querySelector('dialog[open]') as HTMLDialogElement | null;
+    if (dialog) {
+      dialog.close();
+      return true;
+    }
+    if (document.querySelector('.home')) return false;
+    const target = document.activeElement || document.body;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  };
+}

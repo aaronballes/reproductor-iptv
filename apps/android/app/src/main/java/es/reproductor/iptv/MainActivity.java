@@ -1,0 +1,134 @@
+package es.reproductor.iptv;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.WebViewAssetLoader;
+
+import org.json.JSONObject;
+
+/**
+ * Pantalla principal: la misma interfaz que la web, guardada dentro de la app.
+ * La página no tiene servidor: lo que necesita del proveedor lo pide a /nativo/get,
+ * que descarga la app desde este aparato (sin CORS y con la IP de casa).
+ */
+public class MainActivity extends Activity {
+    static final String HOST = "appassets.androidplatform.net";
+    private static final int REPRODUCTOR = 1;
+
+    private WebView web;
+    private WebViewAssetLoader assets;
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        setContentView(web);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        // Los logotipos de los canales suelen venir por http://.
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+        assets = new WebViewAssetLoader.Builder()
+                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                if ("/nativo/get".equals(u.getPath())) return Descarga.get(u.getQueryParameter("u"));
+                return assets.shouldInterceptRequest(u);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // La app solo muestra su propia interfaz.
+                return !HOST.equals(request.getUrl().getHost());
+            }
+        });
+        web.addJavascriptInterface(new Puente(), "IPTVNativo");
+        web.requestFocus();
+        if (saved != null) web.restoreState(saved);
+        else web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    /** Lo que la página puede pedir a la app. */
+    private class Puente {
+        @JavascriptInterface
+        public void reproducir(String json) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                i.putExtra(PlayerActivity.DATOS, json);
+                startActivityForResult(i, REPRODUCTOR);
+            });
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REPRODUCTOR) return;
+        String cierre = data != null ? data.getStringExtra(PlayerActivity.CIERRE) : null;
+        if (cierre == null) cierre = "{\"last\":\"\",\"progress\":[]}";
+        web.evaluateJavascript(
+                "window.iptvNativoCerrado && window.iptvNativoCerrado(" + JSONObject.quote(cierre) + ")", null);
+        web.requestFocus();
+    }
+
+    /** El botón "atrás" del mando no llega a la página: se le pregunta si lo gestiona ella. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                web.evaluateJavascript("window.iptvAtras ? window.iptvAtras() : false", v -> {
+                    if (!"true".equals(v)) finish();
+                });
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+}

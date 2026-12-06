@@ -9,12 +9,11 @@ import {
   getEpisodes,
   loadSourceSettings,
   publicSource,
-  SECTIONS,
   setSource,
   SourceError,
-  type Section,
   accountConnections,
 } from './source.js';
+import { findChannels, sectionOf, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
 import { probeAudio, readSubs, sendWithAudio, validSubKey } from './audio.js';
@@ -150,8 +149,6 @@ app.put<{ Body: Record<string, unknown> }>('/api/settings/source', async (req, r
   }
 });
 
-const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
-
 app.get<{ Querystring: { section?: string } }>('/api/categories', async (req, reply) => {
   try {
     const c = await getCatalog();
@@ -173,36 +170,12 @@ app.post('/api/refresh', async (_req, reply) => {
   }
 });
 
-app.get<{
-  Querystring: { section?: string; category?: string; q?: string; ids?: string; offset?: string; limit?: string };
-}>('/api/channels', async (req, reply) => {
-  let c;
+app.get<{ Querystring: ChannelQuery }>('/api/channels', async (req, reply) => {
   try {
-    c = await getCatalog();
+    return findChannels(await getCatalog(), req.query);
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
   }
-  const { category, ids } = req.query;
-  const section = sectionOf(req.query.section);
-  const q = (req.query.q ?? '').trim().toLowerCase();
-  const offset = Math.max(0, Number(req.query.offset) || 0);
-  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
-
-  let list = c.channels.filter((ch) => ch.section === section);
-  if (ids !== undefined) {
-    const wanted = new Set(ids.split(',').filter(Boolean));
-    list = list.filter((ch) => wanted.has(ch.id));
-  }
-  if (category) list = list.filter((ch) => ch.category === category);
-  if (q) list = list.filter((ch) => ch.name.toLowerCase().includes(q));
-
-  return {
-    total: list.length,
-    // La URL real no sale del servidor.
-    items: list
-      .slice(offset, offset + limit)
-      .map(({ url: _u, hlsUrl: _h, seriesId: _s, episodes: _e, epgId: _g, ...pub }) => pub),
-  };
 });
 
 // Guía de programación de varios canales: lo que se emite ahora y lo siguiente.

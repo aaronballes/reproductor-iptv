@@ -1,3 +1,5 @@
+import { nativo } from './nativo';
+
 // Botón «Instalar app»: Chrome (Android, Windows…) avisa con «beforeinstallprompt» cuando la
 // app se puede instalar. Guardamos ese aviso para lanzarlo al pulsar el botón.
 
@@ -22,7 +24,8 @@ export function startInstall() {
   });
   // Solo en la versión compilada y con conexión segura (HTTPS o localhost), que es donde
   // el navegador permite service workers.
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // La app de Fire TV ya lleva la interfaz dentro: no hace falta.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator && !nativo) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     });

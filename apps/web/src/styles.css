@@ -309,7 +309,8 @@ html.tv .prog-row:focus em { color: var(--on-accent); }
   html:not(.tv) main { flex-direction: column; }
   html:not(.tv) .player { flex: none; height: 56.25vw; }
   html:not(.tv) aside { width: auto; flex: 1 1 0; border-left: 0; border-top: 1px solid var(--line); }
-  html:not(.tv) header strong { display: none; }
+  html:not(.tv) header strong,
+  html:not(.tv) header .clock { display: none; }
 }
 
 /* ---- Modo tele ---- */
@@ -451,3 +452,97 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
 .upnext-actions { display: flex; }
 .upnext-actions button + button { margin-left: 0.5rem; }
 .upnext-hint { display: block; margin-top: 0.5rem; color: var(--muted); font-size: 0.8rem; }
+
+/* Entrada a la app de Fire TV */
+.acceso { display: flex; align-items: center; justify-content: center; min-height: 100%; padding: 2rem;
+  background: radial-gradient(ellipse at top, #1d2a44 0%, var(--bg) 70%); }
+.acceso-caja { width: 26rem; max-width: 100%; padding: 2.5rem 2.5rem 2rem; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5); }
+.acceso-logo { display: inline-block; width: 4.5rem; height: 4.5rem; line-height: 4.5rem; border-radius: 1.25rem;
+  background: var(--accent); color: var(--on-accent); font-size: 2rem; }
+.acceso h1 { margin: 1rem 0 0.25rem; font-size: 1.6rem; }
+.acceso-texto { margin: 0 0 1.5rem; color: var(--muted); }
+.acceso label { display: block; margin-top: 1rem; text-align: left; color: var(--muted); font-size: 0.9rem; }
+.acceso label input { display: block; width: 100%; margin-top: 0.35rem; padding: 0.7rem 0.8rem; font-size: 1.1rem; color: var(--text); }
+.acceso button { display: block; width: 100%; margin-top: 1.5rem; padding: 0.8rem; font-size: 1.1rem; }
+.acceso button[disabled] { opacity: 0.6; }
+.acceso .error { margin: 1rem 0 0; color: var(--warn); }
+
+/* ---- Aspecto: marca, reloj, inicio con dibujos, canales sin logotipo ---- */
+.brand { display: flex; align-items: center; flex: none; }
+.brand-logo {
+  display: inline-block;
+  width: 1.9rem;
+  height: 1.9rem;
+  margin-right: 0.6rem;
+  line-height: 1.9rem;
+  text-align: center;
+  border-radius: 0.55rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.9rem;
+}
+.clock { flex: none; margin-left: 1rem; font-size: 1.15rem; font-weight: 600; color: var(--text); }
+.home { background: radial-gradient(ellipse at top, #182339 0%, var(--bg) 65%); }
+.home h1 { margin-top: 3rem; font-size: 1.8rem; letter-spacing: 0.01em; }
+.home-tile {
+  position: relative;
+  height: 13rem;
+  overflow: hidden;
+  border-color: transparent;
+  box-shadow: 0 0.6rem 1.6rem rgba(0, 0, 0, 0.35);
+  -webkit-transition: -webkit-transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.home-tile-live,
+html.tv .home-tile-live:focus { background: linear-gradient(145deg, #2563eb 0%, #1e3a8a 100%); }
+.home-tile-series,
+html.tv .home-tile-series:focus { background: linear-gradient(145deg, #9333ea 0%, #4c1d95 100%); }
+.home-tile-movie,
+html.tv .home-tile-movie:focus { background: linear-gradient(145deg, #e11d48 0%, #7f1d1d 100%); }
+.home-tile-enlace,
+html.tv .home-tile-enlace:focus { background: linear-gradient(145deg, #334155 0%, #1e293b 100%); }
+.home-tile .home-text { color: rgba(255, 255, 255, 0.78); }
+.home-tile .home-label { color: #fff; }
+.home-icon { position: absolute; top: 1.1rem; left: 1.1rem; width: 3.2rem; height: 3.2rem; opacity: 0.95; }
+.home-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-tile:hover,
+.home-tile:focus { border-color: #fff; }
+html.tv .home-tile:focus {
+  color: #fff;
+  -webkit-transform: scale(1.06);
+  transform: scale(1.06);
+  box-shadow: 0 0 0 0.2rem #fff, 0 1rem 2.4rem rgba(0, 0, 0, 0.55);
+}
+html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
+.nologo {
+  display: inline-block;
+  line-height: 1.9rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: linear-gradient(145deg, #334155 0%, #1e293b 100%);
+}
+.nologo::before { content: attr(data-i); }
+
+/* App de Fire TV: en vez del vídeo, lo último que se vio y qué echan */
+.nativo-info { display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at top left, #182339 0%, #000 75%); }
+.nativo-card { width: 80%; max-width: 34rem; }
+.nativo-label { display: block; color: var(--accent); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.nativo-name { display: block; margin-top: 0.4rem; font-size: 2rem; line-height: 1.2; }
+.nativo-prog { margin-top: 1.2rem; }
+.nativo-now, .nativo-next { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nativo-now { font-size: 1.05rem; }
+.nativo-prog .bar { height: 0.3rem; margin: 0.5rem 0 0.7rem; }
+.nativo-next { color: var(--muted); }
+.nativo-hint { margin: 1.8rem 0 0; color: var(--muted); }

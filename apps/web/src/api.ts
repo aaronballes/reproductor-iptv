@@ -1,3 +1,5 @@
+import { llamadaLocal, nativo } from './nativo';
+
 export type Section = 'live' | 'movie' | 'series';
 export type Kind = 'hls' | 'mpegts' | 'file';
 
@@ -95,6 +97,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  // En la app de Fire TV no hay servidor: lo hace el propio aparato.
+  if (nativo) return llamadaLocal<T>(path, init);
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') throw new Unauthorized();

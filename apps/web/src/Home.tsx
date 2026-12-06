@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
+import { nativo } from './nativo';
 
 /** Lo que se elige en el inicio: una de las tres secciones o el enlace con el proveedor. */
 const HOME_ITEMS: { id: Section | 'enlace'; label: string; text: string }[] = [
@@ -12,6 +13,45 @@ const HOME_ITEMS: { id: Section | 'enlace'; label: string; text: string }[] = [
   { id: 'movie', label: 'Películas', text: 'Por categorías' },
   { id: 'enlace', label: 'Enlace', text: 'Los datos de tu proveedor IPTV' },
 ];
+
+/** Dibujos de los recuadros del inicio (sin archivos aparte). */
+const ICONS: Record<Section | 'enlace', ReactElement> = {
+  live: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="5" width="19" height="12.5" rx="2" />
+      <path d="M8 21h8M9 2.5l3 2.5 3-2.5" />
+    </svg>
+  ),
+  series: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="7" width="15" height="13" rx="2" />
+      <path d="M6 4h13.5a2 2 0 0 1 2 2v10M8.5 11l5 2.5-5 2.5z" />
+    </svg>
+  ),
+  movie: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="4" width="19" height="16" rx="2" />
+      <path d="M7.5 4v16M16.5 4v16M2.5 9h5M2.5 15h5M16.5 9h5M16.5 15h5" />
+    </svg>
+  ),
+  enlace: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" />
+      <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
+    </svg>
+  ),
+};
+
+/** Hora en la cabecera, como en la tele. */
+export function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const m = now.getMinutes();
+  return <span className="clock">{`${now.getHours()}:${m < 10 ? '0' : ''}${m}`}</span>;
+}
 
 /** Pantalla de inicio: lo primero que se ve al abrir la app, sin tener que entrar con usuario. */
 export function Home({
@@ -55,24 +95,33 @@ export function Home({
   return (
     <div className="home">
       <header>
-        <strong>{t('Reproductor IPTV')}</strong>
+        <span className="brand">
+          <span className="brand-logo" aria-hidden="true">
+            ▶
+          </span>
+          <strong>{t('Reproductor IPTV')}</strong>
+        </span>
         <span className="now" />
+        <Clock />
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
           </button>
         )}
-        <button
-          className="ghost"
-          onClick={() => {
-            saveTv(!tv);
-            setTv(!tv);
-          }}
-        >
-          {tv ? t('Salir del modo tele') : t('Modo tele')}
-        </button>
+        {/* La app de Fire TV siempre va con mando. */}
+        {!nativo && (
+          <button
+            className="ghost"
+            onClick={() => {
+              saveTv(!tv);
+              setTv(!tv);
+            }}
+          >
+            {tv ? t('Salir del modo tele') : t('Modo tele')}
+          </button>
+        )}
         {admin && (
-          <button className="ghost" title={t('Cerrar la sesión de administrador')} onClick={onLogout}>
+          <button className="ghost" title={nativo ? t('Salir: la próxima vez pedirá usuario y contraseña') : t('Cerrar la sesión de administrador')} onClick={onLogout}>
             {t('Salir')}
           </button>
         )}
@@ -83,9 +132,10 @@ export function Home({
           <button
             key={item.id}
             ref={i === 0 ? first : undefined}
-            className="home-tile"
+            className={`home-tile home-tile-${item.id}`}
             onClick={() => (item.id === 'enlace' ? onEnlace() : onPick(item.id))}
           >
+            <span className="home-icon">{ICONS[item.id]}</span>
             <span className="home-label">{t(item.label)}</span>
             <span className="home-text">{t(item.text)}</span>
           </button>

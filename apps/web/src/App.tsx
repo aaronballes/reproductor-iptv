@@ -9,11 +9,13 @@ import {
   type Section,
 } from './api';
 import { Guide, hhmm, onAir, progress } from './Guide';
-import { Enlace, Home } from './Home';
+import { Clock, Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
+import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
+import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
 
 const FAVS = '★ Favoritos';
 const ALL = 'Todos';
@@ -51,6 +53,16 @@ const episodeMedia = (s: Channel, ep: Episode): Media => ({
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
+
+/** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
+const initials = (name: string) =>
+  name
+    .replace(/[^0-9A-Za-zÀ-ÿ\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';
@@ -133,6 +145,8 @@ export function App() {
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
+  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
+  const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
 
   useEffect(() => {
     migrateStorage();
@@ -142,9 +156,18 @@ export function App() {
       .catch(() => setSession({ authRequired: true, admin: false }));
   }, []);
 
+  if (!dentro) return <Acceso onDentro={() => setDentro(true)} />;
   if (session === undefined) return null;
   const setAdmin = (admin: boolean) => setSession({ ...session, admin });
-  const logout = () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
+  const logout = nativo
+    ? () => {
+        olvidarAcceso();
+        setScreen('home');
+        setDentro(false);
+      }
+    : () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
+  // El botón «Salir»: en la web cierra la sesión de administrador; en la app, la entrada.
+  const canLogout = nativo || session.admin;
   const enlace = showEnlace && (
     <Enlace
       admin={session.admin}
@@ -165,12 +188,12 @@ export function App() {
   return (
     <>
       {screen === 'home' ? (
-        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={session.admin} onLogout={logout} />
+        <Home onPick={setScreen} onEnlace={() => setShowEnlace(true)} admin={canLogout} onLogout={logout} />
       ) : (
         <Main
           key={generation}
           startSection={screen}
-          admin={session.admin}
+          admin={canLogout}
           onHome={() => setScreen('home')}
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
@@ -383,8 +406,65 @@ function Main({
 
   const play = (m: Media) => {
     setCurrent(m);
-    if (tv) setWatching(true);
+    if (tv || nativo) setWatching(true);
   };
+
+  // App de Fire TV: "viendo" es el reproductor de Android, que se abre a pantalla completa.
+  const launched = useRef<Media | null>(null);
+  useEffect(() => {
+    if (!nativo || !watching || !current || launched.current === current) return;
+    launched.current = current;
+    const m = current;
+    const slash = m.id.indexOf('/');
+    const sid = slash < 0 ? '' : m.id.slice(0, slash);
+    let list: { id: string; name: string; src: string }[] = [{ id: m.id, name: m.name, src: m.src }];
+    if (m.live && slash < 0 && section === 'live' && items.some((ch) => ch.id === m.id)) {
+      list = items.map((ch) => ({ id: ch.id, name: ch.name, src: channelMedia(ch).src }));
+    } else if (slash >= 0 && open && open.series.id === sid) {
+      list = open.episodes.map((ep) => {
+        const e = episodeMedia(open.series, ep);
+        return { id: e.id, name: e.name, src: e.src };
+      });
+    }
+    const start = Math.max(0, list.findIndex((x) => x.id === m.id));
+    Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
+      .then((urls) => {
+        const r: Reproduccion = { live: m.live, start: 0, startAt: m.live ? 0 : startAt, items: [] };
+        list.forEach((x, i) => {
+          const u = urls[i];
+          if (!u) return;
+          if (i === start) r.start = r.items.length;
+          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls });
+        });
+        if (!urls[start]) throw new Error('missing');
+        reproducir(r);
+      })
+      .catch(() => {
+        setError(t('No se ha encontrado este vídeo en la lista. Pulsa «Actualizar lista» y vuelve a intentarlo.'));
+        setWatching(false);
+      });
+    // Solo al pedir ver algo; la lista y el punto de partida se leen en ese momento.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching, current]);
+
+  // Al volver del reproductor de Android: se apunta por dónde iba y qué se estaba viendo.
+  const onNativeClose = useRef<(c: Cierre) => void>(() => {});
+  onNativeClose.current = (c: Cierre) => {
+    for (const p of c.progress) saveProgress(p.id, { t: Math.floor(p.t), d: Math.floor(p.d), done: p.done });
+    if (current && c.last && c.last !== current.id) {
+      const slash = c.last.indexOf('/');
+      const ch = items.find((x) => x.id === c.last);
+      const ep = slash >= 0 && open ? open.episodes.find((e) => `${open.series.id}/${e.id}` === c.last) : undefined;
+      const next = ch ? channelMedia(ch) : ep && open ? episodeMedia(open.series, ep) : null;
+      if (next) {
+        launched.current = next;
+        setCurrent(next);
+        if (ep && open && ep.season !== open.season) setOpen({ ...open, season: ep.season });
+      }
+    }
+    setWatching(false);
+  };
+  useEffect(() => (nativo ? alCerrar((c) => onNativeClose.current(c)) : undefined), []);
 
   // Cuenta atrás del siguiente capítulo.
   useEffect(() => {
@@ -707,11 +787,17 @@ function Main({
         <button className="ghost home-btn" title={t('Volver al inicio')} onClick={onHome}>
           {t('← Inicio')}
         </button>
-        <strong>{t('Reproductor IPTV')}</strong>
+        <span className="brand">
+          <span className="brand-logo" aria-hidden="true">
+            ▶
+          </span>
+          <strong>{t('Reproductor IPTV')}</strong>
+        </span>
         <span className="now">
           {current ? current.name : ''}
           {air.live && <span className="now-prog"> · {air.live.title}</span>}
         </span>
+        <Clock />
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
@@ -740,26 +826,61 @@ function Main({
         >
           {t('Actualizar lista')}
         </button>
-        <button
-          className="ghost"
-          onClick={() => {
-            saveTv(!tv);
-            setTv(!tv);
-          }}
-        >
-          {tv ? t('Salir del modo tele') : t('Modo tele')}
-        </button>
+        {!nativo && (
+          <button
+            className="ghost"
+            onClick={() => {
+              saveTv(!tv);
+              setTv(!tv);
+            }}
+          >
+            {tv ? t('Salir del modo tele') : t('Modo tele')}
+          </button>
+        )}
         <button className="ghost" title={t('Datos de tu proveedor IPTV')} onClick={onEnlace}>
           {t('Enlace')}
         </button>
         {admin && (
-          <button className="ghost" title={t('Cerrar la sesión de administrador')} onClick={onLogout}>
+          <button className="ghost" title={nativo ? t('Salir: la próxima vez pedirá usuario y contraseña') : t('Cerrar la sesión de administrador')} onClick={onLogout}>
             {t('Salir')}
           </button>
         )}
       </header>
 
       <main>
+        {nativo ? (
+          <div className="player nativo-info">
+            {watching ? (
+              <p className="player-msg">{t('Abriendo el reproductor…')}</p>
+            ) : current ? (
+              <div className="nativo-card">
+                <span className="nativo-label">{current.live ? t('Último canal') : t('Lo último que has visto')}</span>
+                <strong className="nativo-name">{current.name}</strong>
+                {air.live && (
+                  <div className="nativo-prog">
+                    <span className="nativo-now">
+                      {t('Ahora')} · {hhmm(air.live.start)} {air.live.title}
+                    </span>
+                    <span className="bar">
+                      <span style={{ width: `${Math.round(progress(air.live, now))}%` }} />
+                    </span>
+                    {air.next && (
+                      <span className="nativo-next">
+                        {t('Después')} · {hhmm(air.next.start)} {air.next.title}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+              </div>
+            ) : (
+              <div className="nativo-card">
+                <strong className="nativo-name">{t('¿Qué te apetece ver?')}</strong>
+                <p className="nativo-hint">{t('Elige en la lista y pulsa OK para verlo a pantalla completa.')}</p>
+              </div>
+            )}
+          </div>
+        ) : (
         <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded}>
         {resumed && current && resumed.id === current.id && !upNext && (
           <div className="resume-note">
@@ -791,6 +912,7 @@ function Main({
           </div>
         )}
         </Player>
+        )}
         {(typed || zapMsg || (pending && !watching)) && (
           <div className="zap-box" role="status">
             {typed ? <strong>{typed}</strong> : zapMsg || (pending ? pending.name : '')}
@@ -954,7 +1076,7 @@ function Main({
                       {ch.logo ? (
                         <img src={ch.logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
                       ) : (
-                        <span className="nologo" />
+                        <span className="nologo" data-i={initials(ch.name)} />
                       )}
                       <ChannelInfo name={ch.name} list={ch.section === 'live' ? epg[ch.id] : undefined} now={now} />
                       {ch.section === 'movie' && <Watched p={progressMap[ch.id]} />}
