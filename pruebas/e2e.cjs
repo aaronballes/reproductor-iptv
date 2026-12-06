@@ -782,6 +782,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     /manifest\+json/.test(mres.headers()['content-type']) && man.name && man.display === 'standalone' &&
     man.start_url === '/' && iconos.includes('192x192') && iconos.includes('512x512') &&
     (man.icons || []).some((i) => i.purpose === 'maskable'));
+  const logo = await libre.request.get(new URL('/iconos/logo.svg', M3U).href);
+  check('logo: el dibujo de la app se sirve y se ve en la cabecera',
+    logo.ok() && /svg/.test(logo.headers()['content-type'] || '') &&
+    (await libre.$eval('header .brand-logo', (i) => i.complete && i.naturalWidth > 0).catch(() => false)));
   const swListo = await libre.evaluate(() => Promise.race([
     navigator.serviceWorker.ready.then((r) => Boolean(r.active)),
     new Promise((ok) => setTimeout(() => ok(false), 10000)),
@@ -1122,6 +1126,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   });
   await tele.goto(M3U);
   await tele.waitForSelector('.acceso input[name=usuario]');
+  check('logo: la pantalla de acceso muestra el logo',
+    await tele.waitForFunction(() => { const i = document.querySelector('.acceso-logo'); return i && i.complete && i.naturalWidth > 0; },
+      null, { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: al abrirla pide usuario y contraseña antes de enseñar nada',
     (await tele.locator('.home-tile').count()) === 0
     && await tele.evaluate(() => document.activeElement && document.activeElement.getAttribute('name') === 'usuario'));

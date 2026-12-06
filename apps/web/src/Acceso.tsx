@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { detectTv, isTextInput, keyDir, moveFocus } from './tv';
 import { t } from './i18n';
+import { Marca } from './comun';
 
 // Entrada a la app de Fire TV: usuario y contraseña al abrirla por primera vez en cada aparato.
 // En el código solo está la huella (PBKDF2) del usuario y la contraseña, no la contraseña.
@@ -109,9 +110,7 @@ export function Acceso({ onDentro }: { onDentro: () => void }) {
             });
         }}
       >
-        <div className="acceso-logo" aria-hidden="true">
-          ▶
-        </div>
+        <Marca className="acceso-logo" />
         <h1>{t('Reproductor IPTV')}</h1>
         <p className="acceso-texto">{t('Entra con tu usuario y contraseña')}</p>
         <label>

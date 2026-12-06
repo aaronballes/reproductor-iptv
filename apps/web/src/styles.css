@@ -462,8 +462,7 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
   background: radial-gradient(ellipse at top, #1d2a44 0%, var(--bg) 70%); }
 .acceso-caja { width: 26rem; max-width: 100%; padding: 2.5rem 2.5rem 2rem; text-align: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5); }
-.acceso-logo { display: inline-block; width: 4.5rem; height: 4.5rem; line-height: 4.5rem; border-radius: 1.25rem;
-  background: var(--accent); color: var(--on-accent); font-size: 2rem; }
+.acceso-logo { display: inline-block; width: 5rem; height: 5rem; vertical-align: top; }
 .acceso h1 { margin: 1rem 0 0.25rem; font-size: 1.6rem; }
 .acceso-texto { margin: 0 0 1.5rem; color: var(--muted); }
 .acceso label { display: block; margin-top: 1rem; text-align: left; color: var(--muted); font-size: 0.9rem; }
@@ -476,15 +475,9 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
 .brand { display: flex; align-items: center; flex: none; }
 .brand-logo {
   display: inline-block;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: 2.1rem;
+  height: 2.1rem;
   margin-right: 0.6rem;
-  line-height: 1.9rem;
-  text-align: center;
-  border-radius: 0.55rem;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 0.9rem;
 }
 .clock { flex: none; margin-left: 1rem; font-size: 1.15rem; font-weight: 600; color: var(--text); }
 .home { background: radial-gradient(ellipse at top, #182339 0%, var(--bg) 65%); }

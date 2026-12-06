@@ -14,6 +14,11 @@ export const initials = (name: string) =>
     .join('');
 
 /** Logotipo del canal o, si no tiene, sus iniciales. */
+// Logo de la app (el mismo dibujo que el icono): cabecera, inicio y acceso.
+export function Marca({ className = 'brand-logo' }: { className?: string }) {
+  return <img className={className} src="/iconos/logo.svg" alt="" aria-hidden="true" />;
+}
+
 export function Logo({ name, logo }: { name: string; logo?: string }) {
   return logo ? (
     <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
