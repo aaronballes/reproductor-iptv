@@ -899,3 +899,10 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
   .ficha-botones button { display: block; width: 100%; margin-right: 0; }
 }
 .ficha-botones button.ghost { border: 1px solid var(--line); color: var(--text); padding: 0.6rem 0.9rem; background: rgba(23, 27, 34, 0.6); }
+
+/* Enviando a la tele (Chromecast): en vez del vídeo, qué se ve allí y cómo volver. */
+.player.en-tele { display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at top left, #182339 0%, #000 75%); }
+.en-tele-botones { margin-top: 1.2rem; }
+.en-tele-botones button { margin: 0 0.5rem 0.5rem 0; }
+.en-tele-botones button.ghost { border: 1px solid var(--line); color: var(--text); }

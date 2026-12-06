@@ -462,6 +462,92 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
   await busca.close();
 
+  // --- Enviar a la tele (Chromecast) desde Chrome, con un SDK de Google Cast de mentira ---
+  const CAST_FALSO = `(() => {
+    const oyentes = {};
+    let sesion = null;
+    const avisa = (tipo) => (oyentes[tipo] || []).forEach((fn) => fn({}));
+    window.__cargado = [];
+    const remotos = [];
+    window.chrome = window.chrome || {};
+    window.chrome.cast = {
+      AutoJoinPolicy: { ORIGIN_SCOPED: 'origin_scoped' },
+      media: {
+        DEFAULT_MEDIA_RECEIVER_APP_ID: 'CC1AD845',
+        StreamType: { LIVE: 'LIVE', BUFFERED: 'BUFFERED' },
+        MediaInfo: function (id, tipo) { this.contentId = id; this.contentType = tipo; },
+        GenericMediaMetadata: function () {},
+        LoadRequest: function (info) { this.media = info; },
+      },
+    };
+    const estado = () => (sesion ? 'CONNECTED' : 'NOT_CONNECTED');
+    const ctx = {
+      setOptions() {},
+      addEventListener(tipo, fn) { (oyentes[tipo] = oyentes[tipo] || []).push(fn); },
+      getCastState: estado,
+      getCurrentSession: () => sesion,
+      requestSession() {
+        sesion = {
+          getCastDevice: () => ({ friendlyName: 'Tele del salón' }),
+          loadMedia(r) { window.__cargado.push({ url: r.media.contentId, tipo: r.media.contentType, live: r.media.streamType === 'LIVE', desde: r.currentTime || 0 }); return Promise.resolve(); },
+        };
+        avisa('caststatechanged'); avisa('sessionstatechanged');
+        return Promise.resolve();
+      },
+      endCurrentSession() { sesion = null; avisa('caststatechanged'); avisa('sessionstatechanged'); },
+    };
+    window.cast = { framework: {
+      CastContext: { getInstance: () => ctx },
+      CastState: { NO_DEVICES_AVAILABLE: 'NO_DEVICES_AVAILABLE', NOT_CONNECTED: 'NOT_CONNECTED', CONNECTED: 'CONNECTED' },
+      CastContextEventType: { CAST_STATE_CHANGED: 'caststatechanged', SESSION_STATE_CHANGED: 'sessionstatechanged' },
+      RemotePlayer: function () { this.currentTime = 17; this.isPaused = false; remotos.push(this); },
+      RemotePlayerController: function () { this.addEventListener = () => {}; this.playOrPause = () => { window.__pausa = !window.__pausa; }; },
+      RemotePlayerEventType: { IS_PAUSED_CHANGED: 'isPausedChanged' },
+    } };
+    setTimeout(() => window.__onGCastApiAvailable && window.__onGCastApiAvailable(true), 0);
+  })();`;
+  // La tele tiene que poder llegar al servidor: se usa la dirección de la red, no 127.0.0.1.
+  const ipRed = Object.values(require('os').networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  const XTREAM_RED = ipRed ? `http://${ipRed.address}:3100` : XTREAM;
+  const envia = await open(XTREAM_RED, undefined, { serviceWorkers: 'block' });
+  await envia.route(/gstatic\.com\/cv\/js\/sender/, (r) => r.fulfill({ contentType: 'text/javascript', body: CAST_FALSO }));
+  await envia.reload();
+  await entrar(envia);
+  check('enviar a la tele: sin nada puesto no se ofrece', (await envia.locator('header .enviar-btn').count()) === 0);
+  await envia.click('text=Canal Dos');
+  await plays(envia);
+  await envia.click('header .enviar-btn');
+  const enLaTele = await envia.waitForSelector('.player.en-tele', { timeout: 5000 }).then((e) => e.textContent(), () => '');
+  const cargado = await envia.evaluate(() => window.__cargado);
+  check('enviar a la tele: el canal se pone en la tele en HLS, con la dirección de este servidor y sin las del proveedor',
+    /Tele del salón/.test(enLaTele) && /Canal Dos/.test(enLaTele) && cargado.length === 1 && cargado[0].live
+    && cargado[0].url === `${XTREAM_RED}/api/stream/2?f=hls` && /mpegurl/i.test(cargado[0].tipo));
+  check('enviar a la tele: aquí se deja de ver para no gastar otra conexión', (await envia.locator('video').count()) === 0);
+  const cors = await (await envia.request.get(`${XTREAM_RED}/api/stream/2?f=hls`, { maxRedirects: 0 })).headers();
+  const corsAdmin = await (await envia.request.get(`${XTREAM_RED}/api/settings/source`)).headers();
+  check('enviar a la tele: la tele puede leer el vídeo, pero no la parte de administrar',
+    cors['access-control-allow-origin'] === '*' && !corsAdmin['access-control-allow-origin']);
+  await envia.click('text=Canal Uno HD');
+  check('enviar a la tele: lo que se elige en la lista se pone en la tele',
+    await envia.waitForFunction(() => window.__cargado.length === 2 && /\/api\/stream\/1\?f=hls$/.test(window.__cargado[1].url), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await envia.locator('video').count()) === 0);
+  await envia.click('.en-tele >> text=Pausa');
+  check('enviar a la tele: se puede pausar la tele desde aquí', await envia.evaluate(() => window.__pausa === true));
+  await envia.click('.en-tele >> text=Dejar de enviar y verlo aquí');
+  check('enviar a la tele: al dejar de enviar se vuelve a ver aquí', (await plays(envia)) && (await envia.locator('.en-tele').count()) === 0);
+  await envia.close();
+  if (ipRed) {
+    const local = await open(XTREAM, undefined, { serviceWorkers: 'block' });
+    await local.route(/gstatic\.com\/cv\/js\/sender/, (r) => r.fulfill({ contentType: 'text/javascript', body: CAST_FALSO }));
+    await local.reload();
+    await entrar(local);
+    await local.click('text=Canal Dos');
+    await local.click('header .enviar-btn');
+    check('enviar a la tele: abierta como 127.0.0.1 explica qué dirección usar, porque la tele no llegaría',
+      await local.waitForSelector('.cast-note >> text=dirección de tu red', { timeout: 5000 }).then(() => true, () => false));
+    await local.close();
+  }
+
   // --- Ver más tarde: películas y series guardadas para otro día ---
   const luego = await open(XTREAM);
   await luego.waitForSelector('.home-tile');

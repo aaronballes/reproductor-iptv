@@ -68,6 +68,14 @@ app.addHook('onRequest', async (req, reply) => {
   if (!user.admin) return reply.code(403).send({ error: 'Solo el administrador puede cambiar esto' });
 });
 
+// La tele con Chromecast pide el vídeo desde su propia página (otro origen): se le deja leerlo.
+// Solo el vídeo, que no pide sesión; nunca la API de administrar.
+const VIDEO_PATHS = /^\/api\/(stream|series|proxy)(\/|\?|$)/;
+app.addHook('onSend', async (req, reply, payload) => {
+  if (req.method === 'GET' && VIDEO_PATHS.test(req.url)) reply.header('access-control-allow-origin', '*');
+  return payload;
+});
+
 app.get('/api/session', async (req) => {
   const user = currentUser(req.cookies[COOKIE]);
   return { authRequired, admin: Boolean(user?.admin) };

@@ -23,6 +23,7 @@ import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfi
 import { ajustes } from './ajustes';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
+import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
 const FAVS = '★ Favoritos';
 /** Películas y series guardadas para otro día. */
@@ -587,6 +588,49 @@ function Main({
 
   const startAt = current && !current.live ? resumeAt(progressMap[current.id]) : 0;
 
+  // Enviar a la tele (Chromecast) desde Chrome: mientras tanto el vídeo de aquí se para.
+  const cast = useCast(!nativo && !tv);
+  const enTele = Boolean(cast.tele) && !nativo;
+  const [avisoTele, setAvisoTele] = useState('');
+  const enviado = useRef('');
+  useEffect(() => {
+    if (!avisoTele) return;
+    const timer = setTimeout(() => setAvisoTele(''), 10000);
+    return () => clearTimeout(timer);
+  }, [avisoTele]);
+  const enviarTele = () => {
+    if (!current) return;
+    if (direccionLocal()) {
+      setAvisoTele(
+        t('La tele no puede abrir esta dirección del ordenador. Abre la app con la dirección de tu red (la que usas en el móvil) o con tu enlace de Tailscale y vuelve a probar.'),
+      );
+      return;
+    }
+    enviado.current = current.id + current.src;
+    const desde = !current.live && player.current ? player.current.time() : 0;
+    enviarALaTele(current, desde).catch((e: Error) => setAvisoTele(e.message));
+  };
+  // Con la tele conectada, lo que se elija aquí se pone allí.
+  useEffect(() => {
+    if (!enTele || !current) {
+      if (!enTele) enviado.current = '';
+      return;
+    }
+    if (enviado.current === current.id + current.src) return;
+    enviado.current = current.id + current.src;
+    enviarALaTele(current, startAt).catch((e: Error) => setAvisoTele(e.message));
+    // Solo al cambiar lo que se ve o al conectar la tele.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enTele, current]);
+  const verAqui = () => {
+    // Se sigue aquí por donde iba la tele.
+    if (current && !current.live) {
+      const s = Math.floor(segundoEnLaTele());
+      if (s > 0) saveProgress(current.id, { t: s, d: progressMap[current.id] ? progressMap[current.id].d : 0 });
+    }
+    dejarDeEnviar();
+  };
+
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
   useEffect(() => {
     setUpNext(null);
@@ -1140,6 +1184,11 @@ function Main({
             {t('Instalar app')}
           </button>
         )}
+        {cast.disponible && current && !enTele && (
+          <button className="ghost enviar-btn" title={t('Ver esto en una tele con Chromecast o Google TV')} onClick={enviarTele}>
+            {t('Enviar a la tele')}
+          </button>
+        )}
         {liveCurrent && anterior && !nativo && (
           <button
             className="ghost anterior-btn"
@@ -1237,8 +1286,28 @@ function Main({
               </div>
             )}
           </div>
+        ) : enTele ? (
+          <div className="player en-tele" role="region" aria-label={t('Enviando a la tele')}>
+            <div className="nativo-card">
+              <span className="nativo-label">{t('Se está viendo en «{tele}»', { tele: cast.tele })}</span>
+              <strong className="nativo-name">{current ? current.name : ''}</strong>
+              <p className="nativo-hint">{t('Lo que elijas en la lista se pondrá en la tele.')}</p>
+              <div className="en-tele-botones">
+                <button onClick={pausaEnLaTele}>{cast.pausa ? t('▶ Seguir') : t('❚❚ Pausa')}</button>
+                <button className="ghost" onClick={verAqui}>
+                  {t('Dejar de enviar y verlo aquí')}
+                </button>
+              </div>
+              {avisoTele && <p className="error">{avisoTele}</p>}
+            </div>
+          </div>
         ) : (
         <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        {avisoTele && (
+          <div className="resume-note cast-note" role="status">
+            <span>{avisoTele}</span>
+          </div>
+        )}
         {cambio && current && current.live && (
           <div className="resume-note cambio-note" role="status">
             <span>{cambio}</span>
