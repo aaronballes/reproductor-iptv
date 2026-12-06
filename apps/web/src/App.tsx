@@ -67,6 +67,13 @@ export interface Inicio {
   serie?: SerieRef;
 }
 
+/** Entrar en una sección (n cambia en cada entrada, aunque sea la misma). */
+interface Pedido {
+  n: number;
+  section: Section;
+  inicio: Inicio | null;
+}
+
 /** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
 const inicioDe = (ch: Channel): Inicio =>
   ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
@@ -156,9 +163,11 @@ function migrateStorage() {
 export function App() {
   const [session, setSession] = useState<{ authRequired: boolean; admin: boolean } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
-  const [screen, setScreen] = useState<Section | 'home' | 'buscar'>('home');
-  // Lo que hay que poner o abrir al entrar en la sección (desde el buscador o el inicio).
-  const [inicio, setInicio] = useState<Inicio | null>(null);
+  const [screen, setScreen] = useState<'main' | 'home' | 'buscar'>('home');
+  // Sección en la que entrar y lo que hay que poner o abrir al hacerlo (desde el buscador o el
+  // inicio). Mientras exista, la pantalla de canales sigue montada: fuera de ella, el vídeo
+  // sigue en el mini reproductor de la esquina.
+  const [pedido, setPedido] = useState<Pedido | null>(null);
   const [tv] = useState(detectTv);
   const [showEnlace, setShowEnlace] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
@@ -196,6 +205,7 @@ export function App() {
     ? () => {
         olvidarAcceso();
         olvidarPerfilElegido();
+        setPedido(null);
         setPerfil(perfilInicial());
         setScreen('home');
         setDentro(false);
@@ -220,9 +230,16 @@ export function App() {
       }}
     />
   );
+  const conMini = Boolean(pedido) && screen !== 'main' && !nativo;
+  document.documentElement.classList.toggle('con-mini', conMini);
   const enter = (section: Section, what: Inicio | null = null) => {
-    setInicio(what);
-    setScreen(section);
+    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section, inicio: what }));
+    setScreen('main');
+  };
+  // En la app de Android el vídeo va en su propio reproductor: al salir de la lista no queda nada.
+  const toHome = () => {
+    if (nativo) setPedido(null);
+    setScreen('home');
   };
   return (
     <>
@@ -234,6 +251,7 @@ export function App() {
           onOpenMedia={(m) => enter(seccionDe(m), inicioDeMedia(m))}
           perfil={perfilActual}
           onPerfiles={() => {
+            setPedido(null);
             olvidarPerfilElegido();
             setPerfil(null);
           }}
@@ -243,13 +261,16 @@ export function App() {
         />
       ) : screen === 'buscar' ? (
         <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
-      ) : (
+      ) : null}
+      {pedido && (
         <Main
           key={generation}
-          startSection={screen}
-          inicio={inicio}
+          pedido={pedido}
+          mini={screen !== 'main'}
+          onAmpliar={() => setScreen('main')}
+          onCerrar={() => setPedido(null)}
           admin={canLogout}
-          onHome={() => setScreen('home')}
+          onHome={toHome}
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
           dialogOpen={showEnlace}
@@ -261,16 +282,21 @@ export function App() {
 }
 
 function Main({
-  startSection,
-  inicio,
+  pedido,
+  mini,
+  onAmpliar,
+  onCerrar,
   admin,
   onHome,
   onEnlace,
   onLogout,
   dialogOpen,
 }: {
-  startSection: Section;
-  inicio: Inicio | null;
+  pedido: Pedido;
+  /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
+  mini: boolean;
+  onAmpliar: () => void;
+  onCerrar: () => void;
   admin: boolean;
   onHome: () => void;
   onEnlace: () => void;
@@ -287,7 +313,7 @@ function Main({
   useEffect(() => onInstallChange(setCanInstall), []);
   // En la tele, "viendo" es el vídeo a pantalla completa sin lista.
   const [watching, setWatching] = useState(false);
-  const [section, setSection] = useState<Section>(startSection);
+  const [section, setSection] = useState<Section>(pedido.section);
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(0);
@@ -303,7 +329,7 @@ function Main({
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
   // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
-  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, inicio && inicio.play);
+  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, pedido.inicio ? pedido.inicio.play : undefined);
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
@@ -509,6 +535,11 @@ function Main({
   const play = (m: Media) => {
     probados.current.clear();
     setCambio('');
+    // Lo que ya se está viendo (en el mini reproductor, por ejemplo) no se vuelve a abrir.
+    if (!nativo && current && current.id === m.id && current.src === m.src) {
+      if (tv) setWatching(true);
+      return;
+    }
     setCurrent(m);
     if (tv || nativo) setWatching(true);
   };
@@ -600,11 +631,26 @@ function Main({
 
   // Lo pedido al entrar: ver algo ya o abrir una serie. Se espera a la primera lista para que,
   // en la app de Fire TV, ▲▼ puedan cambiar de canal desde el reproductor.
-  const inicioHecho = useRef(false);
+  const [pendiente, setPendiente] = useState<Inicio | null>(pedido.inicio);
+  // Se vuelve a entrar desde el inicio o el buscador con el vídeo en pequeño: otra sección u
+  // otra cosa que ver, sin cortar lo que se está viendo hasta que se elija otra cosa.
+  const ultimoPedido = useRef(pedido.n);
   useEffect(() => {
-    if (!inicio || inicioHecho.current || !listo) return;
-    inicioHecho.current = true;
-    const { play: m, serie } = inicio;
+    if (pedido.n === ultimoPedido.current) return;
+    ultimoPedido.current = pedido.n;
+    setWatching(false);
+    if (pedido.section !== section) {
+      setListo(false);
+      changeSection(pedido.section);
+    }
+    setPendiente(pedido.inicio);
+    // Solo cuando llega un pedido nuevo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedido.n]);
+  useEffect(() => {
+    if (!pendiente || !listo) return;
+    setPendiente(null);
+    const { play: m, serie } = pendiente;
     if (!serie) {
       if (m) play(m);
       return;
@@ -618,9 +664,9 @@ function Main({
         if (m && pedido) play(m);
       })
       .catch(guard);
-    // Solo una vez, cuando llega la primera lista.
+    // Cuando hay algo pedido y ya ha llegado la lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listo]);
+  }, [listo, pendiente]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -727,9 +773,14 @@ function Main({
     [section, current, typeDigit, commitNumber],
   );
 
+  // En pequeño (fuera de la lista) las teclas son de la otra pantalla.
+  useEffect(() => {
+    if (mini) setWatching(false);
+  }, [mini]);
+
   // Fuera del modo tele (ordenador): RePág/AvPág cambian de canal y las cifras saltan a uno.
   useEffect(() => {
-    if (tv) return;
+    if (tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const step = channelStep(e);
@@ -740,10 +791,10 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, channelKey, zap, section, current]);
+  }, [tv, mini, channelKey, zap, section, current]);
 
   useEffect(() => {
-    if (!tv) return;
+    if (!tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const dialog = document.querySelector('dialog[open]');
@@ -833,18 +884,18 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
+  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || watching || dialogOpen || showGuide) return;
+    if (!tv || mini || watching || dialogOpen || showGuide) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, watching, dialogOpen, showGuide, items, open, browsing]);
+  }, [tv, mini, watching, dialogOpen, showGuide, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
   useEffect(() => {
@@ -911,7 +962,7 @@ function Main({
     .join(' · ');
 
   return (
-    <div className={watching ? 'app watching' : 'app'}>
+    <div className={`app${watching ? ' watching' : ''}${mini ? ' mini' : ''}${mini && (!current || nativo) ? ' vacio' : ''}`}>
       <header>
         <button className="ghost home-btn" title={t('Volver al inicio')} onClick={onHome}>
           {t('← Inicio')}
@@ -1014,7 +1065,7 @@ function Main({
             )}
           </div>
         ) : (
-        <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
         {cambio && current && current.live && (
           <div className="resume-note cambio-note" role="status">
             <span>{cambio}</span>
@@ -1259,6 +1310,17 @@ function Main({
           )}
         </aside>
       </main>
+      {mini && current && !nativo && (
+        <div className="mini-bar" role="region" aria-label={t('Mini reproductor')}>
+          <span className="mini-name">{current.name}</span>
+          <button className="mini-ampliar" title={t('Volver a la lista con el vídeo en grande')} onClick={onAmpliar}>
+            {t('Ver en grande')}
+          </button>
+          <button className="ghost mini-cerrar" title={t('Dejar de ver')} onClick={onCerrar}>
+            {t('Cerrar')}
+          </button>
+        </div>
+      )}
       {showGuide && liveCurrent && (
         <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />
       )}

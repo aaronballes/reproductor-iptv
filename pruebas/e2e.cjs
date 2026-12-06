@@ -104,6 +104,31 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=Canal Dos');
   check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
     (await plays(admin)) && (await admin.locator('.player-msg.busy').count()) === 0);
+  // Mini reproductor: fuera de la lista el canal sigue en pequeño.
+  let abiertos = 0;
+  const cuentaStream = (r) => /\/api\/stream\//.test(r.url()) && abiertos++;
+  admin.on('request', cuentaStream);
+  await admin.click('header >> text=← Inicio');
+  await admin.waitForSelector('.home-tile');
+  const antes = await admin.evaluate(() => document.querySelector('video').currentTime);
+  await admin.waitForTimeout(1500);
+  check('mini reproductor: al volver al inicio el canal sigue viéndose en pequeño, en una esquina',
+    (await admin.locator('.app.mini .mini-bar').isVisible())
+    && (await admin.evaluate(() => document.querySelector('video').currentTime)) > antes
+    && /Canal Dos/.test(await admin.textContent('.mini-bar .mini-name')));
+  await admin.click('.home-volver');
+  await admin.waitForSelector('.channels li');
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Ver en grande');
+  await admin.waitForSelector('.app:not(.mini) .channels li');
+  await admin.waitForTimeout(500);
+  check('mini reproductor: «Ver en grande» o «Volver a» vuelven a la lista sin cortar el vídeo',
+    abiertos === 0 && (await admin.evaluate(() => document.querySelector('video').currentTime)) > antes);
+  admin.off('request', cuentaStream);
+  await admin.click('header >> text=← Inicio');
+  await admin.click('.mini-bar >> text=Cerrar');
+  check('mini reproductor: «Cerrar» deja de verlo', (await admin.locator('video').count()) === 0 && (await admin.locator('.mini-bar').count()) === 0);
+  await entrar(admin);
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
   check('el buscador filtra', true);

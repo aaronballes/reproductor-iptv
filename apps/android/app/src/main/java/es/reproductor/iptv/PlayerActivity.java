@@ -1,11 +1,16 @@
 package es.reproductor.iptv;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Rational;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -477,6 +482,36 @@ public class PlayerActivity extends Activity {
         }
         setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
         super.finish();
+    }
+
+    /**
+     * Móvil o tableta: al salir con el botón de inicio, el vídeo sigue en una ventanita (mini
+     * reproductor de Android) mientras se usa otra cosa. En la tele no existe: se cierra como antes.
+     */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!tactil || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || player == null) return;
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9))
+                    .build());
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // El aparato no lo deja: se cierra al salir, como en la tele.
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean enVentana, Configuration nueva) {
+        super.onPictureInPictureModeChanged(enVentana, nueva);
+        if (view == null) return;
+        // En la ventanita no caben los controles ni los rótulos.
+        view.setUseController(!enVentana);
+        if (enVentana) {
+            rotulo.setVisibility(View.GONE);
+            view.hideController();
+        }
     }
 
     @Override
