@@ -257,6 +257,40 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.keyboard.press('Escape');
   check('buscador: «atrás» vuelve al inicio', await busca.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false));
 
+  // --- Inicio: volver al último canal, seguir viendo y favoritos ---
+  const tarjetas = (fila) => busca.locator('.home-row', { hasText: fila }).locator('.home-card-name').allTextContents();
+  check('inicio: botón para volver al último canal', (await busca.textContent('.home-volver strong')) === 'Canal Dos');
+  check('inicio: «Seguir viendo» con lo último que se ha visto', (await tarjetas('Seguir viendo')).join() === 'Canal Dos');
+  await busca.click('.home-search');
+  await buscar('pelicula', 'Películas:Película de Prueba');
+  await busca.click('.buscar-grupo >> text=Película de Prueba');
+  await plays(busca);
+  await busca.evaluate(() => { document.querySelector('video').currentTime = 15; });
+  await busca.waitForTimeout(3500);
+  await busca.click('header >> text=← Inicio');
+  await busca.waitForSelector('.home-row');
+  check('inicio: la película pasa la primera en «Seguir viendo» con lo que se ha visto, y el último canal sigue a mano',
+    (await tarjetas('Seguir viendo')).join() === 'Película de Prueba,Canal Dos'
+    && (await busca.locator('.home-row .home-card').first().locator('.watched').count()) === 1
+    && (await busca.textContent('.home-volver strong')) === 'Canal Dos');
+  await busca.click('.home-row .home-card >> text=Película de Prueba');
+  check('inicio: desde «Seguir viendo» la película sigue donde se dejó',
+    await busca.waitForSelector('.resume-note', { timeout: 8000 }).then(() => true, () => false));
+  await busca.click('.sections >> text=TV en directo');
+  await busca.waitForSelector('.channels li .fav');
+  await busca.click('.channels li:has-text("Canal Uno HD") .fav');
+  await busca.click('header >> text=← Inicio');
+  check('inicio: los favoritos salen en el inicio',
+    await busca.waitForFunction(() => [...document.querySelectorAll('.home-row')].some((r) => /Favoritos/.test(r.textContent) && /Canal Uno HD/.test(r.textContent)), null, { timeout: 5000 }).then(() => true, () => false));
+  await busca.click('.home-volver');
+  check('inicio: «Volver a» pone el último canal, sin asomar antes lo último que se vio',
+    /Canal Dos/.test(await busca.textContent('header .now')) && (await plays(busca)));
+  await busca.click('header >> text=← Inicio');
+  await busca.click('.home-row:has-text("Favoritos") .home-card');
+  check('inicio: un favorito se pone desde el inicio', (await plays(busca)) && /Canal Uno HD/.test(await busca.textContent('header .now')));
+  await busca.click('header >> text=← Inicio');
+  if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
+
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
   await admin.fill('input[type=search]', '');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
@@ -533,7 +567,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     (await tv.locator('.home-tile').count()) === 4 && (await focused()).startsWith('home-tile:'));
 
   // Buscador con el mando: ▲ desde los recuadros, escribir, ▼ a los resultados y OK.
-  await pressUntil('ArrowUp', 'home-search', 4);
+  await press('ArrowUp');
+  const volverTele = await focused();
+  if (!volverTele.startsWith('home-search')) await press('ArrowLeft');
+  check('tele: en el inicio ▲ lleva al buscador y a «Volver a» el último canal',
+    /^home-(search|volver):/.test(volverTele) && (await focused()).startsWith('home-search')
+    && (await tv.locator('.home-volver').count()) === 1);
   await press('Enter');
   await tv.waitForSelector('.buscar input[type=search]');
   await tv.keyboard.type('ts');
@@ -547,6 +586,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   await press('Escape');
   await tv.waitForSelector('.home-tile');
+  await tv.waitForTimeout(200);
+  const aFila = await pressUntil('ArrowDown', 'home-card', 4);
+  check('tele: ▼ desde los recuadros llega a «Seguir viendo» con el último canal', aFila && (await focused()).includes('Canal TS'));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio-recientes.png` });
 
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();

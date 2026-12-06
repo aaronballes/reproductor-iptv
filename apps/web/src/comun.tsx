@@ -45,3 +45,34 @@ export function useFlechas(onBack?: () => void) {
     return () => document.removeEventListener('keydown', onKey);
   }, [onBack]);
 }
+
+/** Lee algo guardado en este aparato (o lo de por defecto si no hay o no se puede). */
+export function leer<T>(key: string, initial: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : initial;
+  } catch {
+    return initial;
+  }
+}
+
+/** Por dónde va cada película o capítulo: segundo, duración y si se terminó. */
+export interface Progress {
+  t: number;
+  d: number;
+  done?: boolean;
+}
+
+export const watchedPct = (p?: Progress) =>
+  !p ? 0 : p.done ? 100 : p.d > 0 ? Math.min(100, (p.t / p.d) * 100) : 0;
+
+/** Barra de lo visto de una película o capítulo. */
+export function Watched({ p }: { p?: Progress }) {
+  const pct = watchedPct(p);
+  if (pct < 1) return null;
+  return (
+    <span className="watched" title={p && p.done ? 'Visto' : undefined}>
+      <span style={{ width: `${pct}%` }} />
+    </span>
+  );
+}

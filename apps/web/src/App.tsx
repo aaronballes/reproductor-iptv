@@ -16,7 +16,7 @@ import { install, onInstallChange } from './instalar';
 import { t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
-import { Logo } from './comun';
+import { leer, Logo, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 
 const FAVS = '★ Favoritos';
@@ -69,6 +69,22 @@ export interface Inicio {
 const inicioDe = (ch: Channel): Inicio =>
   ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
 
+/** Sección de algo visto antes: canal, película o capítulo ("serie/capítulo"). */
+const seccionDe = (m: Media): Section => (m.id.indexOf('/') >= 0 ? 'series' : m.live ? 'live' : 'movie');
+
+/** Volver a ver algo de «Seguir viendo»: un capítulo abre también su serie. */
+const inicioDeMedia = (m: Media): Inicio => {
+  const slash = m.id.indexOf('/');
+  if (slash < 0) return { play: m };
+  return { play: m, serie: { id: m.id.slice(0, slash), name: m.name.split(' · ')[0], logo: m.logo } };
+};
+
+/** Lo último que se ha visto (canales, películas y series), para el inicio. */
+export const RECIENTES = 'iptv.recientes';
+const MAX_RECIENTES = 12;
+/** Un capítulo cuenta como su serie: en recientes sale una vez, con el último que se vio. */
+const grupoDe = (m: Media) => m.id.split('/')[0];
+
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
@@ -81,30 +97,11 @@ const clock = (t: number) => {
   return `${h ? `${h}:${m < 10 ? '0' : ''}` : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
-/** Por dónde va cada película o capítulo: segundo, duración y si se terminó. */
-interface Progress {
-  t: number;
-  d: number;
-  done?: boolean;
-}
-
 const MAX_PROGRESS = 300;
 const UP_NEXT_SECS = 10;
 
 /** Segundo por el que seguir, o 0 si apenas se empezó o ya se terminó. */
 const resumeAt = (p?: Progress) => (p && !p.done && p.t >= 10 ? Math.floor(p.t) : 0);
-
-const watchedPct = (p?: Progress) => (!p ? 0 : p.done ? 100 : p.d > 0 ? Math.min(100, (p.t / p.d) * 100) : 0);
-
-function Watched({ p }: { p?: Progress }) {
-  const pct = watchedPct(p);
-  if (pct < 1) return null;
-  return (
-    <span className="watched" title={p?.done ? t('Visto') : undefined}>
-      <span style={{ width: `${pct}%` }} />
-    </span>
-  );
-}
 
 interface OpenSeries {
   series: SerieRef;
@@ -112,15 +109,9 @@ interface OpenSeries {
   season: number;
 }
 
-function useStored<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
-    } catch {
-      return initial;
-    }
-  });
+/** Valor guardado en este aparato. Con start, se empieza por ese en vez de por lo guardado. */
+function useStored<T>(key: string, initial: T, start?: T) {
+  const [value, setValue] = useState<T>(() => (start !== undefined ? start : leer(key, initial)));
   useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
   return [value, setValue] as const;
 }
@@ -207,6 +198,8 @@ export function App() {
         <Home
           onPick={(section) => enter(section)}
           onSearch={() => setScreen('buscar')}
+          onOpenChannel={(ch) => enter(ch.section, inicioDe(ch))}
+          onOpenMedia={(m) => enter(seccionDe(m), inicioDeMedia(m))}
           onEnlace={() => setShowEnlace(true)}
           admin={canLogout}
           onLogout={logout}
@@ -272,9 +265,19 @@ function Main({
   const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
-  const [stored, setCurrent] = useStored<Media | null>('iptv.current', null);
+  // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
+  const [stored, setCurrent] = useStored<Media | null>('iptv.current', null, inicio && inicio.play);
   const current = useMemo(() => normalize(stored), [stored]);
   const [favs, setFavs] = useStored<string[]>('iptv.favs', []);
+  const [, setRecientes] = useStored<Media[]>(RECIENTES, []);
+  // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
+  useEffect(() => {
+    if (!current) return;
+    const m = current;
+    setRecientes((list) =>
+      [m].concat((Array.isArray(list) ? list : []).filter((x) => x && x.id && grupoDe(x) !== grupoDe(m))).slice(0, MAX_RECIENTES),
+    );
+  }, [current, setRecientes]);
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
   const player = useRef<PlayerHandle>(null);
@@ -544,7 +547,7 @@ function Main({
         const pedido = m ? r.episodes.find((ep) => m.id === `${serie.id}/${ep.id}`) : undefined;
         const first = pedido ?? r.episodes[0];
         setOpen({ series: serie, episodes: r.episodes, season: first ? first.season : 1 });
-        if (m && pedido) play(episodeMedia(serie, pedido));
+        if (m && pedido) play(m);
       })
       .catch(guard);
     // Solo una vez, cuando llega la primera lista.

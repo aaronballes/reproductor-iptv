@@ -602,3 +602,64 @@ html.tv .home-search:focus { background: var(--accent); border-color: #fff; colo
 .buscar-grupo h2 .count { margin-left: 0.4rem; color: var(--muted); font-weight: 500; font-size: 0.9rem; }
 .buscar-grupo .channels { overflow: visible; }
 .buscar-grupo .prog { color: var(--muted); }
+
+/* ---- Inicio: volver al último canal, seguir viendo y favoritos ---- */
+.home-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  width: 62rem;
+  max-width: 100%;
+  margin: 0 auto 0.5rem;
+  padding: 0 0.5rem;
+}
+.home-top .home-search { margin: 0.25rem 0.5rem; }
+.home-volver {
+  display: flex;
+  align-items: center;
+  max-width: 22rem;
+  margin: 0.25rem 0.5rem;
+  padding: 0.75rem 1.1rem;
+  border: 2px solid transparent;
+  border-radius: 2rem;
+  background: #12301f;
+  color: #c9f7da;
+  font-weight: 500;
+}
+.home-volver::before { content: "▶"; margin-right: 0.6rem; color: #4ade80; }
+.home-volver strong { margin-left: 0.35rem; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-volver-label { flex: none; }
+.home-volver:hover,
+.home-volver:focus { outline: none; border-color: #4ade80; }
+html.tv .home-volver:focus { background: #16a34a; border-color: #fff; color: #fff; }
+
+.home-row { width: 62rem; max-width: 100%; margin: 1.25rem auto 0; padding: 0 1rem; }
+.home-row h2 { margin: 0 0 0.5rem; font-size: 1.05rem; color: var(--muted); font-weight: 600; }
+.home-row-items { display: flex; overflow-x: auto; padding: 0.4rem 0.2rem 0.6rem; }
+.home-card {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 11rem;
+  margin-right: 0.75rem;
+  padding: 0.75rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 2px solid var(--line);
+  border-radius: 0.75rem;
+  text-align: left;
+  font-weight: 500;
+}
+.home-card img,
+.home-card .nologo { width: 3.2rem; height: 2.2rem; line-height: 2.2rem; object-fit: contain; border-radius: 0.3rem; margin-bottom: 0.5rem; }
+.home-card-name { display: block; width: 100%; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-card-sub { display: block; width: 100%; margin-top: 0.15rem; color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-card .watched { left: 0.75rem; right: 0.75rem; bottom: 0.4rem; }
+.home-card:hover,
+.home-card:focus { outline: none; border-color: var(--accent); }
+html.tv .home-card:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
+html.tv .home-card:focus .home-card-sub { color: var(--on-accent); }
+.home .hint { margin-bottom: 1.5rem; }

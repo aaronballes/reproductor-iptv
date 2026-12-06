@@ -1,8 +1,8 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
-import { api, type Section } from './api';
+import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
-import { useFlechas } from './comun';
+import { leer, Logo, useFlechas, Watched, type Progress } from './comun';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
@@ -58,12 +58,16 @@ export function Clock() {
 export function Home({
   onPick,
   onSearch,
+  onOpenChannel,
+  onOpenMedia,
   onEnlace,
   admin,
   onLogout,
 }: {
   onPick: (section: Section) => void;
   onSearch: () => void;
+  onOpenChannel: (ch: Channel) => void;
+  onOpenMedia: (m: Media) => void;
   onEnlace: () => void;
   admin: boolean;
   onLogout: () => void;
@@ -86,6 +90,31 @@ export function Home({
 
   // Con el mando (o las flechas del teclado) se pasa de un recuadro a otro.
   useFlechas();
+
+  // Seguir viendo y favoritos de este aparato.
+  const [recientes] = useState(() => leer<Media[]>('iptv.recientes', []).filter((m) => m && m.id && m.src));
+  const [progreso] = useState(() => leer<Record<string, Progress>>('iptv.progress', {}));
+  const ultimo = recientes.find((m) => m.live);
+  const [favoritos, setFavoritos] = useState<Channel[]>([]);
+  useEffect(() => {
+    const ids = leer<string[]>('iptv.favs', []);
+    if (!ids.length) return;
+    let stale = false;
+    Promise.all(
+      (['live', 'movie', 'series'] as Section[]).map((section) =>
+        api.channels({ section, ids, limit: 100 }).then((r) => r.items, () => [] as Channel[]),
+      ),
+    ).then((partes) => {
+      if (stale) return;
+      const todos = ([] as Channel[]).concat(...partes);
+      // Primero los últimos que se marcaron.
+      const orden = (ch: Channel) => ids.indexOf(ch.id);
+      setFavoritos(todos.sort((a, b) => orden(b) - orden(a)));
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
 
   return (
     // data-salir: en la app de Fire TV, «atrás» aquí sale de la app.
@@ -137,13 +166,21 @@ export function Home({
         </div>
       )}
       <h1>{t('¿Qué quieres ver?')}</h1>
-      <button className="home-search" onClick={onSearch}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="M15.5 15.5l5.5 5.5" />
-        </svg>
-        <span>{t('Buscar un canal, una película o una serie')}</span>
-      </button>
+      <div className="home-top">
+        <button className="home-search" onClick={onSearch}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="M15.5 15.5l5.5 5.5" />
+          </svg>
+          <span>{t('Buscar un canal, una película o una serie')}</span>
+        </button>
+        {ultimo && (
+          <button className="home-volver" title={t('Volver al último canal que viste')} onClick={() => onOpenMedia(ultimo)}>
+            <span className="home-volver-label">{t('Volver a')}</span>
+            <strong>{ultimo.name}</strong>
+          </button>
+        )}
+      </div>
       <div className="home-tiles">
         {HOME_ITEMS.map((item, i) => (
           <button
@@ -158,6 +195,43 @@ export function Home({
           </button>
         ))}
       </div>
+      {recientes.length > 0 && (
+        <section className="home-row">
+          <h2>{t('Seguir viendo')}</h2>
+          <div className="home-row-items">
+            {recientes.map((m) => {
+              const ep = m.id.indexOf('/') >= 0;
+              const parts = m.name.split(' · ');
+              return (
+                <button key={m.id} className="home-card" onClick={() => onOpenMedia(m)}>
+                  <Logo name={ep ? parts[0] : m.name} logo={m.logo} />
+                  <span className="home-card-name">{ep ? parts[0] : m.name}</span>
+                  <span className="home-card-sub">
+                    {m.live ? t('En directo') : ep ? parts.slice(1).join(' · ') : t('Película')}
+                  </span>
+                  {!m.live && <Watched p={progreso[m.id]} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {favoritos.length > 0 && (
+        <section className="home-row">
+          <h2>{t('Favoritos')}</h2>
+          <div className="home-row-items">
+            {favoritos.map((ch) => (
+              <button key={ch.id} className="home-card" onClick={() => onOpenChannel(ch)}>
+                <Logo name={ch.name} logo={ch.logo} />
+                <span className="home-card-name">{ch.name}</span>
+                <span className="home-card-sub">
+                  {ch.section === 'live' ? t('Canal') : ch.section === 'movie' ? t('Película') : t('Serie')}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {tv && <p className="hint">{t('◀▶▲▼ moverse · OK entrar')}</p>}
     </div>
   );
