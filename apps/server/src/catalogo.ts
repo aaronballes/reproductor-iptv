@@ -308,9 +308,38 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
   ];
 }
 
+/**
+ * Muchos enlaces M3U son de un panel Xtream (…/get.php?username=U&password=P). Esa lista suele
+ * traer solo los canales en directo; con los mismos datos, la API del panel da también las
+ * películas y las series.
+ */
+export function xtreamDeM3u(url: string): Source | null {
+  try {
+    const u = new URL(url);
+    if (!/\/get\.php$/i.test(u.pathname)) return null;
+    const user = u.searchParams.get('username');
+    const pass = u.searchParams.get('password');
+    if (!user || !pass) return null;
+    return { kind: 'xtream', host: u.origin + u.pathname.replace(/\/get\.php$/i, ''), user, pass, m3u: url };
+  } catch {
+    return null;
+  }
+}
+
+/** Con qué datos se habla con el proveedor: un M3U de un panel Xtream, por su API. */
+export const fuenteEfectiva = (s: Source): Source => (s.kind === 'm3u' && xtreamDeM3u(s.m3u)) || s;
+
 /** Descarga y ordena la lista completa del proveedor. */
 export async function loadCatalog(source: Source, get: GetText): Promise<Catalog> {
   if (!isConfigured(source)) throw new Error(NO_SOURCE);
+  const panel = source.kind === 'm3u' ? xtreamDeM3u(source.m3u) : null;
+  if (panel) {
+    try {
+      return await loadCatalog(panel, get);
+    } catch {
+      // Si el panel no deja usar su API, se lee la lista M3U tal cual.
+    }
+  }
   let items: Item[];
   let epgUrl = '';
   if (source.kind === 'xtream') {

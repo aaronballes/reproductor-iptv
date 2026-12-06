@@ -216,6 +216,17 @@ const server = http.createServer((req, res) => {
       }));
     }
   }
+  // Lista M3U de un panel Xtream: como muchas reales, solo trae los canales en directo.
+  if (u.pathname === '/get.php') {
+    if (u.searchParams.get('username') !== 'u' || u.searchParams.get('password') !== 'p') {
+      res.statusCode = 403;
+      return res.end('');
+    }
+    return res.end(`#EXTM3U
+#EXTINF:-1 tvg-id="uno" group-title="Deportes",Canal Uno HD
+${base}/live/u/p/101.ts
+`);
+  }
   if (u.pathname === '/list.m3u') {
     return res.end(`#EXTM3U url-tvg="${base}/guia.xml.gz"
 #EXTINF:-1 tvg-id="a" tvg-logo="" group-title="Deportes",Canal HLS

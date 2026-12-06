@@ -6,6 +6,7 @@
 import {
   connectionsOf,
   findChannels,
+  fuenteEfectiva,
   loadCatalog,
   parseJson,
   publicSource,
@@ -184,7 +185,7 @@ async function laGuia(c: Catalog): Promise<Guide | null> {
 async function serieDe(serie: Channel) {
   const hit = capitulos.get(serie.id);
   if (hit) return hit;
-  const r = await xtreamSeries(fuente(), serie.seriesId!, getText);
+  const r = await xtreamSeries(fuenteEfectiva(fuente()), serie.seriesId!, getText);
   capitulos.set(serie.id, r);
   return r;
 }
@@ -200,7 +201,7 @@ async function fichaDeCanal(ch: Channel): Promise<Ficha> {
   if (ch.section !== 'movie' || !ch.vodId) return { ...FICHA_VACIA };
   const hit = fichas.get(ch.id);
   if (hit) return hit;
-  const f = await xtreamVodInfo(fuente(), ch.vodId, getText);
+  const f = await xtreamVodInfo(fuenteEfectiva(fuente()), ch.vodId, getText);
   fichas.set(ch.id, f);
   return f;
 }
@@ -285,7 +286,7 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
   }
 
   if (parts[0] === 'conexiones') {
-    const s = fuente();
+    const s = fuenteEfectiva(fuente());
     const c = s.kind === 'xtream' && s.host ? connectionsOf(parseJson(await getText(xtreamApi(s, '')).catch(() => ''))) : null;
     return { full: c !== null && c.active >= c.max, active: c?.active ?? null, max: c?.max ?? null };
   }
