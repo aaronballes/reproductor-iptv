@@ -2,7 +2,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
-import { Clock, leer, Logo, useFlechas, Watched, type Progress } from './comun';
+import { Clock, leer, Logo, Marca, useFlechas, Watched, type Progress } from './comun';
 import { clave, type Perfil } from './perfil';
 import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
@@ -153,9 +153,7 @@ export function Home({
     <div className="home" data-salir="">
       <header>
         <span className="brand">
-          <span className="brand-logo" aria-hidden="true">
-            ▶
-          </span>
+          <Marca />
           <strong>{t('Reproductor IPTV')}</strong>
         </span>
         <span className="now" />
