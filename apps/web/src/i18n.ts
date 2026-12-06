@@ -1,4 +1,4 @@
-// Textos de la interfaz (siempre en español) y voz (idioma del audio) de películas y series.
+// Textos de la interfaz (siempre en español), voz (idioma del audio) y subtítulos de películas y series.
 
 /** Texto con variables entre llaves: t('Contraseña de {name} cambiada.', { name }). */
 export function t(text: string, vars?: Record<string, string | number>): string {
@@ -40,6 +40,25 @@ export function setVoice(id: string) {
   }
 }
 
+// Subtítulos: '' es sin subtítulos (lo de por defecto) o el idioma de los últimos elegidos.
+const SUB_KEY = 'iptv.subtitulos';
+
+export function getSubLang(): string {
+  try {
+    return localStorage.getItem(SUB_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSubLang(id: string) {
+  try {
+    localStorage.setItem(SUB_KEY, id);
+  } catch {
+    // No pasa nada: solo se pierde la preferencia.
+  }
+}
+
 /** Idioma de una pista ('es', 'en'…) por su código o su nombre, o su código tal cual si no se conoce. */
 export function voiceOf(code?: string, name?: string): string {
   const v = VOICES.find((x) => x.re.test(code || '') || x.re.test(name || ''));
@@ -53,10 +72,10 @@ export const trackMatches = (code?: string, name?: string) => {
 };
 
 /** Nombre que se enseña de una pista: el que le puso el proveedor o el de su idioma. */
-export function voiceLabel(track: { index: number; lang: string; title: string }): string {
+export function voiceLabel(track: { index: number; lang: string; title: string }, fallback = 'Voz {n}'): string {
   const v = VOICES.find((x) => x.re.test(track.lang) || x.re.test(track.title));
   const name = v ? v.name : '';
-  if (!track.title) return name || track.lang || t('Voz {n}', { n: track.index + 1 });
+  if (!track.title) return name || track.lang || t(fallback, { n: track.index + 1 });
   // "Castellano", "Latino"… dicen más que "Español"; "AC3 5.1" se añade al idioma.
   if (!v || v.re.test(track.title)) return track.title;
   return `${name} · ${track.title}`;

@@ -55,6 +55,23 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
+  check('cuenta en uso: un canal que falla sin más no dice que la cuenta esté en uso', (await admin.locator('.player-msg.busy').count()) === 0);
+
+  // La cuenta del proveedor se está usando en otra casa (sin conexiones libres).
+  const ocupar = (si) => fetch(`http://127.0.0.1:4010/ocupada?si=${si ? 1 : 0}`);
+  await ocupar(true);
+  await admin.click('text=Canal Uno HD');
+  const aviso = await admin.waitForSelector('.player-msg.busy', { timeout: 15000 }).then((e) => e.textContent(), () => '');
+  check('cuenta en uso: lo dice claro, con cuántos aparatos permite y qué hacer',
+    /ya se está usando en otro aparato/.test(aviso) && /solo permite 1 a la vez/.test(aviso) && /Cierra la app en el otro aparato/.test(aviso));
+  const conexiones = await (await admin.request.get(`${XTREAM}/api/conexiones`)).text();
+  check('cuenta en uso: la consulta solo da números, sin dirección ni credenciales',
+    /"full":true/.test(conexiones) && !/4010|password|"u"/.test(conexiones));
+  check('cuenta en uso: sin sesión no se puede consultar', (await (await browser.newContext()).request.get(`${XTREAM}/api/conexiones`)).status() === 401);
+  await ocupar(false);
+  await admin.click('text=Canal Dos');
+  check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
+    (await plays(admin)) && (await admin.locator('.player-msg.busy').count()) === 0);
   await admin.fill('input[type=search]', 'dos');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 1);
   check('el buscador filtra', true);
@@ -107,6 +124,26 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=El regreso');
   check('series: se reproduce un capítulo', await plays(admin));
   check('voces: se recuerda la voz elegida y el capítulo sale en inglés', await capEnIngles);
+
+  // Subtítulos: el capítulo los trae en español e inglés; por defecto, sin subtítulos.
+  const subOpts = await admin.locator('.player select.subs option').allTextContents();
+  check('subtítulos: se ve el selector con los idiomas, apagado por defecto',
+    subOpts.join('|') === 'Subtítulos: no|Subtítulos: Español|Subtítulos: Inglés' && (await admin.inputValue('.player select.subs')) === '-1');
+  const pideSubs = admin.waitForRequest((r) => /\?audio=1&t=\d+&sub=0&k=[a-z0-9]+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+  await admin.selectOption('.player select.subs', '0');
+  check('subtítulos: al elegir español se pide el capítulo con ellos, con la voz que se oía', await pideSubs);
+  const subsSeVen = await admin.waitForFunction(() => {
+    const tr = Array.from(document.querySelector('video').textTracks).find((x) => x.mode === 'showing');
+    return tr && tr.cues && Array.from(tr.cues).some((c) => /^Hola (doce|veinticinco)$/.test(c.text));
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  check('subtítulos: aparecen en pantalla los subtítulos en español', subsSeVen && (await plays(admin)));
+  const subKey = await admin.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/api\/subs\//.test(n)));
+  const subsJson = subKey ? await (await admin.request.get(subKey)).text() : '';
+  check('subtítulos: la respuesta no lleva la dirección ni las credenciales del proveedor', /Hola/.test(subsJson) && !/4010|\/u\/p\//.test(subsJson));
+  check('subtítulos: sin sesión no se pueden consultar', subKey && (await (await browser.newContext()).request.get(subKey)).status() === 401);
+  const quitaSubs = admin.waitForRequest((r) => /\?audio=1&t=\d+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+  await admin.selectOption('.player select.subs', '-1');
+  check('subtítulos: se pueden quitar y se sigue viendo', (await quitaSubs) && (await plays(admin)));
   const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id.split('/')[0]);
   const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
     (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
@@ -391,8 +428,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const segs = (s) => { const m = /(\d+):(\d+)/.exec(s || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
   const pideSalto = await tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 5000 }).then(() => true, () => false);
   check('tele: con la voz cambiada ◀ también retrocede', pideSalto && segs(antesSalto) - segs(trasSalto) >= 8 && (await plays(tv)));
+  check('tele: el rótulo dice que no hay subtítulos y cómo ponerlos', /Subtítulos: no/.test(await tv.textContent('.osd')) && /▲ subtítulos/.test(await tv.textContent('.osd')));
+  const subsTele = tv.waitForRequest((r) => /audio=1&t=\d+&sub=0&k=/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
   await press('ArrowUp');
-  check('tele: flecha arriba vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
+  check('tele: ▲ pone los subtítulos en español y se sigue viendo',
+    (await subsTele) && /Subtítulos: Español/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-subtitulos.png` });
+  await press('ArrowUp');
+  await press('ArrowUp');
+  check('tele: ▲ pasa por inglés y vuelve a sin subtítulos', /Subtítulos: no/.test(await tv.textContent('.osd')) && (await watching()));
+  await press('Escape');
+  check('tele: "atrás" vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
   await press('Escape');
   await tv.waitForSelector('.cats');
   await tv.waitForTimeout(200);

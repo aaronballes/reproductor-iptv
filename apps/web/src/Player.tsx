@@ -1,8 +1,8 @@
 import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
-import { api, type AudioTrack, type Media } from './api';
-import { setVoice, t, trackMatches, voiceLabel, voiceOf } from './i18n';
+import { api, type AudioTrack, type Media, type SubTrack } from './api';
+import { getSubLang, setSubLang, setVoice, t, trackMatches, voiceLabel, voiceOf } from './i18n';
 
 interface NativeAudioTracks {
   length: number;
@@ -30,25 +30,54 @@ export interface PlayerHandle {
   seek(to: number): void;
   voices(): { tracks: AudioTrack[]; track: number };
   setVoice(track: number): void;
+  /** Subtítulos de la película (sub -1: sin subtítulos). */
+  subtitles(): { subs: SubTrack[]; sub: number };
+  setSubtitles(sub: number): void;
 }
 
 /**
- * Película o capítulo con sus voces. Con la voz 0 el navegador lee el archivo tal cual;
- * con otra, el servidor lo manda con esa voz desde el segundo "from" y el vídeo empieza en 0,
- * así que el tiempo real es from + currentTime.
+ * Película o capítulo con sus voces y subtítulos. Con la voz 0 y sin subtítulos el navegador lee
+ * el archivo tal cual; si no, el servidor lo manda con esa voz (y los subtítulos aparte) desde
+ * el segundo "from" y el vídeo empieza en 0, así que el tiempo real es from + currentTime.
  */
 interface Vod {
   media: Media;
   tracks: AudioTrack[];
   track: number;
+  subs: SubTrack[];
+  /** Subtítulos elegidos, o -1 sin subtítulos. */
+  sub: number;
   from: number;
   duration: number;
 }
+
+/** ¿Lo manda el servidor (voz cambiada o con subtítulos) en vez de leerse el archivo tal cual? */
+const remuxed = (v: Vod | null) => Boolean(v && (v.track > 0 || v.sub >= 0));
 
 const pickTrack = (tracks: AudioTrack[]) => {
   const i = tracks.findIndex((tr) => trackMatches(tr.lang, tr.title));
   return i < 0 ? 0 : i;
 };
+
+/** Subtítulos en el idioma que se eligió la última vez (si se eligieron). */
+const pickSub = (subs: SubTrack[]) => {
+  const want = getSubLang();
+  if (!want) return -1;
+  if (want === 'sí') return subs.length ? subs[0].index : -1;
+  const s = subs.find((x) => voiceOf(x.lang, x.title) === want);
+  return s ? s.index : -1;
+};
+
+const newKey = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+/** Mensaje cuando la cuenta del proveedor ya está en uso en otro aparato. */
+export const busyMessage = (max: number | null) =>
+  max && max > 0
+    ? t('Tu cuenta del proveedor ya se está usando en otro aparato y solo permite {n} a la vez. Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.', { n: max })
+    : t('Tu cuenta del proveedor ya se está usando en otro aparato. Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.');
+
+/** Nombre de unos subtítulos: su idioma o el nombre que les puso el proveedor. */
+export const subLabel = (s: SubTrack) => voiceLabel({ ...s }, 'Subtítulos {n}');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';
@@ -84,7 +113,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   const [, setTick] = useState(0);
   // Películas y capítulos: antes de empezar se pregunta qué voces traen.
   const isVod = (m: Media | null) => Boolean(m && m.kind === 'file' && !m.live);
-  const remux = Boolean(vod && vod.media === media && vod.track > 0);
+  const remux = Boolean(vod && vod.media === media && remuxed(vod));
   // Solo las películas y capítulos dependen de la voz: un directo no se reinicia al cambiarla.
   const vodDep = isVod(media) && vod && vod.media === media ? vod : null;
 
@@ -94,10 +123,19 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     pending.current = null;
     if (!media || !isVod(media)) return;
     let stale = false;
-    const none = { media, tracks: [], track: 0, from: startRef.current, duration: 0 };
+    const none: Vod = { media, tracks: [], track: 0, subs: [], sub: -1, from: startRef.current, duration: 0 };
     api
       .audio(media.src)
-      .then((r) => !stale && setVod(r.tracks.length > 1 ? { ...none, tracks: r.tracks, track: pickTrack(r.tracks), duration: r.duration } : none))
+      .then((r) => {
+        if (stale) return;
+        const subs = r.subs ?? [];
+        const v = { ...none, duration: r.duration, subs, sub: pickSub(subs) };
+        if (r.tracks.length > 1) {
+          v.tracks = r.tracks;
+          v.track = pickTrack(r.tracks);
+        }
+        setVod(v);
+      })
       .catch(() => !stale && setVod(none));
     return () => {
       stale = true;
@@ -109,12 +147,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     if (pending.current) return pending.current.to;
     const video = ref.current;
     if (!video) return 0;
-    return v && v.track > 0 ? v.from + video.currentTime : video.currentTime;
+    return remuxed(v) ? v!.from + video.currentTime : video.currentTime;
   };
   const total = () => {
     const v = vodRef.current;
     const video = ref.current;
-    if (v && v.track > 0) return v.duration;
+    if (remuxed(v)) return v!.duration;
     return video && isFinite(video.duration) ? video.duration : (v?.duration ?? NaN);
   };
   const seek = (to: number) => {
@@ -123,7 +161,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     if (!video) return;
     const end = total();
     to = Math.max(0, isFinite(end) && end > 0 ? Math.min(to, end - 1) : to);
-    if (!v || v.track === 0) {
+    if (!remuxed(v)) {
       video.currentTime = to;
       return;
     }
@@ -132,7 +170,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       to,
       timer: window.setTimeout(() => {
         pending.current = null;
-        if (vodRef.current && vodRef.current.media === v.media) setVod({ ...vodRef.current, from: to });
+        if (vodRef.current && vodRef.current.media === v!.media) setVod({ ...vodRef.current, from: to });
       }, 600),
     };
     setTick((n) => n + 1);
@@ -150,6 +188,18 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     vodRef.current = { ...v, track, from: at };
     setVod(vodRef.current);
   };
+  const changeSubs = (sub: number) => {
+    const v = vodRef.current;
+    if (!v || sub === v.sub || (sub >= 0 && !v.subs.some((x) => x.index === sub))) return;
+    const s = v.subs.find((x) => x.index === sub);
+    // Se recuerda para las siguientes películas y capítulos (o que no se quieren).
+    setSubLang(s ? voiceOf(s.lang, s.title) || s.lang || 'sí' : '');
+    const at = Math.max(0, now() - 1);
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = null;
+    vodRef.current = { ...v, sub, from: at };
+    setVod(vodRef.current);
+  };
 
   useImperativeHandle(handle, () => ({
     time: now,
@@ -157,12 +207,18 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     seek,
     voices: () => ({ tracks: vodRef.current?.tracks ?? [], track: vodRef.current?.track ?? 0 }),
     setVoice: changeVoice,
+    subtitles: () => ({ subs: vodRef.current?.subs ?? [], sub: vodRef.current?.sub ?? -1 }),
+    setSubtitles: changeSubs,
   }));
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
   const [blocked, setBlocked] = useState(false);
   // Se ha cortado el directo y se está volviendo a conectar.
   const [reconnecting, setReconnecting] = useState(false);
+  // La cuenta del proveedor ya está en uso en otro aparato (texto del aviso, o vacío).
+  const [busy, setBusy] = useState('');
+  // Pista donde se ponen los subtítulos que manda el servidor (se crea una vez y se reutiliza).
+  const subTrack = useRef<TextTrack | null>(null);
 
   useEffect(() => {
     const video = ref.current;
@@ -172,15 +228,57 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     setError('');
     setBlocked(false);
     setReconnecting(false);
+    setBusy('');
     const { live } = media;
     // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
     const useHls = media.kind === 'mpegts' && live && !mpegts.isSupported();
     const voice = vodDep;
+    const subKey = voice && voice.sub >= 0 ? newKey() : '';
     const src = useHls
       ? `${media.src}?f=hls`
-      : voice && voice.track > 0
-        ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}`
+      : voice && remuxed(voice)
+        ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}${subKey ? `&sub=${voice.sub}&k=${subKey}` : ''}`
         : media.src;
+    // Subtítulos: el servidor los va sacando a la vez que el vídeo y aquí se recogen cada poco.
+    let subTimer = 0;
+    if (!subTrack.current && voice && voice.subs.length) subTrack.current = video.addTextTrack('subtitles', t('Subtítulos'), 'es');
+    const track = subTrack.current;
+    if (track) {
+      track.mode = 'hidden';
+      while (track.cues && track.cues.length) track.removeCue(track.cues[0]);
+    }
+    if (track && subKey) {
+      track.mode = 'showing';
+      let got = 0;
+      let misses = 0;
+      const poll = () => {
+        api
+          .subs(subKey, got)
+          .then((r) => {
+            for (const c of r.cues) track.addCue(new VTTCue(c.start, c.end, c.text));
+            got += r.cues.length;
+            if (!r.done) subTimer = window.setTimeout(poll, 1500);
+          })
+          .catch(() => {
+            // Aún no ha empezado (el vídeo tarda en pedirse): se insiste un rato.
+            if (++misses < 40) subTimer = window.setTimeout(poll, 1500);
+          });
+      };
+      subTimer = window.setTimeout(poll, 1000);
+    }
+    // ¿Falla porque la cuenta ya se está usando en otro aparato? Se pregunta como mucho cada 10 s.
+    let askedAt = 0;
+    const checkBusy = (then?: (full: boolean) => void) => {
+      if (Date.now() - askedAt < 10000) return then?.(false);
+      askedAt = Date.now();
+      api
+        .connections()
+        .then((c) => {
+          setBusy(c.full ? busyMessage(c.max) : '');
+          then?.(c.full);
+        })
+        .catch(() => then?.(false));
+    };
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
       if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
@@ -212,9 +310,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       }
       if (!live || !started) {
         setError(live ? t('No se puede reproducir este canal ahora mismo.') : t('No se puede reproducir este vídeo ahora mismo.'));
+        // Si es porque la cuenta está en uso en otro sitio, se dice eso en su lugar.
+        checkBusy((full) => full && setError(''));
         return;
       }
       if (timer) return;
+      checkBusy();
       // Queda en la consola del navegador para averiguar por qué se cortó.
       console.warn(`Directo cortado (${reason}); reconectando, intento ${retries + 1}`);
       setReconnecting(true);
@@ -247,6 +348,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           if (!started) goodSince = now;
           started = true;
           setReconnecting(false);
+          setBusy('');
         }
         // Tras un rato viéndose bien se olvidan los cortes anteriores.
         if (retries && now - goodSince > 15000) retries = 0;
@@ -274,8 +376,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         const onError = () => fail('error del vídeo');
         const onMeta = () => {
           preferNativeAudio(video);
-          // Se vuelve a la voz original en el punto en que se estaba.
-          if (voice && voice.track === 0 && voice.from > 0) video.currentTime = voice.from;
+          // Se vuelve a la voz original (sin subtítulos) en el punto en que se estaba.
+          if (voice && !remuxed(voice) && voice.from > 0) video.currentTime = voice.from;
         };
         video.addEventListener('error', onError);
         video.addEventListener('loadedmetadata', onMeta);
@@ -333,6 +435,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     return () => {
       window.clearInterval(watchdog);
       window.clearTimeout(timer);
+      window.clearTimeout(subTimer);
       cleanup();
       video.removeAttribute('src');
       video.load();
@@ -383,20 +486,40 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv && !remux} playsInline tabIndex={-1} />
-      {!tv && vodDep && vodDep.tracks.length > 1 && (
-        <select
-          className="voice"
-          aria-label={t('Voz')}
-          title={t('Voz')}
-          value={vodDep.track}
-          onChange={(e) => changeVoice(Number(e.target.value))}
-        >
-          {vodDep.tracks.map((tr) => (
-            <option key={tr.index} value={tr.index}>
-              {t('Voz: {name}', { name: voiceLabel(tr) })}
-            </option>
-          ))}
-        </select>
+      {!tv && vodDep && (vodDep.tracks.length > 1 || vodDep.subs.length > 0) && (
+        <div className="vod-opts">
+          {vodDep.tracks.length > 1 && (
+            <select
+              className="voice"
+              aria-label={t('Voz')}
+              title={t('Voz')}
+              value={vodDep.track}
+              onChange={(e) => changeVoice(Number(e.target.value))}
+            >
+              {vodDep.tracks.map((tr) => (
+                <option key={tr.index} value={tr.index}>
+                  {t('Voz: {name}', { name: voiceLabel(tr) })}
+                </option>
+              ))}
+            </select>
+          )}
+          {vodDep.subs.length > 0 && (
+            <select
+              className="subs"
+              aria-label={t('Subtítulos')}
+              title={t('Subtítulos')}
+              value={vodDep.sub}
+              onChange={(e) => changeSubs(Number(e.target.value))}
+            >
+              <option value={-1}>{t('Subtítulos: no')}</option>
+              {vodDep.subs.map((s) => (
+                <option key={s.index} value={s.index}>
+                  {t('Subtítulos: {name}', { name: subLabel(s) })}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       )}
       {!tv && remux && (
         <div className="vod-bar">
@@ -429,7 +552,13 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       {media && blocked && !error && (
         <p className="player-msg">{tv ? t('Pulsa OK para reproducir') : t('Pulsa para reproducir')}</p>
       )}
-      {media && reconnecting && !error && <p className="player-msg">{t('Se ha cortado la señal. Volviendo a conectar…')}</p>}
+      {media && busy && !error && (
+        <p className="player-msg error busy">
+          {busy}
+          {reconnecting ? ` ${t('Se volverá a intentar sola.')}` : ''}
+        </p>
+      )}
+      {media && reconnecting && !busy && !error && <p className="player-msg">{t('Se ha cortado la señal. Volviendo a conectar…')}</p>}
       {error && <p className="player-msg error">{error}</p>}
       {children}
     </div>

@@ -109,19 +109,29 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
   pointer-events: none;
 }
 .player-msg.error { color: var(--warn); }
+/* Aviso de cuenta en uso: es largo, se deja más ancho y con el texto en varias líneas. */
+.player-msg.busy { width: 80%; max-width: 40rem; line-height: 1.4; }
+/* Subtítulos legibles sobre cualquier imagen. */
+.player video::cue { background: rgba(0, 0, 0, 0.75); color: #fff; }
 
-/* Voz de películas y series (ratón): arriba a la derecha del vídeo. */
-.player select.voice {
+/* Voz y subtítulos de películas y series (ratón): arriba a la derecha del vídeo. */
+.vod-opts {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
+  text-align: right;
+}
+.vod-opts > * + * { margin-left: 0.5rem; }
+.player select.voice,
+.player select.subs {
   display: inline-block;
   width: auto;
   padding: 0.35rem 0.5rem;
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
 }
-.player select.voice option { background: var(--panel); color: var(--text); }
+.player select.voice option,
+.player select.subs option { background: var(--panel); color: var(--text); }
 /* Controles propios cuando la voz se ha cambiado en el servidor. */
 .vod-bar {
   position: absolute;

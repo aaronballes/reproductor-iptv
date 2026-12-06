@@ -1,11 +1,12 @@
 // Proveedor IPTV de mentira para probar sin tocar ningún servicio real.
 // Sirve una lista M3U, la API de Xtream Codes (usuario "u", contraseña "p") y dos canales
 // en directo (HLS y MPEG-TS) que no se acaban, como los de verdad, una película y una serie
-// de dos capítulos (mp4 con saltos por rangos), un vídeo con audio en dos idiomas y una guía de programación XMLTV con horas
-// relativas al momento en que se pide.
+// de dos capítulos (mp4 con saltos por rangos, dos voces y subtítulos en dos idiomas), un vídeo
+// con audio en dos idiomas y una guía de programación XMLTV con horas relativas al momento en que se pide.
+// Con /ocupada?si=1 hace como si la cuenta se estuviera usando en otra casa: rechaza los vídeos.
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -44,12 +45,20 @@ function liveTs(res, corteEn = 0) {
 let cortes = 0;
 
 // Con dos voces, como muchas películas de verdad: español (la primera) e inglés.
-const movie = join(root, 'pelicula-2voces.mp4');
+// Y subtítulos en los dos idiomas a los 1, 12 y 25 segundos.
+const movie = join(root, 'pelicula-2voces-subtitulos.mp4');
 if (!existsSync(movie)) {
+  const srt = (hola) => `1\n00:00:01,000 --> 00:00:03,000\n${hola} uno\n\n2\n00:00:12,000 --> 00:00:14,000\n${hola} doce\n\n` +
+    `3\n00:00:25,000 --> 00:00:28,000\n${hola} veinticinco\n`;
+  writeFileSync(join(root, 'es.srt'), srt('Hola'));
+  writeFileSync(join(root, 'en.srt'), srt('Hello'));
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25',
-    '-f', 'lavfi', '-i', 'sine=frequency=330', '-f', 'lavfi', '-i', 'sine=frequency=660', '-t', '30',
-    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-    '-g', '25', '-c:a', 'aac', '-metadata:s:a:0', 'language=spa', '-metadata:s:a:1', 'language=eng',
+    '-f', 'lavfi', '-i', 'sine=frequency=330', '-f', 'lavfi', '-i', 'sine=frequency=660',
+    '-i', join(root, 'es.srt'), '-i', join(root, 'en.srt'), '-t', '30',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3', '-map', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-g', '25', '-c:a', 'aac', '-c:s', 'mov_text', '-disposition:s', '0',
+    '-metadata:s:a:0', 'language=spa', '-metadata:s:a:1', 'language=eng',
+    '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=eng',
     '-movflags', '+faststart', movie]);
 }
 
@@ -113,9 +122,20 @@ ${GUIA.map((c) => `  <programme start="${t(ini - h)}" stop="${t(ini)}" channel="
 // con un "token" y solo se sirve lo que se pida con un token válido.
 const tokens = new Set();
 let sesiones = 0;
+// La cuenta se está usando en otro sitio: todas las conexiones ocupadas.
+let ocupada = false;
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, base);
+  if (u.pathname === '/ocupada') {
+    ocupada = u.searchParams.get('si') === '1';
+    return res.end(String(ocupada));
+  }
+  // Como un proveedor de verdad sin conexiones libres: rechaza cualquier vídeo.
+  if (ocupada && /^\/(live|movie|series|hls)\/|^\/raw\.ts$/.test(u.pathname)) {
+    res.statusCode = 403;
+    return res.end('max connections reached');
+  }
   if (u.pathname === '/player_api.php' || u.pathname === '/xmltv.php') {
     res.setHeader('content-type', 'application/json');
     if (u.searchParams.get('username') !== 'u' || u.searchParams.get('password') !== 'p') {
@@ -128,7 +148,7 @@ const server = http.createServer((req, res) => {
     }
     if (!action) {
       // Datos de la cuenta: con qué formatos se pueden ver los directos.
-      return res.end(JSON.stringify({ user_info: { auth: 1, max_connections: '1', allowed_output_formats: ['m3u8', 'ts'] } }));
+      return res.end(JSON.stringify({ user_info: { auth: 1, active_cons: ocupada ? '1' : '0', max_connections: '1', allowed_output_formats: ['m3u8', 'ts'] } }));
     }
     if (action === 'get_live_categories') {
       return res.end(JSON.stringify([

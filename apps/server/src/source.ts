@@ -291,6 +291,26 @@ async function xtreamLiveExt(src: Source): Promise<'ts' | 'm3u8'> {
   return !Array.isArray(formats) || formats.map(String).includes('ts') ? 'ts' : 'm3u8';
 }
 
+/**
+ * Conexiones de la cuenta: cuántas hay abiertas ahora y cuántas permite el proveedor.
+ * Solo lo dice Xtream; con una lista M3U no se puede saber (null).
+ */
+export async function accountConnections(): Promise<{ active: number; max: number } | null> {
+  const src = currentSource();
+  if (src.kind !== 'xtream' || !src.host) return null;
+  try {
+    const res = await fetch(xtreamApi(src, ''), { signal: AbortSignal.timeout(8_000) });
+    const info = res.ok ? parseJson(await res.text()) : null;
+    const u = info?.user_info;
+    const active = Number(u?.active_cons);
+    const max = Number(u?.max_connections);
+    if (!Number.isFinite(active) || !Number.isFinite(max) || max <= 0) return null;
+    return { active, max };
+  } catch {
+    return null;
+  }
+}
+
 async function loadXtream(src: Source): Promise<Item[]> {
   const [live, movies, series, ext] = await Promise.all([
     xtreamList(src, 'get_live_categories', 'get_live_streams', true),

@@ -74,6 +74,18 @@ export interface AudioTrack {
   codec: string;
 }
 
+export interface SubTrack {
+  index: number;
+  lang: string;
+  title: string;
+}
+
+export interface Cue {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export class Unauthorized extends Error {}
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -114,8 +126,13 @@ export const api = {
     call<{ available: boolean; guide: Record<string, Programme[]> }>(
       `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
     ),
-  /** Voces de una película o capítulo (src es su dirección de reproducción). */
-  audio: (src: string) => call<{ available: boolean; tracks: AudioTrack[]; duration: number }>(`${src}/audio`),
+  /** Voces y subtítulos de una película o capítulo (src es su dirección de reproducción). */
+  audio: (src: string) =>
+    call<{ available: boolean; tracks: AudioTrack[]; subs?: SubTrack[]; duration: number }>(`${src}/audio`),
+  /** Subtítulos que han ido saliendo de la reproducción con esa clave, desde el número "from". */
+  subs: (key: string, from: number) => call<{ cues: Cue[]; done: boolean }>(`/api/subs/${key}?from=${from}`),
+  /** Si la cuenta del proveedor ya está usando todas las conexiones que permite. */
+  connections: () => call<{ full: boolean; active: number | null; max: number | null }>('/api/conexiones'),
   series: (id: string) => call<{ episodes: Episode[] }>(`/api/series/${encodeURIComponent(id)}`),
   channels: (p: { section: Section; category?: string; q?: string; ids?: string[]; offset?: number; limit?: number }) => {
     const qs = new URLSearchParams();

@@ -63,6 +63,15 @@ async function sessionAlive(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * Último momento en que el proveedor rechazó un vídeo con un código de "demasiadas conexiones"
+ * (429, 458 o 509 son los que usan los paneles IPTV). Sirve para avisar con listas M3U,
+ * que no dicen cuántas conexiones tiene la cuenta.
+ */
+let lastBusy = 0;
+export const recentlyBusy = () => Date.now() - lastBusy < 60_000;
+const BUSY_CODES = new Set([429, 458, 509]);
+
 export async function pipeUpstream(url: string, req: FastifyRequest, reply: FastifyReply) {
   const remembered = sessions.get(url);
   if (remembered) {
@@ -91,6 +100,7 @@ export async function pipeUpstream(url: string, req: FastifyRequest, reply: Fast
   }
   if (!res.ok || !res.body) {
     req.log.warn({ proveedor: res.status }, 'El proveedor ha respondido con error');
+    if (BUSY_CODES.has(res.status)) lastBusy = Date.now();
     return reply.code(502).send({ error: `El proveedor respondió ${res.status}` });
   }
 

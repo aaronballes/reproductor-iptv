@@ -7,6 +7,15 @@ Aplicación web para ver los canales de una suscripción IPTV propia desde el na
 > Incluye modo tele para manejarla con el mando, guía de programación, y películas y series si el
 > proveedor las ofrece. También se instala como app en el móvil y el ordenador.
 
+> [!WARNING]
+> **Límite de conexiones del proveedor.** La mayoría de cuentas IPTV solo dejan ver **una cosa a
+> la vez** (algunas, 2 o más). Esta app no lo puede saltar: si en otra casa o en otro aparato se
+> está viendo algo con la misma cuenta, aquí no arrancará o se cortará. Cuando pasa, la app lo
+> dice con un aviso («Tu cuenta del proveedor ya se está usando en otro aparato…») en vez de
+> quedarse en negro, y en directo sigue intentándolo sola hasta que la cuenta quede libre.
+> Para ver a la vez en dos sitios (por ejemplo, dos Fire TV en casas distintas) hace falta una
+> cuenta que permita al menos 2 conexiones, o una cuenta por casa.
+
 ## Puesta en marcha
 
 La aplicación tiene que estar funcionando en un ordenador de tu casa. La tele, el móvil y los
@@ -138,6 +147,12 @@ Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.
   pero se oye la voz que trae el archivo por defecto. Al cambiar de voz, el audio se pasa a
   AAC (así también suenan las películas con sonido AC3/DTS) y adelantar tarda un par de
   segundos más, porque el servidor vuelve a empezar desde ese punto.
+- **Subtítulos.** Si el archivo los trae, se eligen igual que la voz: arriba a la derecha del
+  vídeo o, en la tele, con ▲ mientras se ve (sin subtítulos → cada idioma → sin subtítulos; para
+  volver a la lista, «Atrás»). Por defecto van apagados y cada aparato recuerda la última
+  elección. También los saca el servidor con **ffmpeg**, del mismo vídeo que ya está mandando,
+  así que no gastan otra conexión con el proveedor. Solo valen los subtítulos de texto (SRT, ASS,
+  los de los mp4…); los de imagen de algunos Blu-ray no se pueden mostrar.
 
 Funciona con el navegador de teles Samsung (Tizen), LG (webOS), Android TV / Google TV y
 Fire TV. Se genera una versión del código para navegadores antiguos (Chrome 53 en adelante,
@@ -217,8 +232,10 @@ Las fases 0–2 son el producto mínimo; a partir de ahí cada una es independie
 ## 5. Riesgos conocidos
 
 - **Límite de conexiones**: muchas cuentas permiten 1 sola reproducción simultánea. Con varios
-  usuarios viendo a la vez canales distintos, el proveedor puede cortar a alguno. La app todavía
-  no reparte ni avisa de esto.
+  usuarios viendo a la vez canales distintos, el proveedor puede cortar a alguno. La app no
+  reparte las conexiones, pero sí avisa: con Xtream pregunta al proveedor cuántas conexiones hay
+  abiertas y cuántas permite; con una lista M3U lo deduce de la respuesta del proveedor (códigos
+  429, 458 o 509), así que algún proveedor puede cortar sin que la app lo sepa distinguir.
 - **Códecs**: canales en HEVC/H.265 o audio AC3 no se reproducen en todos los navegadores;
   para esos habría que convertir con `ffmpeg`, lo que consume CPU.
 - **Bloqueos del proveedor**: algunos restringen por IP o por tipo de cliente; puede hacer falta
