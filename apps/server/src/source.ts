@@ -9,8 +9,11 @@ import {
   readSourceInput,
   SourceError,
   xtreamApi,
-  xtreamEpisodes,
+  xtreamSeries,
+  xtreamVodInfo,
+  FICHA_VACIA,
   type Catalog,
+  type Ficha,
   type Channel,
   type Episode,
   type PublicSource,
@@ -100,6 +103,7 @@ export async function accountConnections(): Promise<{ active: number; max: numbe
 async function load(source: Source): Promise<Catalog> {
   const c = await loadCatalog(source, getText);
   episodeCache.clear();
+  fichaCache.clear();
   return { ...c, epgUrl: config.epgUrl || c.epgUrl };
 }
 
@@ -124,17 +128,34 @@ export async function getCatalog(force = false): Promise<Catalog> {
   }
 }
 
-// Capítulos de series de Xtream ya pedidos, para no preguntar al proveedor en cada capítulo.
-const episodeCache = new Map<string, { at: number; episodes: Episode[] }>();
+// Capítulos (y ficha) de series de Xtream ya pedidos, para no preguntar al proveedor en cada capítulo.
+const episodeCache = new Map<string, { at: number; episodes: Episode[]; ficha: Ficha }>();
 const EPISODES_TTL = 60 * 60_000;
+// Fichas de películas de Xtream ya pedidas.
+const fichaCache = new Map<string, { at: number; ficha: Ficha }>();
+
+async function seriesInfo(series: Channel) {
+  const hit = episodeCache.get(series.id);
+  if (hit && Date.now() - hit.at < EPISODES_TTL) return hit;
+  const r = { at: Date.now(), ...(await xtreamSeries(currentSource(), series.seriesId!, getText)) };
+  episodeCache.set(series.id, r);
+  return r;
+}
 
 /** Capítulos de una serie, ordenados por temporada y número. */
 export async function getEpisodes(series: Channel): Promise<Episode[]> {
   if (series.episodes) return series.episodes;
   if (!series.seriesId) return [];
-  const hit = episodeCache.get(series.id);
-  if (hit && Date.now() - hit.at < EPISODES_TTL) return hit.episodes;
-  const episodes = await xtreamEpisodes(currentSource(), series.seriesId, getText);
-  episodeCache.set(series.id, { at: Date.now(), episodes });
-  return episodes;
+  return (await seriesInfo(series)).episodes;
+}
+
+/** Ficha de una película o serie (sinopsis, año, carátula…). Con una lista M3U no hay: vacía. */
+export async function getFicha(ch: Channel): Promise<Ficha> {
+  if (ch.section === 'series' && ch.seriesId) return (await seriesInfo(ch)).ficha;
+  if (ch.section !== 'movie' || !ch.vodId) return { ...FICHA_VACIA };
+  const hit = fichaCache.get(ch.id);
+  if (hit && Date.now() - hit.at < EPISODES_TTL) return hit.ficha;
+  const ficha = await xtreamVodInfo(currentSource(), ch.vodId, getText);
+  fichaCache.set(ch.id, { at: Date.now(), ficha });
+  return ficha;
 }

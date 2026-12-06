@@ -45,6 +45,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       return p && s && /Película de Prueba/.test(p.textContent) && /Añadida el 5 dic/.test(p.textContent) && /Serie de Prueba/.test(s.textContent);
     }, null, { timeout: 5000 }).then(() => true, () => false));
   await admin.click('.home-novedades .home-card >> text=Serie de Prueba');
+  await admin.click('dialog.ficha .ficha-ver');
   check('novedades: al elegir una serie nueva se abren sus capítulos',
     await admin.waitForSelector('.series-head >> text=Serie de Prueba', { timeout: 5000 }).then(() => true, () => false));
   await admin.click('header >> text=← Inicio');
@@ -116,6 +117,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=Canal Dos');
   check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
     (await plays(admin)) && (await admin.locator('.player-msg.busy').count()) === 0);
+  // Canal anterior: como el botón de la tele, salta entre los dos últimos canales.
+  const tituloAnterior = await admin.getAttribute('header .anterior-btn', 'title').catch(() => '');
+  await admin.click('header .anterior-btn');
+  const enAnterior = await admin.waitForFunction(() => /Canal Uno HD/.test(document.querySelector('header .now').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+  await plays(admin);
+  await admin.keyboard.press('Backspace');
+  check('canal anterior: el botón salta al canal de antes y Retroceso vuelve, como en la tele',
+    /Canal Uno HD/.test(tituloAnterior) && enAnterior
+    && await admin.waitForFunction(() => /Canal Dos/.test(document.querySelector('header .now').textContent), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await plays(admin)));
   // Mini reproductor: fuera de la lista el canal sigue en pequeño.
   let abiertos = 0;
   const cuentaStream = (r) => /\/api\/stream\//.test(r.url()) && abiertos++;
@@ -223,12 +234,24 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('.sections >> text=Películas');
   await admin.waitForSelector('.cats >> text=Cine español');
   check('películas: se empieza por las categorías del proveedor, con cuántas hay',
-    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|Cine español 1');
+    (await admin.locator('.cats li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'Todas 1|★ Favoritos|⏱ Ver más tarde|Cine español 1');
   await admin.click('.cats >> text=Cine español');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba');
   check('películas: al abrir una categoría se ven sus películas', (await admin.textContent('.series-head strong')) === 'Cine español');
   check('películas: aparece la sección con las películas del proveedor', (await names(admin)).join() === 'Película de Prueba');
   await admin.click('text=Película de Prueba');
+  const fichaPeli = await admin.waitForFunction(() => {
+    const d = document.querySelector('dialog.ficha[open]');
+    return d && /Una película inventada/.test(d.textContent) && d.textContent;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  check('ficha: al elegir una película se ve su ficha con carátula, sinopsis, año, duración, valoración y reparto',
+    /2021/.test(fichaPeli) && /1 h 52 min/.test(fichaPeli) && /★ 7,4/.test(fichaPeli) && /Drama, Comedia/.test(fichaPeli)
+    && /Ana López/.test(fichaPeli) && /Actor Uno/.test(fichaPeli)
+    && (await admin.evaluate(() => { const i = document.querySelector('dialog.ficha .ficha-portada img'); return Boolean(i && i.complete && i.naturalWidth > 0); }))
+    && (await admin.evaluate(() => document.activeElement && document.activeElement.classList.contains('ficha-ver'))));
+  const fichaJson = await (await admin.request.get(`${XTREAM}/api/ficha/${(await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).json()).items[0].id}`)).text();
+  check('ficha: la respuesta no lleva credenciales del proveedor', /inventada/.test(fichaJson) && !/\/u\/p\/|password|username/.test(fichaJson));
+  await admin.click('dialog.ficha .ficha-ver');
   check('películas: se reproduce una película (mp4)', await plays(admin));
   await admin.evaluate(() => { document.querySelector('video').currentTime = 20; });
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
@@ -254,6 +277,13 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
   check('series: tienen sus propias categorías', true);
   await admin.click('text=Serie de Prueba');
+  const fichaSerie = await admin.waitForFunction(() => {
+    const d = document.querySelector('dialog.ficha[open]');
+    return d && /dos temporadas/.test(d.textContent) && d.textContent;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  check('ficha: las series también tienen ficha (año, duración de cada capítulo y valoración)',
+    /2019/.test(fichaSerie) && /45 min por capítulo/.test(fichaSerie) && /★ 8/.test(fichaSerie) && /Ver capítulos/.test(fichaSerie));
+  await admin.click('dialog.ficha .ficha-ver');
   await admin.waitForSelector('.episodes li');
   check('series: abre los capítulos de la primera temporada en orden', (await names(admin)).join() === 'El comienzo,El regreso');
   await admin.selectOption('aside select', '2');
@@ -322,6 +352,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('.cats >> text=Cine español');
   await admin.waitForSelector('.channels li .watched');
   await admin.click('text=Película de Prueba');
+  check('ficha: si se dejó a medias, el botón dice por dónde se sigue',
+    /Seguir viendo \(0:[12]\d\)/.test(await admin.textContent('dialog.ficha .ficha-ver', { timeout: 5000 }).catch(() => ''))
+    && (await admin.locator('dialog.ficha .ficha-principio').count()) === 1);
+  await admin.click('dialog.ficha .ficha-ver');
   check('seguir viendo: la película sigue donde se dejó y lo avisa',
     (await admin.waitForSelector('.resume-note', { timeout: 5000 }).then(() => true, () => false)) &&
     (await plays(admin)) && (await position(admin)) >= 19);
@@ -371,6 +405,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && /No hay nada que se llame así/.test(await busca.textContent('.buscar')));
   await buscar('serie', 'Series:Serie de Prueba');
   await busca.click('.buscar-grupo >> text=Serie de Prueba');
+  await busca.click('dialog.ficha .ficha-ver');
   check('buscador: una serie se abre con sus capítulos',
     await busca.waitForSelector('.episodes li', { timeout: 5000 }).then(() => true, () => false)
     && (await busca.textContent('.series-head strong')) === 'Serie de Prueba');
@@ -392,6 +427,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('.home-search');
   await buscar('pelicula', 'Películas:Película de Prueba');
   await busca.click('.buscar-grupo >> text=Película de Prueba');
+  await busca.click('dialog.ficha .ficha-ver');
   // El canal de antes sigue en el vídeo hasta que se abre la película.
   await busca.waitForFunction(() => /Película de Prueba/.test(document.querySelector('header .now')?.textContent || ''));
   await plays(busca);
@@ -425,6 +461,120 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await busca.click('header >> text=← Inicio');
   if (process.env.CAPTURAS) await busca.screenshot({ path: `${process.env.CAPTURAS}/inicio-recientes.png` });
   await busca.close();
+
+  // --- Enviar a la tele (Chromecast) desde Chrome, con un SDK de Google Cast de mentira ---
+  const CAST_FALSO = `(() => {
+    const oyentes = {};
+    let sesion = null;
+    const avisa = (tipo) => (oyentes[tipo] || []).forEach((fn) => fn({}));
+    window.__cargado = [];
+    const remotos = [];
+    window.chrome = window.chrome || {};
+    window.chrome.cast = {
+      AutoJoinPolicy: { ORIGIN_SCOPED: 'origin_scoped' },
+      media: {
+        DEFAULT_MEDIA_RECEIVER_APP_ID: 'CC1AD845',
+        StreamType: { LIVE: 'LIVE', BUFFERED: 'BUFFERED' },
+        MediaInfo: function (id, tipo) { this.contentId = id; this.contentType = tipo; },
+        GenericMediaMetadata: function () {},
+        LoadRequest: function (info) { this.media = info; },
+      },
+    };
+    const estado = () => (sesion ? 'CONNECTED' : 'NOT_CONNECTED');
+    const ctx = {
+      setOptions() {},
+      addEventListener(tipo, fn) { (oyentes[tipo] = oyentes[tipo] || []).push(fn); },
+      getCastState: estado,
+      getCurrentSession: () => sesion,
+      requestSession() {
+        sesion = {
+          getCastDevice: () => ({ friendlyName: 'Tele del salón' }),
+          loadMedia(r) { window.__cargado.push({ url: r.media.contentId, tipo: r.media.contentType, live: r.media.streamType === 'LIVE', desde: r.currentTime || 0 }); return Promise.resolve(); },
+        };
+        avisa('caststatechanged'); avisa('sessionstatechanged');
+        return Promise.resolve();
+      },
+      endCurrentSession() { sesion = null; avisa('caststatechanged'); avisa('sessionstatechanged'); },
+    };
+    window.cast = { framework: {
+      CastContext: { getInstance: () => ctx },
+      CastState: { NO_DEVICES_AVAILABLE: 'NO_DEVICES_AVAILABLE', NOT_CONNECTED: 'NOT_CONNECTED', CONNECTED: 'CONNECTED' },
+      CastContextEventType: { CAST_STATE_CHANGED: 'caststatechanged', SESSION_STATE_CHANGED: 'sessionstatechanged' },
+      RemotePlayer: function () { this.currentTime = 17; this.isPaused = false; remotos.push(this); },
+      RemotePlayerController: function () { this.addEventListener = () => {}; this.playOrPause = () => { window.__pausa = !window.__pausa; }; },
+      RemotePlayerEventType: { IS_PAUSED_CHANGED: 'isPausedChanged' },
+    } };
+    setTimeout(() => window.__onGCastApiAvailable && window.__onGCastApiAvailable(true), 0);
+  })();`;
+  // La tele tiene que poder llegar al servidor: se usa la dirección de la red, no 127.0.0.1.
+  const ipRed = Object.values(require('os').networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  const XTREAM_RED = ipRed ? `http://${ipRed.address}:3100` : XTREAM;
+  const envia = await open(XTREAM_RED, undefined, { serviceWorkers: 'block' });
+  await envia.route(/gstatic\.com\/cv\/js\/sender/, (r) => r.fulfill({ contentType: 'text/javascript', body: CAST_FALSO }));
+  await envia.reload();
+  await entrar(envia);
+  check('enviar a la tele: sin nada puesto no se ofrece', (await envia.locator('header .enviar-btn').count()) === 0);
+  await envia.click('text=Canal Dos');
+  await plays(envia);
+  await envia.click('header .enviar-btn');
+  const enLaTele = await envia.waitForSelector('.player.en-tele', { timeout: 5000 }).then((e) => e.textContent(), () => '');
+  const cargado = await envia.evaluate(() => window.__cargado);
+  check('enviar a la tele: el canal se pone en la tele en HLS, con la dirección de este servidor y sin las del proveedor',
+    /Tele del salón/.test(enLaTele) && /Canal Dos/.test(enLaTele) && cargado.length === 1 && cargado[0].live
+    && cargado[0].url === `${XTREAM_RED}/api/stream/2?f=hls` && /mpegurl/i.test(cargado[0].tipo));
+  check('enviar a la tele: aquí se deja de ver para no gastar otra conexión', (await envia.locator('video').count()) === 0);
+  const cors = await (await envia.request.get(`${XTREAM_RED}/api/stream/2?f=hls`, { maxRedirects: 0 })).headers();
+  const corsAdmin = await (await envia.request.get(`${XTREAM_RED}/api/settings/source`)).headers();
+  check('enviar a la tele: la tele puede leer el vídeo, pero no la parte de administrar',
+    cors['access-control-allow-origin'] === '*' && !corsAdmin['access-control-allow-origin']);
+  await envia.click('text=Canal Uno HD');
+  check('enviar a la tele: lo que se elige en la lista se pone en la tele',
+    await envia.waitForFunction(() => window.__cargado.length === 2 && /\/api\/stream\/1\?f=hls$/.test(window.__cargado[1].url), null, { timeout: 5000 }).then(() => true, () => false)
+    && (await envia.locator('video').count()) === 0);
+  await envia.click('.en-tele >> text=Pausa');
+  check('enviar a la tele: se puede pausar la tele desde aquí', await envia.evaluate(() => window.__pausa === true));
+  await envia.click('.en-tele >> text=Dejar de enviar y verlo aquí');
+  check('enviar a la tele: al dejar de enviar se vuelve a ver aquí', (await plays(envia)) && (await envia.locator('.en-tele').count()) === 0);
+  await envia.close();
+  if (ipRed) {
+    const local = await open(XTREAM, undefined, { serviceWorkers: 'block' });
+    await local.route(/gstatic\.com\/cv\/js\/sender/, (r) => r.fulfill({ contentType: 'text/javascript', body: CAST_FALSO }));
+    await local.reload();
+    await entrar(local);
+    await local.click('text=Canal Dos');
+    await local.click('header .enviar-btn');
+    check('enviar a la tele: abierta como 127.0.0.1 explica qué dirección usar, porque la tele no llegaría',
+      await local.waitForSelector('.cast-note >> text=dirección de tu red', { timeout: 5000 }).then(() => true, () => false));
+    await local.close();
+  }
+
+  // --- Ver más tarde: películas y series guardadas para otro día ---
+  const luego = await open(XTREAM);
+  await luego.waitForSelector('.home-tile');
+  await entrar(luego, 'Películas');
+  await luego.click('.cats >> text=Todas');
+  await luego.click('.channels >> text=Película de Prueba');
+  await luego.click('dialog.ficha .ficha-despues');
+  const marcado = await luego.textContent('dialog.ficha .ficha-despues');
+  await luego.click('dialog.ficha .ficha-cerrar');
+  await luego.click('.series-head >> text=← Categorías');
+  await luego.click('.cats >> text=Ver más tarde');
+  const enCategoria = await luego.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película de Prueba', null, { timeout: 5000 }).then(() => true, () => false);
+  check('ver más tarde: se guarda desde la ficha y sale en su propia categoría', /En «Ver más tarde»/.test(marcado) && enCategoria);
+  await luego.click('header >> text=← Inicio');
+  const filaLuego = await luego.waitForSelector('.home-despues', { timeout: 5000 }).then((e) => e.textContent(), () => '');
+  check('ver más tarde: sale en el inicio', /Ver más tarde/.test(filaLuego) && /Película de Prueba/.test(filaLuego));
+  await luego.click('.home-despues .home-card');
+  await luego.waitForSelector('dialog.ficha[open]');
+  await luego.click('dialog.ficha .ficha-despues');
+  await luego.click('dialog.ficha .ficha-cerrar');
+  await luego.click('header >> text=← Inicio');
+  await luego.waitForSelector('.home-tile');
+  await luego.waitForTimeout(500);
+  check('ver más tarde: desde el inicio se abre su ficha y se puede quitar',
+    (await luego.locator('.home-despues').count()) === 0
+    && (await luego.evaluate(() => localStorage.getItem('iptv.despues'))) === '[]');
+  await luego.close();
 
   // --- Perfiles: favoritos, «Seguir viendo» y por dónde va cada cosa, por persona ---
   const perfCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -574,6 +724,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await libre.click('.cats >> text=Series');
   await libre.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await libre.click('text=Serie M3U');
+  check('ficha: con una lista M3U, que no trae datos, la ficha lo dice y deja verla igual',
+    await libre.waitForSelector('dialog.ficha >> text=no da sinopsis', { timeout: 5000 }).then(() => true, () => false));
+  await libre.click('dialog.ficha .ficha-ver');
   await libre.waitForSelector('.episodes li');
   check('lista M3U: separa películas y agrupa los capítulos de una serie',
     (await libre.locator('.episodes li .name').allTextContents()).join() === 'Capítulo 1,Capítulo 2');
@@ -677,8 +830,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowUp');
   check('tele: flecha arriba cambia de canal viendo la tele', (await tv.textContent('.osd strong')) === 'Canal HLS' && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-viendo.png` });
+  // Se deja que el cambio de canal se complete (se abre al dejar de pulsar).
+  await tv.waitForTimeout(800);
   await press('PageDown');
   check('tele: la tecla de canal + / - también cambia', (await tv.textContent('.osd strong')) === 'Canal TS');
+  await tv.waitForTimeout(900);
+  const ayudaAnterior = await tv.textContent('.osd');
+  const osdAhora = () => tv.textContent('.osd strong', { timeout: 3000 }).catch(async () => `sin rótulo (${await tv.getAttribute('.app', 'class')})`);
+  await press('ArrowLeft');
+  const alAnterior = await osdAhora();
+  await tv.waitForTimeout(300);
+  await press('ArrowLeft');
+  const deVuelta = await osdAhora();
+  if (alAnterior !== 'Canal HLS' || deVuelta !== 'Canal TS') console.log('canal anterior:', JSON.stringify([ayudaAnterior, alAnterior, deVuelta]));
+  check('canal anterior: viendo la tele, ◀ salta al canal de antes y otra vez ◀ vuelve',
+    /◀ volver a Canal HLS/.test(ayudaAnterior) && alAnterior === 'Canal HLS' && deVuelta === 'Canal TS'
+    && (await watching()) && (await plays(tv)));
   await press('Enter');
   check('tele: OK vuelve a la lista con el foco en el canal actual', !(await watching()) && (await focused()) === 'channel:Canal TS');
   await press('ArrowRight');
@@ -731,6 +898,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
   check('tele: se llega a Películas y a una categoría con las flechas', toMovies && toCat && (await pressUntil('ArrowDown', 'channel:Película M3U')));
   await press('Enter');
+  await tv.waitForSelector('dialog.ficha[open]');
+  await tv.waitForTimeout(200);
+  const fichaFoco = await focused();
+  await press('ArrowRight');
+  const fichaDerecha = await focused();
+  await press('ArrowLeft');
+  check('tele: OK en una película abre su ficha con el foco en «Ver» y las flechas pasan por sus botones',
+    fichaFoco.startsWith('ficha-ver') && fichaDerecha.startsWith('ghost'));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-ficha.png` });
+  await press('Enter');
   const okMovie = (await watching()) && (await plays(tv));
   const before = await tv.evaluate(() => document.querySelector('video').currentTime);
   await press('ArrowRight');
@@ -774,6 +951,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await pressUntil('ArrowDown', 'channel:Serie M3U');
+  await press('Enter');
+  await tv.waitForSelector('dialog.ficha[open]');
   await press('Enter');
   await tv.waitForSelector('.episodes li');
   await tv.waitForTimeout(200);
@@ -1009,6 +1188,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.click('.sections >> text=Series');
   await tele.click('.cats >> text=Dramas');
   await tele.click('text=Serie de Prueba');
+  await tele.click('dialog.ficha .ficha-ver');
   await tele.waitForSelector('.episodes li');
   await tele.click('text=El comienzo');
   const capitulo = await tele.waitForFunction(() => window.__reproducido[1], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);

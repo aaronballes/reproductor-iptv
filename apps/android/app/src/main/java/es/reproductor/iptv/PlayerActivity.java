@@ -90,6 +90,14 @@ public class PlayerActivity extends Activity {
     private PlayerView view;
     private TextView rotulo;
     private TextView aviso;
+    /** Móvil: enviar a una tele con Chromecast (null si el aparato no puede). */
+    private Enviar enviar;
+    private TextView enviarBtn;
+    /** Tele a la que se está enviando ahora, o null. */
+    private String teleActual;
+    private boolean iniciandoEnvio;
+    /** Por dónde iba la tele al dejar de enviar (ms), o -1. */
+    private long posTele = -1;
     private boolean live;
     /** Móvil o tableta: se maneja con el dedo (deslizar para cambiar de canal). */
     private boolean tactil;
@@ -97,6 +105,8 @@ public class PlayerActivity extends Activity {
     /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
     private int actual;
     private int elegido;
+    /** Canal que se veía antes del actual (◀ o la tecla de canal anterior vuelve a él), o -1. */
+    private int previo = -1;
     private int reintentos;
     /** El canal actual ya se ha llegado a ver (si no, aún se está intentando abrir). */
     private boolean visto;
@@ -127,6 +137,7 @@ public class PlayerActivity extends Activity {
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
         if (elegido != actual) {
+            previo = actual;
             actual = elegido;
             abrirCanal();
         }
@@ -146,6 +157,8 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < list.length(); i++) items.add(new Item(list.getJSONObject(i)));
             actual = Math.max(0, Math.min(items.size() - 1, datos.optInt("start")));
             startAt = datos.optInt("startAt");
+            int antes = datos.optInt("anterior", -1);
+            if (antes >= 0 && antes < items.size() && antes != actual) previo = antes;
             if (!datos.optString("voz").isEmpty()) voz = datos.optString("voz");
             subtitulos = datos.optString("subtitulos");
             long apagarEn = datos.optLong("apagarEn");
@@ -173,6 +186,11 @@ public class PlayerActivity extends Activity {
                     if (!live || e1 == null || items.size() < 2) return false;
                     float dy = e2.getY() - e1.getY();
                     float dx = e2.getX() - e1.getX();
+                    // Deslizar hacia la derecha: el canal que se veía antes.
+                    if (dx > dp(80) && Math.abs(dx) > Math.abs(dy) * 1.5f && previo >= 0) {
+                        irAlAnterior();
+                        return true;
+                    }
                     if (Math.abs(dy) < dp(60) || Math.abs(dy) < Math.abs(dx) * 1.5f) return false;
                     cambiarCanal(dy < 0 ? 1 : -1);
                     return true;
@@ -201,6 +219,11 @@ public class PlayerActivity extends Activity {
         player.setTrackSelectionParameters(pistas.build());
         player.addListener(new Oyente());
         view.setPlayer(player);
+        if (tactil) {
+            iniciandoEnvio = true;
+            enviar = Enviar.crear(this, this::cambioEnvio);
+            iniciandoEnvio = false;
+        }
 
         if (live) {
             abrirCanal();
@@ -255,7 +278,75 @@ public class PlayerActivity extends Activity {
         la.setMargins(dp(64), 0, dp(64), 0);
         root.addView(aviso, la);
 
+        // Móvil: «Enviar a la tele» (Chromecast), arriba a la derecha. Solo se ve si hay alguna tele.
+        enviarBtn = new TextView(this);
+        enviarBtn.setTextColor(Color.WHITE);
+        enviarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        enviarBtn.setBackgroundColor(0xCC111827);
+        enviarBtn.setPadding(pad, pad / 2, pad, pad / 2);
+        enviarBtn.setText("Enviar a la tele");
+        enviarBtn.setVisibility(View.GONE);
+        enviarBtn.setOnClickListener(v -> enviarATele());
+        FrameLayout.LayoutParams le = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        le.setMargins(0, dp(24), dp(32), 0);
+        root.addView(enviarBtn, le);
+
         setContentView(root);
+    }
+
+    /** Cambios en el envío a la tele: se para aquí al empezar y se sigue aquí al dejarlo. */
+    private void cambioEnvio(boolean hayTeles, String tele) {
+        if (iniciandoEnvio) tele = null;
+        boolean antes = teleActual != null;
+        teleActual = tele;
+        if (enviarBtn != null) {
+            enviarBtn.setVisibility(hayTeles || tele != null ? View.VISIBLE : View.GONE);
+            enviarBtn.setText(tele != null ? "Dejar de enviar" : "Enviar a la tele");
+        }
+        if (player == null) return;
+        if (tele != null && !antes) {
+            // La tele se conecta ella al proveedor: aquí se para para no gastar otra conexión.
+            apuntar(false);
+            handler.removeCallbacks(reintentar);
+            player.stop();
+            mostrarAviso("Se está viendo en «" + tele + "».\nToca «Dejar de enviar» para seguir viendo aquí.");
+        } else if (tele == null && antes) {
+            aviso.setVisibility(View.GONE);
+            if (!live && posTele >= 0) player.seekTo(posTele);
+            posTele = -1;
+            if (live) player.seekToDefaultPosition();
+            player.prepare();
+            player.setPlayWhenReady(true);
+        }
+    }
+
+    /** Botón «Enviar a la tele»: pone en la tele lo que se está viendo (o deja de enviar). */
+    private void enviarATele() {
+        if (enviar == null || player == null) return;
+        if (teleActual != null) {
+            posTele = enviar.posicion();
+            enviar.dejar();
+            return;
+        }
+        Enviar.Video v = videoParaTele(live ? actual : player.getCurrentMediaItemIndex(), live ? 0 : player.getCurrentPosition());
+        if (v != null) enviar.enviar(v);
+    }
+
+    private Enviar.Video videoParaTele(int i, long desdeMs) {
+        if (i < 0 || i >= items.size()) return null;
+        Item it = items.get(i);
+        String hls = "application/x-mpegURL";
+        if (live) {
+            if (!it.alt.isEmpty()) return new Enviar.Video(it.alt, hls, it.name, true, 0);
+            if (it.hls) return new Enviar.Video(it.url, hls, it.name, true, 0);
+            mostrarRotulo("Este canal no se puede enviar a la tele",
+                    "Chromecast solo admite canales en HLS y tu proveedor lo da en otro formato.", 6000);
+            return null;
+        }
+        String u = it.url.toLowerCase();
+        String tipo = it.hls ? hls : u.matches(".*\\.mkv(\\?.*)?$") ? "video/x-matroska"
+                : u.matches(".*\\.webm(\\?.*)?$") ? "video/webm" : "video/mp4";
+        return new Enviar.Video(it.url, tipo, it.name, false, desdeMs);
     }
 
     private int dp(int v) {
@@ -272,6 +363,13 @@ public class PlayerActivity extends Activity {
     }
 
     private void abrirCanal() {
+        if (teleActual != null && enviar != null) {
+            // Se está viendo en la tele: el canal nuevo se pone allí.
+            Enviar.Video v = videoParaTele(actual, 0);
+            if (v != null) enviar.enviar(v);
+            mostrarRotulo(items.get(actual).name, "En «" + teleActual + "»", 4000);
+            return;
+        }
         reintentos = 0;
         lentos = 0;
         visto = false;
@@ -283,7 +381,9 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
-                : tactil ? "Desliza hacia arriba o abajo para cambiar de canal"
+                : tactil ? (previo >= 0 ? "Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior"
+                        : "Desliza hacia arriba o abajo para cambiar de canal")
+                : previo >= 0 ? "▲▼ cambiar de canal · ◀ canal anterior · OK opciones · Atrás volver"
                 : "▲▼ cambiar de canal · OK opciones · Atrás volver";
         mostrarRotulo(it.name, ayuda, 4000);
     }
@@ -295,6 +395,17 @@ public class PlayerActivity extends Activity {
         mostrarRotulo(items.get(elegido).name, "", 4000);
         handler.removeCallbacks(abrirElegido);
         handler.postDelayed(abrirElegido, 600);
+    }
+
+    /** Vuelve al canal que se veía antes, como el botón de la tele (y otra vez, al de después). */
+    private void irAlAnterior() {
+        if (previo < 0 || previo >= items.size()) return;
+        handler.removeCallbacks(abrirElegido);
+        int ahora = actual;
+        actual = previo;
+        elegido = previo;
+        previo = ahora;
+        abrirCanal();
     }
 
     private void mostrarRotulo(String titulo, String ayuda, int ms) {
@@ -477,6 +588,11 @@ public class PlayerActivity extends Activity {
                 if (down) cambiarCanal(arriba ? -1 : 1);
                 return true;
             }
+            boolean anterior = key == KeyEvent.KEYCODE_LAST_CHANNEL || (!controles && key == KeyEvent.KEYCODE_DPAD_LEFT);
+            if (anterior && previo >= 0) {
+                if (down && e.getRepeatCount() == 0) irAlAnterior();
+                return true;
+            }
         } else if (!controles && player != null) {
             if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (down) {
@@ -566,6 +682,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (enviar != null) enviar.soltar();
         if (player != null) {
             player.release();
             player = null;

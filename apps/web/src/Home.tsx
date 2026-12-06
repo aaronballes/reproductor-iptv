@@ -109,6 +109,25 @@ export function Home({
       stale = true;
     };
   }, []);
+  // «Ver más tarde»: películas y series guardadas para otro día, la última guardada primero.
+  const [despues, setDespues] = useState<Channel[]>([]);
+  useEffect(() => {
+    const ids = leer<string[]>(clave('despues'), []);
+    if (!Array.isArray(ids) || !ids.length) return;
+    let stale = false;
+    Promise.all(
+      (['movie', 'series'] as Section[]).map((section) =>
+        api.channels({ section, ids, limit: 100 }).then((r) => r.items, () => [] as Channel[]),
+      ),
+    ).then((partes) => {
+      if (stale) return;
+      const orden = (ch: Channel) => ids.indexOf(ch.id);
+      setDespues(([] as Channel[]).concat(...partes).sort((a, b) => orden(b) - orden(a)));
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
   useEffect(() => {
     const ids = leer<string[]>(clave('favs'), []);
     if (!ids.length) return;
@@ -238,6 +257,21 @@ export function Home({
                 </button>
               );
             })}
+          </div>
+        </section>
+      )}
+      {despues.length > 0 && (
+        <section className="home-row home-despues">
+          <h2>{t('Ver más tarde')}</h2>
+          <div className="home-row-items">
+            {despues.map((ch) => (
+              <button key={ch.id} className="home-card" onClick={() => onOpenChannel(ch)}>
+                <Logo name={ch.name} logo={ch.logo} />
+                <span className="home-card-name">{ch.name}</span>
+                <span className="home-card-sub">{ch.section === 'movie' ? t('Película') : t('Serie')}</span>
+                {ch.section === 'movie' && <Watched p={progreso[ch.id]} />}
+              </button>
+            ))}
           </div>
         </section>
       )}

@@ -10,7 +10,7 @@ import {
 } from './api';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { Enlace, Home } from './Home';
-import { channelStep, detectTv, digitOf, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { channelStep, detectTv, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, t, voiceLabel } from './i18n';
@@ -22,8 +22,12 @@ import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
 import { ajustes } from './ajustes';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
+import { Ficha } from './Ficha';
+import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
 const FAVS = '★ Favoritos';
+/** Películas y series guardadas para otro día. */
+const LATER = '⏱ Ver más tarde';
 const ALL = 'Todos';
 // En películas y series se empieza eligiendo categoría.
 const PICK = '';
@@ -67,6 +71,8 @@ export interface Inicio {
   play?: Media;
   /** Abrir los capítulos de esta serie (y, si hay play, ese capítulo). */
   serie?: SerieRef;
+  /** Enseñar la ficha de esta película o serie. */
+  ficha?: Channel;
 }
 
 /** Temporizador para dormir: cuándo se para y cuántos minutos se eligieron. */
@@ -88,8 +94,7 @@ interface Pedido {
 }
 
 /** Qué hacer al elegir algo suelto (del buscador o de favoritos): un canal, una película o una serie. */
-const inicioDe = (ch: Channel): Inicio =>
-  ch.section === 'series' ? { serie: { id: ch.id, name: ch.name, logo: ch.logo } } : { play: channelMedia(ch) };
+const inicioDe = (ch: Channel): Inicio => (ch.section === 'live' ? { play: channelMedia(ch) } : { ficha: ch });
 
 /** Sección de algo visto antes: canal, película o capítulo ("serie/capítulo"). */
 const seccionDe = (m: Media): Section => (m.id.indexOf('/') >= 0 ? 'series' : m.live ? 'live' : 'movie');
@@ -434,12 +439,16 @@ function Main({
   const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<OpenSeries | null>(null);
+  // Ficha de la película o serie elegida (antes de ponerla).
+  const [ficha, setFicha] = useState<Channel | null>(null);
   // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
   const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, pedido.inicio ? pedido.inicio.play : undefined);
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
-  const [, setRecientes] = useStored<Media[]>(clave('recientes'), []);
+  // «Ver más tarde»: películas y series guardadas para otro día (lo último que se guarda, al final).
+  const [despues, setDespues] = useStored<string[]>(clave('despues'), []);
+  const [recientes, setRecientes] = useStored<Media[]>(clave('recientes'), []);
   // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
   useEffect(() => {
     if (!current) return;
@@ -496,10 +505,11 @@ function Main({
 
   const query = useMemo(() => {
     if (category === FAVS) return { section, ids: favs, q };
+    if (category === LATER) return { section, ids: despues, q };
     return { section, category: category === ALL || category === PICK ? undefined : category, q };
     // Los favoritos solo cambian la consulta cuando se está viendo esa lista.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, category, q, category === FAVS ? favs : null]);
+  }, [section, category, q, category === FAVS ? favs : null, category === LATER ? despues : null]);
 
   useEffect(() => {
     let stale = false;
@@ -533,6 +543,8 @@ function Main({
 
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
+  const toggleDespues = (id: string) =>
+    setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : (Array.isArray(l) ? l : []).concat([id])));
 
   const browsing = section !== 'live' && category === PICK && !q;
 
@@ -543,15 +555,18 @@ function Main({
   };
 
   const saveProgress = useCallback(
-    (id: string, p: Progress) =>
+    (id: string, p: Progress) => {
+      // Una película vista entera sale sola de «Ver más tarde».
+      if (p.done && id.indexOf('/') < 0) setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : l));
       setProgressMap((all) => {
         const next = { ...all, [id]: p };
         // Se guarda solo lo último que se ha visto para no llenar el almacenamiento.
         const ids = Object.keys(next);
         if (ids.length > MAX_PROGRESS) for (const old of ids.slice(0, ids.length - MAX_PROGRESS)) delete next[old];
         return next;
-      }),
-    [setProgressMap],
+      });
+    },
+    [setProgressMap, setDespues],
   );
 
   // Seguir viendo: cada pocos segundos se apunta por dónde va la película o el capítulo.
@@ -572,6 +587,49 @@ function Main({
   }, [current, saveProgress]);
 
   const startAt = current && !current.live ? resumeAt(progressMap[current.id]) : 0;
+
+  // Enviar a la tele (Chromecast) desde Chrome: mientras tanto el vídeo de aquí se para.
+  const cast = useCast(!nativo && !tv);
+  const enTele = Boolean(cast.tele) && !nativo;
+  const [avisoTele, setAvisoTele] = useState('');
+  const enviado = useRef('');
+  useEffect(() => {
+    if (!avisoTele) return;
+    const timer = setTimeout(() => setAvisoTele(''), 10000);
+    return () => clearTimeout(timer);
+  }, [avisoTele]);
+  const enviarTele = () => {
+    if (!current) return;
+    if (direccionLocal()) {
+      setAvisoTele(
+        t('La tele no puede abrir esta dirección del ordenador. Abre la app con la dirección de tu red (la que usas en el móvil) o con tu enlace de Tailscale y vuelve a probar.'),
+      );
+      return;
+    }
+    enviado.current = current.id + current.src;
+    const desde = !current.live && player.current ? player.current.time() : 0;
+    enviarALaTele(current, desde).catch((e: Error) => setAvisoTele(e.message));
+  };
+  // Con la tele conectada, lo que se elija aquí se pone allí.
+  useEffect(() => {
+    if (!enTele || !current) {
+      if (!enTele) enviado.current = '';
+      return;
+    }
+    if (enviado.current === current.id + current.src) return;
+    enviado.current = current.id + current.src;
+    enviarALaTele(current, startAt).catch((e: Error) => setAvisoTele(e.message));
+    // Solo al cambiar lo que se ve o al conectar la tele.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enTele, current]);
+  const verAqui = () => {
+    // Se sigue aquí por donde iba la tele.
+    if (current && !current.live) {
+      const s = Math.floor(segundoEnLaTele());
+      if (s > 0) saveProgress(current.id, { t: s, d: progressMap[current.id] ? progressMap[current.id].d : 0 });
+    }
+    dejarDeEnviar();
+  };
 
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
   useEffect(() => {
@@ -638,6 +696,12 @@ function Main({
       .catch(() => {});
   }, [setCurrent]);
 
+  // Canal anterior: el último canal en directo que se vio antes del actual (como el botón de la tele).
+  const anterior = useMemo(() => {
+    if (!current || !current.live || current.id.indexOf('/') >= 0) return null;
+    const list = Array.isArray(recientes) ? recientes : [];
+    return list.filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && m.id !== current.id)[0] || null;
+  }, [current, recientes]);
   const play = (m: Media) => {
     probados.current.clear();
     setCambio('');
@@ -667,6 +731,9 @@ function Main({
         return { id: e.id, name: e.name, src: e.src };
       });
     }
+    // Canal anterior: el reproductor de Android vuelve a él con ◀ (o la tecla de canal anterior).
+    const previo = m.live && slash < 0 ? anterior : null;
+    if (previo && !list.some((x) => x.id === previo.id)) list.push({ id: previo.id, name: previo.name, src: previo.src });
     const start = Math.max(0, list.findIndex((x) => x.id === m.id));
     Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
       .then((urls) => {
@@ -679,6 +746,7 @@ function Main({
           const u = urls[i];
           if (!u) return;
           if (i === start) r.start = r.items.length;
+          if (previo && x.id === previo.id) r.anterior = r.items.length;
           r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
         });
         if (!urls[start]) throw new Error('missing');
@@ -700,8 +768,9 @@ function Main({
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
       const ch = items.find((x) => x.id === c.last);
+      const antes = !ch && anterior && anterior.id === c.last ? anterior : null;
       const ep = slash >= 0 && open ? open.episodes.find((e) => `${open.series.id}/${e.id}` === c.last) : undefined;
-      const next = ch ? channelMedia(ch) : ep && open ? episodeMedia(open.series, ep) : null;
+      const next = ch ? channelMedia(ch) : antes ? antes : ep && open ? episodeMedia(open.series, ep) : null;
       if (next) {
         launched.current = next;
         setCurrent(next);
@@ -759,7 +828,11 @@ function Main({
   useEffect(() => {
     if (!pendiente || !listo) return;
     setPendiente(null);
-    const { play: m, serie } = pendiente;
+    const { play: m, serie, ficha: f } = pendiente;
+    if (f) {
+      setFicha(f);
+      return;
+    }
     if (!serie) {
       if (m) play(m);
       return;
@@ -813,6 +886,16 @@ function Main({
     setPending(null);
     setCurrent(channelMedia(ch));
   }, [setCurrent]);
+
+  const irAnterior = useCallback(() => {
+    if (!anterior) return;
+    window.clearTimeout(zapTimer.current);
+    pendingRef.current = null;
+    setPending(null);
+    probados.current.clear();
+    setCambio('');
+    setCurrent(anterior);
+  }, [anterior, setCurrent]);
 
   // Cambia al canal anterior o siguiente de la lista que se está viendo (la categoría elegida).
   const zap = useCallback(
@@ -893,14 +976,22 @@ function Main({
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
       const step = channelStep(e);
-      if (!step || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
+      const atras = esCanalAnterior(e) || e.key === 'Backspace';
+      if ((!step && !atras) || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
+      if (atras) {
+        // Retroceso (o la tecla de canal anterior del mando): vuelve al canal de antes.
+        if (!anterior) return;
+        e.preventDefault();
+        irAnterior();
+        return;
+      }
       if (section !== 'live' || (current && !current.live)) return;
       e.preventDefault();
       zap(step);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, channelKey, zap, section, current]);
+  }, [tv, mini, channelKey, zap, section, current, anterior, irAnterior]);
 
   useEffect(() => {
     if (!tv || mini) return;
@@ -947,6 +1038,7 @@ function Main({
       }
       if (watching && !dialog) {
         if (dir === 'up' || dir === 'down' || step) zap(step || (dir === 'up' ? -1 : 1));
+        else if ((dir === 'left' || esCanalAnterior(e)) && anterior) irAnterior();
         else if (dir || isOk(e) || isBack(e)) {
           flushPending();
           setWatching(false);
@@ -993,18 +1085,18 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome]);
+  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome, anterior, irAnterior]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
-    if (!tv || mini || watching || dialogOpen || showGuide) return;
+    if (!tv || mini || watching || dialogOpen || showGuide || ficha) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.body.contains(active)) return;
     const target =
       document.querySelector<HTMLElement>('.channels li.active .channel') ??
       document.querySelector<HTMLElement>('.channels .channel');
     target?.focus();
-  }, [tv, mini, watching, dialogOpen, showGuide, items, open, browsing]);
+  }, [tv, mini, watching, dialogOpen, showGuide, ficha, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
   useEffect(() => {
@@ -1090,6 +1182,20 @@ function Main({
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
+          </button>
+        )}
+        {cast.disponible && current && !enTele && (
+          <button className="ghost enviar-btn" title={t('Ver esto en una tele con Chromecast o Google TV')} onClick={enviarTele}>
+            {t('Enviar a la tele')}
+          </button>
+        )}
+        {liveCurrent && anterior && !nativo && (
+          <button
+            className="ghost anterior-btn"
+            title={t('Volver a «{name}», el canal que veías antes', { name: anterior.name })}
+            onClick={irAnterior}
+          >
+            {t('↺ Canal anterior')}
           </button>
         )}
         {liveCurrent && (
@@ -1180,8 +1286,28 @@ function Main({
               </div>
             )}
           </div>
+        ) : enTele ? (
+          <div className="player en-tele" role="region" aria-label={t('Enviando a la tele')}>
+            <div className="nativo-card">
+              <span className="nativo-label">{t('Se está viendo en «{tele}»', { tele: cast.tele })}</span>
+              <strong className="nativo-name">{current ? current.name : ''}</strong>
+              <p className="nativo-hint">{t('Lo que elijas en la lista se pondrá en la tele.')}</p>
+              <div className="en-tele-botones">
+                <button onClick={pausaEnLaTele}>{cast.pausa ? t('▶ Seguir') : t('❚❚ Pausa')}</button>
+                <button className="ghost" onClick={verAqui}>
+                  {t('Dejar de enviar y verlo aquí')}
+                </button>
+              </div>
+              {avisoTele && <p className="error">{avisoTele}</p>}
+            </div>
+          </div>
         ) : (
         <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        {avisoTele && (
+          <div className="resume-note cast-note" role="status">
+            <span>{avisoTele}</span>
+          </div>
+        )}
         {cambio && current && current.live && (
           <div className="resume-note cambio-note" role="status">
             <span>{cambio}</span>
@@ -1239,7 +1365,11 @@ function Main({
                 <b>{t('Después')}</b> {hhmm(air.next.start)} {air.next.title}
               </p>
             )}
-            <span>{t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}</span>
+            <span>
+              {anterior
+                ? t('▲▼ cambiar de canal · ◀ volver a {name} · 0-9 ir a un número · OK lista de canales', { name: anterior.name })
+                : t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}
+            </span>
           </div>
         )}
         {watching && !nativo && current && !current.live && !upNext && (
@@ -1320,7 +1450,7 @@ function Main({
                 >
                   {t('← Categorías')}
                 </button>
-                <strong>{category === PICK ? t('Resultados') : category === FAVS ? t(FAVS) : category === ALL ? t('Todas') : category}</strong>
+                <strong>{category === PICK ? t('Resultados') : category === FAVS || category === LATER ? t(category) : category === ALL ? t('Todas') : category}</strong>
               </div>
             )
           ) : (
@@ -1354,7 +1484,11 @@ function Main({
             </ul>
           ) : browsing ? (
             <ul className="channels cats">
-              {[{ name: t('Todas'), value: ALL, count: total }, { name: t(FAVS), value: FAVS, count: -1 }]
+              {[
+                { name: t('Todas'), value: ALL, count: total },
+                { name: t(FAVS), value: FAVS, count: -1 },
+                { name: t(LATER), value: LATER, count: -1 },
+              ]
                 .concat(categories.map((c) => ({ ...c, value: c.name })))
                 .map((c) => (
                   <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
@@ -1374,7 +1508,7 @@ function Main({
                   <li key={ch.id} className={active ? 'active' : ''}>
                     <button
                       className="channel"
-                      onClick={() => (ch.section === 'series' ? openSeries(ch) : play(channelMedia(ch)))}
+                      onClick={() => (ch.section === 'live' ? play(channelMedia(ch)) : setFicha(ch))}
                     >
                       {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
                       {ch.section === 'live' && <span className="num" data-n={i + 1} />}
@@ -1405,6 +1539,8 @@ function Main({
                 ? t('Tu lista no incluye {what}.', { what: t(info.none) })
                 : category === FAVS && !q
                   ? t('Aún no tienes favoritos aquí. Márcalos con la estrella.')
+                  : category === LATER && !q
+                    ? t('No has guardado nada para ver más tarde. Ábrelo y pulsa «Ver más tarde» en su ficha.')
                   : t('No hay {what} que coincidan.', { what: t(info.none) })}
             </p>
           )}
@@ -1436,6 +1572,31 @@ function Main({
             {t('Cerrar')}
           </button>
         </div>
+      )}
+      {ficha && !mini && (
+        <Ficha
+          item={ficha}
+          progreso={progressMap[ficha.id]}
+          fav={favs.includes(ficha.id)}
+          onFav={() => toggleFav(ficha.id)}
+          despues={despues.includes(ficha.id)}
+          onDespues={() => toggleDespues(ficha.id)}
+          onClose={() => setFicha(null)}
+          onVer={(desdeElPrincipio) => {
+            const f = ficha;
+            setFicha(null);
+            if (f.section === 'series') {
+              openSeries(f);
+              return;
+            }
+            if (desdeElPrincipio) {
+              saveProgress(f.id, { t: 0, d: 0 });
+              // Si ya se estaba viendo (en el mini reproductor), vuelve al principio sin cortar.
+              if (current && current.id === f.id) player.current?.seek(0);
+            }
+            play(channelMedia(f));
+          }}
+        />
       )}
       {showGuide && liveCurrent && (
         <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />

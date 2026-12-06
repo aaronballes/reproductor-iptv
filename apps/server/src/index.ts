@@ -7,6 +7,7 @@ import { config } from './config.js';
 import {
   getCatalog,
   getEpisodes,
+  getFicha,
   loadSourceSettings,
   publicSource,
   setSource,
@@ -65,6 +66,14 @@ app.addHook('onRequest', async (req, reply) => {
   const user = currentUser(req.cookies[COOKIE]);
   if (!user) return reply.code(401).send({ error: 'Hace falta la contraseña de administrador' });
   if (!user.admin) return reply.code(403).send({ error: 'Solo el administrador puede cambiar esto' });
+});
+
+// La tele con Chromecast pide el vídeo desde su propia página (otro origen): se le deja leerlo.
+// Solo el vídeo, que no pide sesión; nunca la API de administrar.
+const VIDEO_PATHS = /^\/api\/(stream|series|proxy)(\/|\?|$)/;
+app.addHook('onSend', async (req, reply, payload) => {
+  if (req.method === 'GET' && VIDEO_PATHS.test(req.url)) reply.header('access-control-allow-origin', '*');
+  return payload;
 });
 
 app.get('/api/session', async (req) => {
@@ -256,6 +265,18 @@ app.get<{ Params: { id: string } }>('/api/series/:id', async (req, reply) => {
     return { episodes: episodes.map(({ url: _u, ...pub }) => pub) };
   } catch {
     return reply.code(502).send({ error: 'No se pudieron cargar los capítulos de esta serie' });
+  }
+});
+
+// Ficha de una película o serie: carátula, sinopsis, año, duración y valoración si el proveedor las da.
+app.get<{ Params: { id: string } }>('/api/ficha/:id', async (req, reply) => {
+  const c = await getCatalog().catch(() => null);
+  const ch = c?.byId.get(req.params.id);
+  if (!ch || ch.section === 'live') return reply.code(404).send({ error: 'Película o serie no encontrada' });
+  try {
+    return { ficha: await getFicha(ch) };
+  } catch {
+    return reply.code(502).send({ error: 'El proveedor no ha dado los datos de esta película o serie. Inténtalo más tarde.' });
   }
 });
 

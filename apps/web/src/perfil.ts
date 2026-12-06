@@ -17,7 +17,7 @@ export const PRINCIPAL = 'principal';
 export const COLORES = ['#2563eb', '#e11d48', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'];
 export const MAX_PERFILES = 8;
 /** Lo que se guarda por perfil. */
-const DATOS = ['favs', 'progress', 'current', 'recientes'];
+const DATOS = ['favs', 'progress', 'current', 'recientes', 'despues'];
 
 const valido = (p: Perfil) => p && typeof p.id === 'string' && p.id && typeof p.nombre === 'string';
 

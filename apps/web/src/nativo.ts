@@ -13,8 +13,11 @@ import {
   sectionOf,
   SourceError,
   xtreamApi,
-  xtreamEpisodes,
+  xtreamSeries,
+  xtreamVodInfo,
+  FICHA_VACIA,
   type Catalog,
+  type Ficha,
   type Channel,
   type Episode,
   type Source,
@@ -126,7 +129,8 @@ let cargando: Promise<Catalog> | null = null;
 let guia: Guide | null = null;
 let cargandoGuia: Promise<Guide | null> | null = null;
 let falloGuia = 0;
-const capitulos = new Map<string, Episode[]>();
+const capitulos = new Map<string, { episodes: Episode[]; ficha: Ficha }>();
+const fichas = new Map<string, Ficha>();
 
 function olvidar() {
   catalogo = null;
@@ -135,6 +139,7 @@ function olvidar() {
   cargandoGuia = null;
   falloGuia = 0;
   capitulos.clear();
+  fichas.clear();
 }
 
 async function lista(force = false): Promise<Catalog> {
@@ -176,14 +181,28 @@ async function laGuia(c: Catalog): Promise<Guide | null> {
   return cargandoGuia;
 }
 
+async function serieDe(serie: Channel) {
+  const hit = capitulos.get(serie.id);
+  if (hit) return hit;
+  const r = await xtreamSeries(fuente(), serie.seriesId!, getText);
+  capitulos.set(serie.id, r);
+  return r;
+}
+
 async function episodiosDe(serie: Channel): Promise<Episode[]> {
   if (serie.episodes) return serie.episodes;
   if (!serie.seriesId) return [];
-  const hit = capitulos.get(serie.id);
+  return (await serieDe(serie)).episodes;
+}
+
+async function fichaDeCanal(ch: Channel): Promise<Ficha> {
+  if (ch.section === 'series' && ch.seriesId) return (await serieDe(ch)).ficha;
+  if (ch.section !== 'movie' || !ch.vodId) return { ...FICHA_VACIA };
+  const hit = fichas.get(ch.id);
   if (hit) return hit;
-  const eps = await xtreamEpisodes(fuente(), serie.seriesId, getText);
-  capitulos.set(serie.id, eps);
-  return eps;
+  const f = await xtreamVodInfo(fuente(), ch.vodId, getText);
+  fichas.set(ch.id, f);
+  return f;
 }
 
 // ---------- Las mismas rutas que el servidor, resueltas aquí ----------
@@ -255,6 +274,16 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
     }
   }
 
+  if (parts[0] === 'ficha' && parts.length === 2) {
+    const ch = (await lista()).byId.get(parts[1]);
+    if (!ch || ch.section === 'live') throw new Fallo('Película o serie no encontrada');
+    try {
+      return { ficha: await fichaDeCanal(ch) };
+    } catch {
+      throw new Fallo('El proveedor no ha dado los datos de esta película o serie. Inténtalo más tarde.');
+    }
+  }
+
   if (parts[0] === 'conexiones') {
     const s = fuente();
     const c = s.kind === 'xtream' && s.host ? connectionsOf(parseJson(await getText(xtreamApi(s, '')).catch(() => ''))) : null;
@@ -283,6 +312,8 @@ export interface Reproduccion {
   startAt: number;
   /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
   items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
+  /** En directo: posición en items del canal que se veía antes (◀ o la tecla de canal anterior vuelve a él). */
+  anterior?: number;
   /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
   apagarEn?: number;
   /** Idioma de voz preferido ('es', 'en'…) y de subtítulos ('' sin subtítulos). */
