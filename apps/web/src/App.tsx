@@ -81,6 +81,21 @@ const inicioDeMedia = (m: Media): Inicio => {
   return { play: m, serie: { id: m.id.slice(0, slash), name: m.name.split(' · ')[0], logo: m.logo } };
 };
 
+/** Texto para comparar: sin mayúsculas ni tildes. */
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Lo que los proveedores añaden al nombre para distinguir calidades o copias del mismo canal.
+const CALIDAD = /\b(u?hd|fhd|qhd|sd|4k|8k|hevc|h\.?26[45]|\d{3,4}p|\d{2}fps|backup|alt|raw|vip|multi|dual)\b/g;
+
+/** Nombre del canal sin la calidad: «ES: La 1 FHD» y «La 1 HD (backup)» dan «la 1». */
+export const baseName = (name: string) =>
+  fold(name)
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/^[a-z]{2,3}\s*[:|]\s*/, ' ')
+    .replace(CALIDAD, ' ')
+    .replace(/[^a-z0-9ñ+]+/g, ' ')
+    .trim();
+
 const MAX_RECIENTES = 12;
 /** Un capítulo cuenta como su serie: en recientes sale una vez, con el último que se vio. */
 const grupoDe = (m: Media) => m.id.split('/')[0];
@@ -463,7 +478,37 @@ function Main({
       .catch(() => {});
   };
 
+  // Canales que no han arrancado y aviso de que se ha puesto el mismo canal en otra calidad.
+  const probados = useRef(new Set<string>());
+  const [cambio, setCambio] = useState('');
+  useEffect(() => {
+    if (!cambio) return;
+    const timer = setTimeout(() => setCambio(''), 10000);
+    return () => clearTimeout(timer);
+  }, [cambio]);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  /** El canal no arranca: se busca el mismo con otra calidad («La 1 HD» → «La 1 FHD») y se pone. */
+  const onFallo = useCallback(() => {
+    const m = currentRef.current;
+    if (!m || !m.live || m.id.indexOf('/') >= 0) return;
+    probados.current.add(m.id);
+    const base = baseName(m.name);
+    if (!base) return;
+    api
+      .channels({ section: 'live', q: base, limit: 100 })
+      .then((r) => {
+        const alt = r.items.find((ch) => !probados.current.has(ch.id) && baseName(ch.name) === base);
+        if (!alt || !currentRef.current || currentRef.current.id !== m.id) return;
+        setCambio(t('«{a}» no funciona ahora mismo: se ha puesto «{b}», el mismo canal en otra calidad.', { a: m.name, b: alt.name }));
+        setCurrent(channelMedia(alt));
+      })
+      .catch(() => {});
+  }, [setCurrent]);
+
   const play = (m: Media) => {
+    probados.current.clear();
+    setCambio('');
     setCurrent(m);
     if (tv || nativo) setWatching(true);
   };
@@ -493,7 +538,7 @@ function Main({
           const u = urls[i];
           if (!u) return;
           if (i === start) r.start = r.items.length;
-          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls });
+          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
         });
         if (!urls[start]) throw new Error('missing');
         reproducir(r);
@@ -592,6 +637,7 @@ function Main({
     (ch: Channel, fullScreen: boolean) => {
       pendingRef.current = ch;
       setPending(ch);
+      probados.current.clear();
       window.clearTimeout(zapTimer.current);
       zapTimer.current = window.setTimeout(() => {
         pendingRef.current = null;
@@ -968,7 +1014,12 @@ function Main({
             )}
           </div>
         ) : (
-        <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded}>
+        <Player ref={player} media={current} tv={tv} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        {cambio && current && current.live && (
+          <div className="resume-note cambio-note" role="status">
+            <span>{cambio}</span>
+          </div>
+        )}
         {resumed && current && resumed.id === current.id && !upNext && (
           <div className="resume-note">
             <span>{t('Sigues donde lo dejaste ({time})', { time: clock(resumed.at) })}</span>

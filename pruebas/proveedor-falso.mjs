@@ -124,9 +124,15 @@ const tokens = new Set();
 let sesiones = 0;
 // La cuenta se está usando en otro sitio: todas las conexiones ocupadas.
 let ocupada = false;
+// El canal roto tiene una copia en otra calidad que sí funciona.
+let alternativa = false;
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, base);
+  if (u.pathname === '/alternativa') {
+    alternativa = u.searchParams.get('si') === '1';
+    return res.end(String(alternativa));
+  }
   if (u.pathname === '/ocupada') {
     ocupada = u.searchParams.get('si') === '1';
     return res.end(String(ocupada));
@@ -161,7 +167,7 @@ const server = http.createServer((req, res) => {
         { stream_id: 101, name: 'Canal Uno HD', stream_icon: '', category_id: '1', epg_channel_id: 'uno.es' },
         { stream_id: 101, name: 'Canal Dos', stream_icon: '', category_id: '2' },
         { stream_id: 999, name: 'Canal Roto', stream_icon: '', category_id: '2' },
-      ]));
+      ].concat(alternativa ? [{ stream_id: 101, name: 'Canal Roto FHD', stream_icon: '', category_id: '2' }] : [])));
     }
     if (action === 'get_vod_categories') {
       return res.end(JSON.stringify([{ category_id: '10', category_name: 'Cine español' }]));

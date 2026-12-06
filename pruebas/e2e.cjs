@@ -68,9 +68,27 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('guía: se consulta sin tener que entrar con usuario', anon.status() === 200);
   const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
   check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
+  const pideHls = admin.waitForRequest((r) => /\/api\/stream\/3\?f=hls$/.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   check('cuenta en uso: un canal que falla sin más no dice que la cuenta esté en uso', (await admin.locator('.player-msg.busy').count()) === 0);
+  check('reintento: antes de rendirse prueba el canal de otra forma (HLS en vez de MPEG-TS)', await pideHls);
+  check('reintento: dice que lo volverá a intentar sola y deja reintentar ya',
+    /Se volverá a intentar sola/.test(await admin.textContent('.player-msg.error'))
+    && (await admin.locator('.player-msg.error button', { hasText: 'Reintentar ahora' }).count()) === 1);
+
+  // El canal roto tiene una copia en otra calidad («Canal Roto FHD») que sí funciona.
+  await fetch('http://127.0.0.1:4010/alternativa?si=1');
+  await admin.request.post(`${XTREAM}/api/refresh`);
+  await admin.click('text=Canal Dos');
+  await plays(admin);
+  await admin.click('text=Canal Roto');
+  const cambio = await admin.waitForSelector('.cambio-note', { timeout: 20000 }).then((e) => e.textContent(), () => '');
+  check('reintento: si un canal no va, pone solo el mismo canal en otra calidad y lo avisa',
+    /«Canal Roto» no funciona/.test(cambio) && /«Canal Roto FHD»/.test(cambio) && (await plays(admin))
+    && /Canal Roto FHD/.test(await admin.textContent('header .now')));
+  await fetch('http://127.0.0.1:4010/alternativa?si=0');
+  await admin.request.post(`${XTREAM}/api/refresh`);
 
   // La cuenta del proveedor se está usando en otra casa (sin conexiones libres).
   const ocupar = (si) => fetch(`http://127.0.0.1:4010/ocupada?si=${si ? 1 : 0}`);

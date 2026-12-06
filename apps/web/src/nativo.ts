@@ -277,7 +277,8 @@ export interface Reproduccion {
   start: number;
   /** Segundo por el que empezar el primero (seguir donde se dejó). */
   startAt: number;
-  items: { id: string; name: string; url: string; hls: boolean }[];
+  /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
+  items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
 }
 
 /** Lo que cuenta la app al volver del reproductor: lo último que se vio y por dónde se quedó. */
@@ -287,13 +288,16 @@ export interface Cierre {
 }
 
 /** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
-export async function direccion(src: string): Promise<{ url: string; hls: boolean } | null> {
+export async function direccion(src: string): Promise<{ url: string; hls: boolean; alt?: string } | null> {
   const c = await lista();
   const m = src.match(/^\/api\/(stream|series)\/([^/?]+)(?:\/([^/?]+))?/);
   if (!m) return null;
   const ch = c.byId.get(decodeURIComponent(m[2]));
   if (!ch) return null;
-  if (m[1] === 'stream') return ch.section === 'series' ? null : { url: ch.url, hls: ch.kind === 'hls' };
+  if (m[1] === 'stream') {
+    if (ch.section === 'series') return null;
+    return ch.kind === 'mpegts' && ch.hlsUrl ? { url: ch.url, hls: false, alt: ch.hlsUrl } : { url: ch.url, hls: ch.kind === 'hls' };
+  }
   const ep = (await episodiosDe(ch).catch(() => [])).find((e) => e.id === decodeURIComponent(m[3] ?? ''));
   return ep ? { url: ep.url, hls: ep.kind === 'hls' } : null;
 }

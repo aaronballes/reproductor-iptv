@@ -54,18 +54,24 @@ public class PlayerActivity extends Activity {
     static final String CIERRE = "cierre";
 
     private static final int MAX_REINTENTOS = 6;
+    /** Cuando ya no arranca, se vuelve a probar solo cada 20 s, unas cuantas veces más. */
+    private static final int MAX_LENTOS = 10;
+    private static final long ESPERA_LENTA = 20000L;
 
     private static final class Item {
         final String id;
         final String name;
         final String url;
         final boolean hls;
+        /** El mismo canal pedido de otra forma (HLS), por si así no arranca. Vacío si no hay. */
+        final String alt;
 
         Item(JSONObject o) {
             id = o.optString("id");
             name = o.optString("name");
             url = o.optString("url");
             hls = o.optBoolean("hls");
+            alt = o.optString("alt");
         }
     }
 
@@ -86,6 +92,18 @@ public class PlayerActivity extends Activity {
     private int actual;
     private int elegido;
     private int reintentos;
+    /** El canal actual ya se ha llegado a ver (si no, aún se está intentando abrir). */
+    private boolean visto;
+    /** Se está probando el canal en su otra forma (HLS). */
+    private boolean usandoAlt;
+    private int lentos;
+
+    private final Runnable reintentar = () -> {
+        if (player == null) return;
+        if (live) player.seekToDefaultPosition();
+        player.prepare();
+        player.setPlayWhenReady(true);
+    };
 
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
@@ -156,7 +174,7 @@ public class PlayerActivity extends Activity {
             abrirCanal();
         } else {
             List<MediaItem> list = new ArrayList<>();
-            for (Item it : items) list.add(mediaItem(it));
+            for (Item it : items) list.add(mediaItem(it, false));
             player.setMediaItems(list, actual, startAt > 0 ? startAt * 1000L : C.TIME_UNSET);
             player.prepare();
             player.setPlayWhenReady(true);
@@ -212,20 +230,24 @@ public class PlayerActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private static MediaItem mediaItem(Item it) {
+    private static MediaItem mediaItem(Item it, boolean alt) {
         MediaItem.Builder b = new MediaItem.Builder()
-                .setUri(it.url)
+                .setUri(alt ? it.alt : it.url)
                 .setMediaId(it.id)
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(it.name).build());
-        if (it.hls) b.setMimeType(MimeTypes.APPLICATION_M3U8);
+        if (alt || it.hls) b.setMimeType(MimeTypes.APPLICATION_M3U8);
         return b.build();
     }
 
     private void abrirCanal() {
         reintentos = 0;
+        lentos = 0;
+        visto = false;
+        usandoAlt = false;
+        handler.removeCallbacks(reintentar);
         ocultarAviso();
         Item it = items.get(actual);
-        player.setMediaItem(mediaItem(it));
+        player.setMediaItem(mediaItem(it, false));
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
@@ -264,6 +286,8 @@ public class PlayerActivity extends Activity {
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY) {
                 reintentos = 0;
+                lentos = 0;
+                visto = true;
                 ocultarAviso();
             } else if (state == Player.STATE_ENDED && live) {
                 // El proveedor ha cerrado el directo (algunos lo hacen cada minuto): se vuelve a conectar.
@@ -296,26 +320,45 @@ public class PlayerActivity extends Activity {
 
     private void reconectar(PlaybackException error) {
         int code = codigoHttp(error);
-        if (code == 429 || code == 458 || code == 509) {
-            mostrarAviso("Tu cuenta del proveedor ya se está usando en otro aparato.\n"
-                    + "Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.");
+        boolean ocupada = code == 429 || code == 458 || code == 509;
+        String enUso = "Tu cuenta del proveedor ya se está usando en otro aparato.\n"
+                + "Cierra la app en el otro aparato o espera a que terminen.";
+        handler.removeCallbacks(reintentar);
+        if (!live && ocupada) {
+            mostrarAviso(enUso + " Luego vuelve a intentarlo.");
             return;
         }
-        reintentos++;
-        if (reintentos > MAX_REINTENTOS) {
-            mostrarAviso(live
-                    ? (tactil ? "No se puede ver este canal ahora mismo.\nDesliza para probar otro o vuelve atrás."
-                            : "No se puede ver este canal ahora mismo.\nPrueba otro con ▲▼ o vuelve con Atrás.")
-                    : "No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
+        if (!ocupada) reintentos++;
+        Item it = items.get(actual);
+        if (live && !visto && !usandoAlt && reintentos == 3 && !it.alt.isEmpty()) {
+            // A la tercera se pide el mismo canal de otra forma (HLS), por si el fallo es ese.
+            usandoAlt = true;
+            mostrarAviso("Probando otra forma de conectar con el canal…");
+            player.setMediaItem(mediaItem(it, true));
+            player.prepare();
+            player.setPlayWhenReady(true);
+            return;
+        }
+        if (ocupada || reintentos > MAX_REINTENTOS) {
+            if (!live) {
+                mostrarAviso("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
+                return;
+            }
+            String otro = tactil ? "Desliza para probar otro canal o vuelve atrás."
+                    : "Prueba otro canal con ▲▼ o vuelve con Atrás.";
+            if (lentos >= MAX_LENTOS) {
+                mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.") + "\n" + otro);
+                return;
+            }
+            // En vez de rendirse, se vuelve a probar sola dentro de un rato.
+            lentos++;
+            mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.")
+                    + "\nSe volverá a intentar sola en 20 segundos. " + otro);
+            handler.postDelayed(reintentar, ESPERA_LENTA);
             return;
         }
         mostrarAviso(live ? "Se ha cortado la señal. Volviendo a conectar…" : "Se ha cortado el vídeo. Volviendo a conectar…");
-        handler.postDelayed(() -> {
-            if (player == null) return;
-            if (live) player.seekToDefaultPosition();
-            player.prepare();
-            player.setPlayWhenReady(true);
-        }, Math.min(1000L * reintentos, 5000L));
+        handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
     }
 
     private static int codigoHttp(Throwable e) {

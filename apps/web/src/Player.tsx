@@ -94,17 +94,26 @@ interface PlayerProps {
   startAt?: number;
   /** Al terminar una película o capítulo. */
   onEnded?: () => void;
+  /**
+   * Un directo no ha llegado a arrancar ni probando otra forma de conectar (y no es porque la
+   * cuenta esté en uso): la pantalla principal puede buscar el mismo canal en otra calidad.
+   */
+  onFallo?: () => void;
   /** Avisos que van encima del vídeo. */
   children?: ReactNode;
 }
 
-export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ media, tv, startAt, onEnded, children }, handle) {
+export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ media, tv, startAt, onEnded, onFallo, children }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
   // Solo cuentan al cambiar de vídeo: se leen en ese momento.
   const startRef = useRef(0);
   startRef.current = startAt || 0;
   const endedRef = useRef(onEnded);
   endedRef.current = onEnded;
+  const falloRef = useRef(onFallo);
+  falloRef.current = onFallo;
+  // «Reintentar ahora»: vuelve a abrir el vídeo desde cero.
+  const [intento, setIntento] = useState(0);
   const [vod, setVod] = useState<Vod | null>(null);
   const vodRef = useRef<Vod | null>(null);
   vodRef.current = vod;
@@ -217,6 +226,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   const [reconnecting, setReconnecting] = useState(false);
   // La cuenta del proveedor ya está en uso en otro aparato (texto del aviso, o vacío).
   const [busy, setBusy] = useState('');
+  // No ha arrancado, pero se volverá a intentar solo dentro de un rato.
+  const [auto, setAuto] = useState(false);
   // Pista donde se ponen los subtítulos que manda el servidor (se crea una vez y se reutiliza).
   const subTrack = useRef<TextTrack | null>(null);
 
@@ -229,16 +240,20 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     setBlocked(false);
     setReconnecting(false);
     setBusy('');
+    setAuto(false);
     const { live } = media;
     // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
-    const useHls = media.kind === 'mpegts' && live && !mpegts.isSupported();
+    // Si en MPEG-TS no arranca, se prueba también en HLS (otra forma de pedir el mismo canal).
+    let alt = false;
+    const hlsNow = () => media.kind === 'mpegts' && live && (alt || !mpegts.isSupported());
     const voice = vodDep;
     const subKey = voice && voice.sub >= 0 ? newKey() : '';
-    const src = useHls
-      ? `${media.src}?f=hls`
-      : voice && remuxed(voice)
-        ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}${subKey ? `&sub=${voice.sub}&k=${subKey}` : ''}`
-        : media.src;
+    const srcNow = () =>
+      hlsNow()
+        ? `${media.src}?f=hls`
+        : voice && remuxed(voice)
+          ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}${subKey ? `&sub=${voice.sub}&k=${subKey}` : ''}`
+          : media.src;
     // Subtítulos: el servidor los va sacando a la vez que el vídeo y aquí se recogen cada poco.
     let subTimer = 0;
     if (!subTrack.current && voice && voice.subs.length) subTrack.current = video.addTextTrack('subtitles', t('Subtítulos'), 'es');
@@ -294,24 +309,69 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     let goodSince = 0;
     let timer = 0;
     // Al cambiar de canal, el proveedor puede tardar un momento en soltar la conexión anterior
-    // (muchos solo permiten una): antes de dar el canal por perdido se prueba otras dos veces.
+    // (muchos solo permiten una): antes de dar el canal por perdido se prueba otras dos veces,
+    // y la tercera pidiéndolo de otra forma (HLS en vez de MPEG-TS) por si el fallo es ese.
     let startTries = 0;
+    // Película o capítulo: segundo por el que iba, para seguir ahí si se corta.
+    let vodAt = 0;
+    let resumeAt = 0;
+    // Si no arranca, se vuelve a probar solo cada 20 s, unas cuantas veces.
+    let slowTries = 0;
+    const restart = () => {
+      timer = 0;
+      cleanup();
+      stuckSince = Date.now();
+      start();
+    };
     const fail = (reason: string) => {
-      if (live && !started && startTries < 2) {
+      if (live && !started && startTries < 3) {
         if (timer) return;
         startTries++;
+        if (startTries === 3 && media.kind === 'mpegts' && !alt && mpegts.isSupported() && Hls.isSupported()) alt = true;
+        timer = window.setTimeout(restart, 1500);
+        return;
+      }
+      if (!live && started && retries < 4) {
+        // Se ha cortado una película o un capítulo que ya se estaba viendo: se sigue donde iba.
+        if (timer) return;
+        console.warn(`Vídeo cortado (${reason}); reconectando, intento ${retries + 1}`);
+        setReconnecting(true);
+        retries++;
         timer = window.setTimeout(() => {
           timer = 0;
-          cleanup();
-          stuckSince = Date.now();
-          start();
-        }, 1500);
+          goodSince = Date.now();
+          if (voice && remuxed(voice)) {
+            // Lo manda el servidor desde un segundo: se le pide desde donde se iba.
+            const v = vodRef.current;
+            if (v && v.media === voice.media) setVod({ ...v, from: v.from + vodAt });
+            return;
+          }
+          resumeAt = vodAt;
+          restart();
+        }, 1500 * retries);
         return;
       }
       if (!live || !started) {
+        if (timer) return;
+        setReconnecting(false);
         setError(live ? t('No se puede reproducir este canal ahora mismo.') : t('No se puede reproducir este vídeo ahora mismo.'));
-        // Si es porque la cuenta está en uso en otro sitio, se dice eso en su lugar.
-        checkBusy((full) => full && setError(''));
+        // Si es porque la cuenta está en uso en otro sitio, se dice eso en su lugar; si no, se
+        // le deja a la pantalla principal buscar el mismo canal en otra calidad.
+        const first = slowTries === 0;
+        checkBusy((full) => {
+          if (full) setError('');
+          else if (live && first) falloRef.current?.();
+        });
+        if (slowTries < 6) {
+          slowTries++;
+          setAuto(true);
+          timer = window.setTimeout(() => {
+            startTries = 0;
+            alt = false;
+            askedAt = 0;
+            restart();
+          }, 20000);
+        } else setAuto(false);
         return;
       }
       if (timer) return;
@@ -339,7 +399,22 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     // Vigila que la imagen avance: si lleva un rato parada sin que nadie la haya pausado, reconecta.
     // Solo en directo: en películas y series el vídeo se para al cargar o al adelantar.
     const watchdog = window.setInterval(() => {
-      if (!live || (video.paused && started)) return;
+      if (!live) {
+        if (video.currentTime > 0 && video.currentTime !== lastTime) {
+          lastTime = video.currentTime;
+          if (!video.seeking) vodAt = video.currentTime;
+          if (!started) {
+            goodSince = Date.now();
+            setError('');
+            setAuto(false);
+          }
+          started = true;
+          setReconnecting(false);
+          if (retries && Date.now() - goodSince > 15000) retries = 0;
+        }
+        return;
+      }
+      if (video.paused && started) return;
       const now = Date.now();
       if (video.currentTime !== lastTime) {
         lastTime = video.currentTime;
@@ -349,6 +424,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           started = true;
           setReconnecting(false);
           setBusy('');
+          setError('');
+          setAuto(false);
         }
         // Tras un rato viéndose bien se olvidan los cortes anteriores.
         if (retries && now - goodSince > 15000) retries = 0;
@@ -370,14 +447,18 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     }, 1000);
 
     const start = () => {
+      const src = srcNow();
+      const useHls = hlsNow();
       if (media.kind === 'file') {
         // mp4, mkv…: el navegador lo reproduce solo y pide trozos (rangos) al adelantar.
         video.src = src;
         const onError = () => fail('error del vídeo');
         const onMeta = () => {
           preferNativeAudio(video);
-          // Se vuelve a la voz original (sin subtítulos) en el punto en que se estaba.
-          if (voice && !remuxed(voice) && voice.from > 0) video.currentTime = voice.from;
+          // Tras un corte se sigue donde se iba; al volver a la voz original (sin subtítulos),
+          // en el punto en que se estaba.
+          if (resumeAt > 0) video.currentTime = resumeAt;
+          else if (voice && !remuxed(voice) && voice.from > 0) video.currentTime = voice.from;
         };
         video.addEventListener('error', onError);
         video.addEventListener('loadedmetadata', onMeta);
@@ -441,7 +522,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       video.load();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [media, vodDep]);
+  }, [media, vodDep, intento]);
 
   // Con la voz cambiada no sirven los controles del navegador (el archivo llega por partes):
   // se ponen unos propios.
@@ -555,11 +636,23 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       {media && busy && !error && (
         <p className="player-msg error busy">
           {busy}
-          {reconnecting ? ` ${t('Se volverá a intentar sola.')}` : ''}
+          {reconnecting || auto ? ` ${t('Se volverá a intentar sola.')}` : ''}
         </p>
       )}
       {media && reconnecting && !busy && !error && <p className="player-msg">{t('Se ha cortado la señal. Volviendo a conectar…')}</p>}
-      {error && <p className="player-msg error">{error}</p>}
+      {error && (
+        <div className="player-msg error">
+          <p>
+            {error}
+            {auto ? ` ${t('Se volverá a intentar sola dentro de un momento.')}` : ''}
+          </p>
+          {!tv && (
+            <button className="ghost retry" onClick={() => setIntento((n) => n + 1)}>
+              {t('Reintentar ahora')}
+            </button>
+          )}
+        </div>
+      )}
       {children}
     </div>
   );

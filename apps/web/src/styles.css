@@ -136,6 +136,10 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
 .player-msg.error { color: var(--warn); }
 /* Aviso de cuenta en uso: es largo, se deja más ancho y con el texto en varias líneas. */
 .player-msg.busy { width: 80%; max-width: 40rem; line-height: 1.4; }
+.player-msg p { margin: 0; }
+div.player-msg.error { max-width: 80%; line-height: 1.4; }
+/* «Reintentar ahora» (con ratón o dedo; en la tele se reintenta solo). */
+.player-msg .retry { pointer-events: auto; margin-top: 0.6rem; }
 /* Subtítulos legibles sobre cualquier imagen. */
 .player video::cue { background: rgba(0, 0, 0, 0.75); color: #fff; }
 
