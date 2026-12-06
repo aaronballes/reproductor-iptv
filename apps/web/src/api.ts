@@ -103,9 +103,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  session: () => call<{ logged: boolean; authRequired: boolean; user: User | null }>('/api/session'),
-  login: (username: string, password: string) =>
-    call<{ ok: true; user: User }>('/api/login', json('POST', { username, password })),
+  session: () => call<{ authRequired: boolean; admin: boolean }>('/api/session'),
+  /** Entrada del administrador: solo con su contraseña. */
+  login: (password: string) => call<{ ok: true; user: User }>('/api/login', json('POST', { password })),
   users: () => call<{ users: Account[] }>('/api/users'),
   createUser: (username: string, password: string) =>
     call<{ users: Account[] }>('/api/users', json('POST', { username, password })),

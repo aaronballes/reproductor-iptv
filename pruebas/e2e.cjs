@@ -17,10 +17,14 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await page.goto(url);
     return page;
   };
-  const login = async (page, user, pass) => {
-    await page.fill('input[placeholder=Usuario]', user);
-    await page.fill('input[type=password]', pass);
-    await page.click('text=Entrar');
+  // Al abrir la app se ve el inicio; desde ahí se entra en una sección.
+  const entrar = async (page, seccion = 'TV en directo') => {
+    await page.click(`.home-tile >> text=${seccion}`);
+    if (seccion === 'TV en directo') await page.waitForSelector('.channels li');
+  };
+  const enlaceAdmin = async (page, pass) => {
+    await page.fill('dialog input[type=password]', pass);
+    await page.click('dialog button[type=submit]');
   };
   const plays = (page) =>
     page.waitForFunction(() => {
@@ -29,11 +33,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     }, null, { timeout: 15000 }).then(() => true, () => false);
 
   const admin = await open(XTREAM);
-  await login(admin, 'admin', 'incorrecta');
-  check('rechaza una contraseña incorrecta', await admin.waitForSelector('.login .error').then(() => true, () => false));
-  await login(admin, 'admin', 'adminadmin');
-  await admin.waitForSelector('.channels li');
-  check('el administrador ve los 3 canales', (await admin.locator('.channels li').count()) === 3);
+  await admin.waitForSelector('.home-tile');
+  check('inicio: al abrir se ven TV en directo, Series, Películas y Enlace, sin pedir usuario ni contraseña',
+    (await admin.locator('.home-tile .home-label').allTextContents()).join('|') === 'TV en directo|Series|Películas|Enlace'
+    && (await admin.locator('input[type=password]').count()) === 0);
+  await admin.click('.home-tile >> text=Enlace');
+  await admin.waitForSelector('dialog input[type=password]');
+  check('enlace: pide la contraseña de administrador antes de enseñar los datos del proveedor',
+    (await admin.locator('dialog input[name=host]').count()) === 0);
+  await enlaceAdmin(admin, 'incorrecta');
+  check('enlace: rechaza una contraseña incorrecta', await admin.waitForSelector('dialog .error').then(() => true, () => false));
+  await enlaceAdmin(admin, 'adminadmin');
+  check('enlace: con la contraseña buena se ven los datos del proveedor',
+    await admin.waitForFunction(() => document.querySelector('dialog input[name=host]')?.value === 'http://127.0.0.1:4010', null, { timeout: 5000 }).then(() => true, () => false));
+  await admin.click('dialog >> text=Cerrar');
+  await entrar(admin);
+  check('inicio: TV en directo abre los 3 canales', (await admin.locator('.channels li').count()) === 3);
   const progOf = (page, name) => page.locator('.channels li', { hasText: name }).locator('.prog-title').textContent({ timeout: 10000 }).catch(() => '');
   check('guía: la lista muestra el programa de ahora (Xtream)', /Gran Premio/.test(await progOf(admin, 'Canal Uno HD')));
   check('guía: encuentra por el nombre los canales sin identificador de guía', /Debate & actualidad/.test(await progOf(admin, 'Canal Dos')));
@@ -50,7 +65,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('guía: las horas de otra zona horaria se convierten bien', horas[0].split('–')[1] === horas[1].split('–')[0]);
   await admin.click('dialog.guide >> text=Cerrar');
   const anon = await (await browser.newContext()).request.get(`${XTREAM}/api/epg?ids=1`);
-  check('guía: sin sesión no se puede consultar', anon.status() === 401);
+  check('guía: se consulta sin tener que entrar con usuario', anon.status() === 200);
   const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
   check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
   await admin.click('text=Canal Roto');
@@ -67,7 +82,6 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const conexiones = await (await admin.request.get(`${XTREAM}/api/conexiones`)).text();
   check('cuenta en uso: la consulta solo da números, sin dirección ni credenciales',
     /"full":true/.test(conexiones) && !/4010|password|"u"/.test(conexiones));
-  check('cuenta en uso: sin sesión no se puede consultar', (await (await browser.newContext()).request.get(`${XTREAM}/api/conexiones`)).status() === 401);
   await ocupar(false);
   await admin.click('text=Canal Dos');
   check('cuenta en uso: al quedar libre el canal se ve y el aviso desaparece',
@@ -92,7 +106,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('películas: se puede adelantar (saltos por rangos a través del servidor)',
     await admin.waitForFunction(() => document.querySelector('video').currentTime > 20.5, null, { timeout: 10000 }).then(() => true, () => false));
   await admin.waitForTimeout(3500);
-  const saved = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.progress.admin') || '{}'));
+  const saved = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.progress') || '{}'));
   check('seguir viendo: se apunta por dónde va la película', Object.values(saved).some((p) => p.t >= 20 && !p.done));
 
   // Voces: la película trae español (la primera) e inglés.
@@ -104,11 +118,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('voces: al elegir inglés se pide la película con esa voz desde donde iba', await pideVoz);
   check('voces: con la voz cambiada se sigue viendo y el tiempo sigue donde iba',
     (await plays(admin)) && /^0:(19|2\d)/.test(await admin.textContent('.vod-time')));
-  const movieId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id);
+  const movieId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current')).id);
   const vocesJson = await (await admin.request.get(`${XTREAM}/api/stream/${movieId}/audio`)).text();
   check('voces: la lista de voces no lleva la dirección ni las credenciales del proveedor', /"eng"/.test(vocesJson) && !/4010|\/u\/p\//.test(vocesJson));
-  const anonVoces = await (await browser.newContext()).request.get(`${XTREAM}/api/stream/${movieId}/audio`);
-  check('voces: sin sesión no se pueden consultar', anonVoces.status() === 401);
   await admin.click('.sections >> text=Series');
   await admin.click('.cats >> text=Dramas');
   await admin.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie de Prueba');
@@ -140,11 +152,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const subKey = await admin.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/api\/subs\//.test(n)));
   const subsJson = subKey ? await (await admin.request.get(subKey)).text() : '';
   check('subtítulos: la respuesta no lleva la dirección ni las credenciales del proveedor', /Hola/.test(subsJson) && !/4010|\/u\/p\//.test(subsJson));
-  check('subtítulos: sin sesión no se pueden consultar', subKey && (await (await browser.newContext()).request.get(subKey)).status() === 401);
   const quitaSubs = admin.waitForRequest((r) => /\?audio=1&t=\d+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
   await admin.selectOption('.player select.subs', '-1');
   check('subtítulos: se pueden quitar y se sigue viendo', (await quitaSubs) && (await plays(admin)));
-  const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current.admin')).id.split('/')[0]);
+  const seriesId = await admin.evaluate(() => JSON.parse(localStorage.getItem('iptv.current')).id.split('/')[0]);
   const vodText = (await (await admin.request.get(`${XTREAM}/api/series/${seriesId}`)).text()) +
     (await (await admin.request.get(`${XTREAM}/api/channels?section=movie`)).text());
   check('películas y series: el navegador no recibe direcciones ni credenciales', !/4010|\/u\/p\//.test(vodText));
@@ -175,7 +186,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     (await admin.waitForFunction(() => document.querySelector('header .now').textContent.includes('Nueva temporada'), null, { timeout: 5000 }).then(() => true, () => false)) &&
     (await plays(admin)));
   check('siguiente capítulo: el capítulo terminado queda marcado como visto',
-    (await admin.evaluate(() => Object.values(JSON.parse(localStorage.getItem('iptv.progress.admin'))).filter((p) => p.done).length)) === 1);
+    (await admin.evaluate(() => Object.values(JSON.parse(localStorage.getItem('iptv.progress'))).filter((p) => p.done).length)) === 1);
 
   await admin.click('text=← Series');
   await admin.waitForSelector('.channels li:not(.episodes li)');
@@ -189,39 +200,30 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('.resume-note >> text=Empezar desde el principio');
   await admin.waitForTimeout(1500);
   check('seguir viendo: se puede empezar desde el principio', (await position(admin)) < 5);
-  await admin.click('.sections >> text=Canales');
+  await admin.click('.sections >> text=TV en directo');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
 
-  await admin.click('text=Usuarios');
-  await admin.fill('dialog input[placeholder="Nombre de usuario"]', 'ana');
-  await admin.fill('dialog input[type=password]', 'corta');
-  await admin.click('text=Añadir usuario');
-  check('rechaza contraseñas cortas', await admin.waitForSelector('dialog .error').then(() => true, () => false));
-  await admin.fill('dialog input[type=password]', 'clave-de-ana');
-  await admin.click('text=Añadir usuario');
-  await admin.waitForSelector('dialog .notice');
-  check('crea un usuario', (await admin.locator('dialog li .name').allTextContents()).includes('ana'));
-
-  const ana = await open(XTREAM, { width: 390, height: 800 });
-  await login(ana, 'ana', 'clave-de-ana');
-  await ana.waitForSelector('.channels li');
-  check('el usuario nuevo entra y no ve la gestión de usuarios', (await ana.locator('header >> text=Usuarios').count()) === 0);
-  check('un usuario normal no puede llamar a la API de usuarios', (await ana.request.get(`${XTREAM}/api/users`)).status() === 403);
-  check('un usuario normal no puede ver ni cambiar el proveedor', (await ana.request.get(`${XTREAM}/api/settings/source`)).status() === 403
-    && (await ana.request.put(`${XTREAM}/api/settings/source`, { data: { kind: 'm3u', m3u: 'http://127.0.0.1:4010/list.m3u' } })).status() === 403);
-  const manifest = await (await ana.request.get(`${XTREAM}/api/stream/1?f=hls`)).text();
+  // Sin la contraseña de administrador se ve todo, pero el enlace con el proveedor no se toca.
+  const visita = await open(XTREAM, { width: 390, height: 800 });
+  await entrar(visita);
+  check('sin entrar se ven los canales y no aparece «Salir»', (await visita.locator('.channels li').count()) === 3
+    && (await visita.locator('header >> text=Salir').count()) === 0 && (await visita.locator('header >> text=Usuarios').count()) === 0);
+  check('sin la contraseña de administrador no se puede ver ni cambiar el proveedor',
+    (await visita.request.get(`${XTREAM}/api/settings/source`)).status() === 401
+    && (await visita.request.put(`${XTREAM}/api/settings/source`, { data: { kind: 'm3u', m3u: 'http://127.0.0.1:4010/list.m3u' } })).status() === 401
+    && (await visita.request.get(`${XTREAM}/api/users`)).status() === 401);
+  check('el login sin nombre solo sirve para el administrador', (await visita.request.post(`${XTREAM}/api/login`, { data: { password: 'incorrecta' } })).status() === 401);
+  const manifest = await (await visita.request.get(`${XTREAM}/api/stream/1?f=hls`)).text();
   check('el navegador no recibe la dirección ni las credenciales del proveedor', !/4010|\/u\/p\//.test(manifest));
-
-  admin.on('dialog', (d) => d.accept());
-  await admin.click('dialog >> text=Eliminar');
-  await admin.waitForFunction(() => document.querySelectorAll('dialog li').length === 0);
-  check('al eliminar al usuario se le cierra la sesión', (await ana.request.get(`${XTREAM}/api/channels`)).status() === 401);
+  await visita.click('header >> text=Enlace');
+  await visita.waitForSelector('dialog input[type=password]');
+  check('enlace desde la lista: también pide la contraseña', (await visita.locator('dialog input[name=host]').count()) === 0);
+  await visita.close();
 
   // --- Proveedor: servidor, usuario y contraseña se cambian desde la app ---
-  await admin.click('dialog >> text=Cerrar');
   await admin.fill('input[type=search]', '');
   await admin.waitForFunction(() => document.querySelectorAll('.channels li').length === 3);
-  await admin.click('header >> text=Proveedor');
+  await admin.click('header >> text=Enlace');
   await admin.waitForFunction(() => document.querySelector('dialog input[name=host]')?.value === 'http://127.0.0.1:4010');
   const ajustes = await (await admin.request.get(`${XTREAM}/api/settings/source`)).text();
   check('ajustes del proveedor: muestra servidor y usuario pero nunca la contraseña', /"user":"u"/.test(ajustes) && !/"pass"\s*:/.test(ajustes)
@@ -237,7 +239,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('dialog >> text=Cerrar');
   check('ajustes del proveedor: al cambiar a una lista M3U se cargan sus canales', await admin.waitForFunction(() =>
     [...document.querySelectorAll('.channels .name')].map((e) => e.textContent).join() === 'Canal HLS,Canal TS', null, { timeout: 5000 }).then(() => true, () => false));
-  await admin.click('header >> text=Proveedor');
+  await admin.click('header >> text=Enlace');
   await admin.waitForSelector('dialog input[name=m3u][placeholder^=Guardada]');
   await admin.selectOption('dialog select', 'xtream');
   await admin.fill('dialog input[name=host]', 'http://127.0.0.1:4010/');
@@ -251,7 +253,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('ajustes del proveedor: vuelta a servidor con usuario y contraseña, y se ve', await plays(admin));
 
   const libre = await open(M3U);
-  await libre.waitForSelector('.channels li');
+  await libre.click('.home-tile >> text=Enlace');
+  check('enlace: si la app no tiene contraseña de administrador lo explica y no deja cambiarlo',
+    await libre.waitForSelector('dialog >> text=necesita una contraseña de administrador').then(() => true, () => false)
+    && (await libre.locator('dialog input').count()) === 0);
+  await libre.click('dialog >> text=Cerrar');
+  await entrar(libre);
   await libre.click('text=Canal TS');
   check('reproduce MPEG-TS (fuente M3U)', await plays(libre));
   await libre.click('.sections >> text=Películas');
@@ -267,7 +274,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
 
   // --- Cambio rápido de canal en el ordenador: al pasar varios seguidos solo se abre el último ---
   const zapping = await open(M3U);
-  await zapping.waitForSelector('.channels li');
+  await entrar(zapping);
   await zapping.click('text=Canal HLS');
   await plays(zapping);
   let aperturas = 0;
@@ -284,10 +291,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const directoHls = await open(M3U);
   let sesiones = 0;
   directoHls.on('request', (r) => r.url().includes('/api/stream/') && sesiones++);
-  await directoHls.waitForSelector('.channels li');
+  await entrar(directoHls);
   await directoHls.click('text=Canal HLS');
   const directoTs = await open(M3U);
-  await directoTs.waitForSelector('.channels li');
+  await entrar(directoTs);
   await directoTs.click('text=Canal TS');
   const avisoReconexion = directoTs.waitForSelector('.player-msg >> text=Volviendo a conectar', { timeout: 40000 }).then(() => true, () => false);
   const directoDesde = Date.now();
@@ -309,8 +316,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     new Promise((ok) => setTimeout(() => ok(false), 10000)),
   ]));
   await libre.reload();
-  await libre.click('.sections >> text=Canales');
-  await libre.waitForSelector('.channels >> text=Canal HLS');
+  await entrar(libre);
   const controlada = await libre.evaluate(() => Boolean(navigator.serviceWorker.controller));
   await libre.click('.channels >> text=Canal HLS');
   check('instalable: el service worker se activa y los canales siguen viéndose', swListo && controlada && (await plays(libre)));
@@ -331,7 +337,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const tv = await tvCtx.newPage();
   tv.on('pageerror', (e) => errors.push(String(e)));
   await tv.goto(M3U);
-  await tv.waitForSelector('.channels li');
+  await tv.waitForSelector('.home-tile');
   const focused = () => tv.evaluate(() => {
     const el = document.activeElement;
     // El programa de la guía que se ve debajo del nombre no cuenta.
@@ -342,7 +348,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const watching = () => tv.evaluate(() => document.querySelector('.app').classList.contains('watching'));
   const press = async (key) => { await tv.keyboard.press(key); await tv.waitForTimeout(150); };
 
-  check('tele: se activa sola y enfoca el primer canal', (await tv.evaluate(() => document.documentElement.classList.contains('tv'))) && (await focused()) === 'channel:Canal HLS');
+  check('tele: se activa sola y en el inicio enfoca «TV en directo»', (await tv.evaluate(() => document.documentElement.classList.contains('tv')))
+    && (await focused()).startsWith('home-tile:TV en directo'));
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio.png` });
+  await press('ArrowRight');
+  const inicioDerecha = await focused();
+  await press('ArrowLeft');
+  await press('Enter');
+  await tv.waitForSelector('.channels li');
+  await tv.waitForTimeout(200);
+  check('tele: en el inicio las flechas pasan de un recuadro a otro y OK entra en TV en directo',
+    inicioDerecha.startsWith('home-tile:Series') && (await focused()) === 'channel:Canal HLS');
   await press('ArrowDown');
   check('tele: flecha abajo pasa al canal siguiente', (await focused()) === 'channel:Canal TS');
   check('tele: la lista muestra el programa de ahora (guía comprimida de la M3U)', /Telediario/.test(await tv.evaluate(() => document.activeElement.textContent)));
@@ -473,6 +489,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   check('tele: "atrás" desde los capítulos vuelve a la lista de series',
     !(await watching()) && (await tv.locator('.episodes').count()) === 0);
+  await press('Escape');
+  await press('Escape');
+  check('tele: "atrás" desde las categorías vuelve al inicio, con el foco en un recuadro',
+    (await tv.locator('.home-tile').count()) === 4 && (await focused()).startsWith('home-tile:'));
 
   // La versión para navegadores antiguos también tiene que arrancar.
   const old = await tvCtx.newPage();
@@ -486,14 +506,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await route.fulfill({ response: res, body: html });
   });
   await old.goto(M3U + '/');
-  check('tele: la versión para navegadores antiguos carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
+  await old.waitForSelector('.home-tile', { timeout: 10000 }).catch(() => {});
+  await old.click('.home-tile >> text=TV en directo').catch(() => {});
+  check('tele: la versión para navegadores antiguos abre el inicio y carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
 
   // --- Idioma: la app siempre en español, sin selector; voz en español si el canal trae varias ---
   const idioma = await open(M3U, undefined, { serviceWorkers: 'block' });
   // Un aparato que eligió inglés con la versión anterior vuelve a verla en español.
   await idioma.evaluate(() => localStorage.setItem('iptv.lang', 'en'));
   await idioma.reload();
-  await idioma.waitForSelector('.channels li');
+  await entrar(idioma);
   check('idioma: la app está en español y ya no hay selector de idioma del menú',
     (await idioma.getAttribute('html', 'lang')) === 'es' && (await idioma.locator('select.lang').count()) === 0
     && (await idioma.locator('header >> text=Actualizar lista').count()) === 1);
@@ -512,8 +534,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('voces: si un canal trae audio en varios idiomas, se escoge el español', (await plays(idioma)) && pistas.includes('es'));
   await idioma.close();
   const entrada = await open(XTREAM);
-  check('idioma: la pantalla de entrada no tiene selector de idioma',
-    (await entrada.locator('.login select').count()) === 0 && (await entrada.locator('.login >> text=Entrar').count()) === 1);
+  await entrada.waitForSelector('.home-tile');
+  check('idioma: la pantalla de inicio no tiene selector de idioma',
+    (await entrada.locator('select').count()) === 0 && (await entrada.locator('.home-tile').count()) === 4);
   await entrada.close();
 
   // ¿Se está viendo? Si justo coincide con un corte del proveedor falso (cada 20 s), se le da
@@ -531,7 +554,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const sesionesProveedor = async () => Number(await (await fetch('http://127.0.0.1:4010/sesiones')).text());
   const antes = await sesionesProveedor();
   const otro = await open(M3U);
-  await otro.waitForSelector('.channels li');
+  await entrar(otro);
   await otro.click('text=Canal HLS');
   check('directo HLS: otro dispositivo en el mismo canal reutiliza la sesión con el proveedor', await plays(otro)
     && (await sesionesProveedor()) === antes);
