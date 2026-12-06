@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private WebViewAssetLoader assets;
+    private Actualizador actualizador;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -65,6 +66,9 @@ public class MainActivity extends Activity {
                 return !HOST.equals(request.getUrl().getHost());
             }
         });
+        actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
+                "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
+        actualizador.comprobar();
         web.addJavascriptInterface(new Puente(), "IPTVNativo");
         web.requestFocus();
         if (saved != null) web.restoreState(saved);
@@ -87,6 +91,23 @@ public class MainActivity extends Activity {
                 startActivityForResult(i, REPRODUCTOR);
             });
         }
+
+        /** Si hay versión nueva de la app (JSON con su estado) o vacío. */
+        @JavascriptInterface
+        public String actualizacion() {
+            return actualizador.estado();
+        }
+
+        @JavascriptInterface
+        public void actualizar() {
+            actualizador.actualizar();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (Actualizador.ACCION_INSTALADO.equals(intent.getAction())) actualizador.resultado(intent);
     }
 
     @Override

@@ -4,7 +4,7 @@ import { SourceSettings } from './Source';
 import { detectTv, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
-import { nativo } from './nativo';
+import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
 
 /** Lo que se elige en el inicio: una de las tres secciones o el enlace con el proveedor. */
 const HOME_ITEMS: { id: Section | 'enlace'; label: string; text: string }[] = [
@@ -69,6 +69,9 @@ export function Home({
   const [canInstall, setCanInstall] = useState(false);
   useEffect(() => onInstallChange(setCanInstall), []);
   const first = useRef<HTMLButtonElement>(null);
+  // App de Fire TV: aviso de versión nueva.
+  const [nueva, setNueva] = useState<Actualizacion | null>(null);
+  useEffect(() => alActualizacion(setNueva), []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -126,6 +129,20 @@ export function Home({
           </button>
         )}
       </header>
+      {nueva && (
+        <div className={`update-note ${nueva.estado}`} role="status">
+          <span>
+            {nueva.estado === 'disponible'
+              ? t('Hay una versión nueva de la app ({v}).', { v: nueva.version })
+              : nueva.estado === 'descargando'
+                ? t('Descargando la versión nueva… Cuando termine, el Fire TV te pedirá confirmar la instalación.')
+                : nueva.mensaje}
+          </span>
+          {nueva.estado !== 'descargando' && (
+            <button onClick={actualizar}>{nueva.estado === 'error' ? t('Reintentar') : t('Actualizar ahora')}</button>
+          )}
+        </div>
+      )}
       <h1>{t('¿Qué quieres ver?')}</h1>
       <div className="home-tiles">
         {HOME_ITEMS.map((item, i) => (

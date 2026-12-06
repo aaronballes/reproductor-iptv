@@ -546,3 +546,20 @@ html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
 .nativo-prog .bar { height: 0.3rem; margin: 0.5rem 0 0.7rem; }
 .nativo-next { color: var(--muted); }
 .nativo-hint { margin: 1.8rem 0 0; color: var(--muted); }
+
+/* Aviso de versión nueva de la app de Fire TV */
+.update-note {
+  display: flex;
+  align-items: center;
+  width: 62rem;
+  max-width: 94%;
+  margin: 1.5rem auto 0;
+  padding: 0.8rem 1rem;
+  border-radius: 0.8rem;
+  background: #12301f;
+  border: 1px solid #1f6f43;
+}
+.update-note span { flex: 1; min-width: 0; }
+.update-note button { flex: none; margin-left: 1rem; }
+.update-note.error { background: #3a2410; border-color: var(--warn); }
+.home .update-note + h1 { margin-top: 1.5rem; }
