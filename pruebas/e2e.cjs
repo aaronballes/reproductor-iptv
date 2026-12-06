@@ -1107,13 +1107,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       actualizar: () => { window.__actualizar++; },
       guardarCopia: (nombre, texto) => { window.__copia = texto; return JSON.stringify({ donde: `la carpeta Descargas (${nombre})` }); },
       leerCopia: () => JSON.stringify(window.__copia ? { texto: window.__copia } : { error: 'no-encontrada' }),
+      estadoCompartir: () => JSON.stringify(window.__compartir),
+      compartir: (si) => { Object.assign(window.__compartir, { pedido: si, activo: si }); return JSON.stringify(window.__compartir); },
+      nuevoPin: () => { window.__compartir.pin = '7302'; return JSON.stringify(window.__compartir); },
     };
+    window.__compartir = { pedido: false, activo: false, direccion: 'http://192.168.1.50:8080', pin: '4821', error: '' };
     // La contraseña de verdad no está en el repositorio: la prueba entra con otra.
     window.__IPTV_ACCESO__ = { salt: 'salprueba', hash: 'e6144bb8d7f8bcaa0c7e79f8389261942efa9677b7cd6ab9ba1a1a419478f171', vueltas: 1000 };
   });
   const alServidor = [];
   tele.on('request', (r) => { if (/\/api\//.test(r.url())) alServidor.push(r.url()); });
-  await tele.route('**/nativo/get?**', async (route) => {
+  // Descargas al proveedor que hace la app de Android (/nativo/get): aquí las hace la prueba.
+  const descargaNativa = async (route) => {
     const u = new URL(route.request().url()).searchParams.get('u');
     try {
       const res = await fetch(u);
@@ -1123,7 +1128,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     } catch {
       await route.fulfill({ status: 502, body: '', headers: { 'x-nativo': 'sin-conexion' } });
     }
-  });
+  };
+  await tele.route('**/nativo/get?**', descargaNativa);
   await tele.goto(M3U);
   await tele.waitForSelector('.acceso input[name=usuario]');
   check('logo: la pantalla de acceso muestra el logo',
@@ -1251,7 +1257,134 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     Boolean(copiaApp.datos && JSON.parse(copiaApp.datos['iptv.fuente'] || '{}').user === 'u')
     && await tele.waitForSelector('dialog.ajustes .notice >> text=/Descargas.*no la compartas/', { timeout: 5000 }).then(() => true, () => false)
     && (await tele.locator('dialog.ajustes .copia-aviso').count()) === 1);
+  await tele.click('dialog.ajustes >> text=Cerrar');
+
+  // «Compartir en la wifi»: la app enseña la dirección, el PIN y un QR para abrirla desde otro aparato.
+  await tele.click('.home header .compartir-btn');
+  await tele.waitForSelector('dialog.compartir');
+  check('compartir en la wifi: se abre desde el inicio con el foco en el interruptor',
+    await tele.evaluate(() => document.activeElement && document.activeElement.classList.contains('compartir-boton'))
+    && (await tele.locator('dialog.compartir .compartir-direccion').count()) === 0);
+  check('compartir en la wifi: avisa de que cada vídeo usa una conexión de la cuenta del proveedor',
+    /usa una conexión de tu cuenta del proveedor/.test(await tele.textContent('dialog.compartir')));
+  await tele.keyboard.press('Enter');
+  check('compartir en la wifi: al encenderlo enseña la dirección, el PIN y el código QR',
+    await tele.waitForSelector('dialog.compartir .compartir-direccion >> text=http://192.168.1.50:8080', { timeout: 5000 }).then(() => true, () => false)
+    && (await tele.textContent('dialog.compartir .compartir-pin')) === '4821'
+    && ((await tele.getAttribute('dialog.compartir svg.compartir-qr path', 'd')) || '').length > 100);
+  await tele.click('dialog.compartir >> text=Cambiar el PIN');
+  check('compartir en la wifi: se puede cambiar el PIN',
+    await tele.waitForSelector('dialog.compartir .compartir-pin >> text=7302', { timeout: 5000 }).then(() => true, () => false));
+  if (process.env.CAPTURAS) await tele.screenshot({ path: `${process.env.CAPTURAS}/compartir.png` });
+  await tele.click('dialog.compartir >> text=Cerrar');
+  check('compartir en la wifi: el inicio recuerda que está compartiendo y dónde',
+    /192\.168\.1\.50:8080 · PIN 7302/.test(await tele.textContent('.compartir-nota')));
   await tele.close();
+
+  // --- Compartir en la wifi de verdad: el servidor de la app (ServidorWifi.java, arrancado por
+  // probar.sh si hay Java) con esta prueba haciendo de página sin pantalla de la app ---
+  if (process.env.WIFI_PUERTO) {
+    const http = require('http');
+    const WIFI = `http://127.0.0.1:${process.env.WIFI_PUERTO}`;
+    const motor = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
+    motor.on('pageerror', (e) => errors.push(String(e)));
+    await motor.addInitScript(() => {
+      window.__respuestas = {};
+      window.IPTVServidor = {
+        listo: () => { window.__listo = true; },
+        responder: (id, estado, cuerpo) => { window.__respuestas[id] = { estado, cuerpo }; },
+      };
+      localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+    });
+    await motor.route('**/nativo/get?**', descargaNativa);
+    await motor.goto(M3U);
+    check('compartir en la wifi: la página sin pantalla de la app no pinta nada y avisa de que está lista',
+      await motor.waitForFunction(() => window.__listo === true, null, { timeout: 5000 }).then(() => true, () => false)
+      && (await motor.locator('#root *').count()) === 0);
+    const puente = http.createServer((req, res) => {
+      const trozos = [];
+      req.on('data', (c) => trozos.push(c));
+      req.on('end', async () => {
+        const cuerpo = req.headers['x-con-cuerpo'] === '1' ? Buffer.concat(trozos).toString('utf8') : null;
+        const r = await motor.evaluate(async ([id, metodo, ruta, c]) => {
+          window.iptvServir(id, metodo, ruta, c);
+          for (;;) {
+            const x = window.__respuestas[id];
+            if (x) { delete window.__respuestas[id]; return x; }
+            await new Promise((ok) => setTimeout(ok, 20));
+          }
+        }, [String(Math.random()), req.headers['x-metodo'], decodeURIComponent(req.headers['x-ruta']), cuerpo]).catch(() => ({ estado: 502, cuerpo: '' }));
+        res.writeHead(r.estado);
+        res.end(r.cuerpo);
+      });
+    });
+    await new Promise((ok) => puente.listen(Number(process.env.WIFI_MOTOR), '127.0.0.1', ok));
+
+    const otro = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    otro.on('pageerror', (e) => errors.push(String(e)));
+    const pedidas = [];
+    otro.on('request', (r) => pedidas.push(r.url()));
+    await otro.goto(WIFI);
+    check('compartir en la wifi: el otro aparato tiene que escribir el PIN antes de ver nada',
+      await otro.waitForSelector('input[name=pin]', { timeout: 5000 }).then(() => true, () => false)
+      && (await otro.evaluate(() => fetch('/api/channels?section=live').then((r) => r.status))) === 401);
+    await otro.fill('input[name=pin]', '0000');
+    await otro.click('button[type=submit]');
+    check('compartir en la wifi: con un PIN equivocado no entra y lo explica',
+      await otro.waitForSelector('.aviso >> text=/Ese PIN no es/', { timeout: 5000 }).then(() => true, () => false));
+    await otro.fill('input[name=pin]', process.env.WIFI_PIN);
+    await otro.click('button[type=submit]');
+    await otro.waitForSelector('.home-tile', { timeout: 15000 }).catch(() => {});
+    check('compartir en la wifi: con el PIN bueno se ve el inicio, sin «Enlace» (eso solo en la app)',
+      (await otro.locator('.home-tile .home-label').allTextContents()).join('|') === 'TV en directo|Series|Películas');
+    await entrar(otro);
+    check('compartir en la wifi: salen los canales del proveedor guardado en la app', (await otro.locator('.channels li').count()) === 3);
+    await otro.click('.channels >> text=Canal Uno HD');
+    check('compartir en la wifi: un canal en directo se ve en el navegador del otro aparato', await plays(otro));
+    const api = (ruta, init) => otro.evaluate(([r, i]) => fetch(r, i).then(async (x) => ({ estado: x.status, texto: await x.text() })), [ruta, init]);
+    const canales = JSON.parse((await api('/api/channels?section=live')).texto).items;
+    const uno = canales.find((c) => c.name === 'Canal Uno HD');
+    const hls = await api(`/api/stream/${encodeURIComponent(uno.id)}?f=hls`);
+    check('compartir en la wifi: la versión HLS del directo pasa también por la app',
+      hls.estado === 200 && /#EXTM3U/.test(hls.texto) && /\/api\/proxy\?t=[0-9a-f]{32}/.test(hls.texto));
+    const peli = JSON.parse((await api('/api/channels?section=movie')).texto).items[0];
+    const trozo = await api(`/api/stream/${encodeURIComponent(peli.id)}`, { headers: { range: 'bytes=0-99' } });
+    check('compartir en la wifi: las películas se pueden adelantar (peticiones por partes)', trozo.estado === 206);
+    check('compartir en la wifi: el navegador del otro aparato nunca ve las direcciones ni los datos del proveedor',
+      pedidas.length > 10 && pedidas.every((u) => !/\/u\/p\/|username=|password=|\/hls\//.test(u)) && !/4010|\/u\/p\//.test(hls.texto));
+    check('compartir en la wifi: desde el otro aparato no se pueden cambiar los datos del proveedor',
+      (await api('/api/settings/source', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"host":"http://otro"}' })).estado === 403
+      && (await api('/api/settings/source')).estado === 403);
+    const conHost = (host) => new Promise((ok) => {
+      http.get({ host: '127.0.0.1', port: Number(process.env.WIFI_PUERTO), path: '/', headers: { host } }, (r) => { r.resume(); ok(r.statusCode); })
+        .on('error', () => ok(0));
+    });
+    check('compartir en la wifi: solo responde si se abre con la IP (una web de fuera no puede usarlo)',
+      (await conHost('malo.example.com')) === 400 && (await conHost(`192.168.1.50:${process.env.WIFI_PUERTO}`)) === 200);
+    await otro.context().close();
+    const conQr = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+    conQr.on('pageerror', (e) => errors.push(String(e)));
+    await conQr.goto(`${WIFI}/entrar?pin=${process.env.WIFI_PIN}`);
+    check('compartir en la wifi: con el código QR el móvil entra sin escribir el PIN',
+      await conQr.waitForSelector('.home-tile', { timeout: 15000 }).then(() => true, () => false));
+    await conQr.context().close();
+    const intruso = await (await browser.newContext()).newPage();
+    await intruso.goto(WIFI);
+    for (let i = 0; i < 5; i++) {
+      await intruso.fill('input[name=pin]', String(1000 + i));
+      await intruso.click('button[type=submit]');
+      await intruso.waitForSelector('.aviso');
+    }
+    await intruso.fill('input[name=pin]', process.env.WIFI_PIN);
+    await intruso.click('button[type=submit]');
+    check('compartir en la wifi: tras cinco PIN equivocados hay que esperar (no se puede probar uno tras otro)',
+      await intruso.waitForSelector('.aviso >> text=/Demasiados intentos/', { timeout: 5000 }).then(() => true, () => false));
+    await intruso.context().close();
+    await motor.context().close();
+    puente.close();
+  } else {
+    console.log('· compartir en la wifi: sin Java no se prueba el servidor de la app');
+  }
 
   // --- Enlace M3U de un panel Xtream (get.php?username=…&password=…): su lista solo trae canales,
   // pero con los mismos datos la API del panel da las películas y las series ---

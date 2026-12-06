@@ -154,6 +154,22 @@ Viendo una película o un capítulo: ◀ ▶ retroceden y adelantan 10 segundos,
 reanuda, y ▲ ▼ o Atrás vuelven a la lista. En una serie, Atrás vuelve de los capítulos a la
 lista de series.
 
+### Sin servidor: «Compartir en la wifi» desde la app de Android
+
+Si en casa hay un Fire TV (o un móvil Android) con la app instalada, otra tele que solo tiene
+navegador (una Hisense VIDAA, por ejemplo), un móvil o un ordenador pueden verla sin servidor:
+
+1. En la app, en el inicio, pulsa **Compartir en la wifi** y enciéndelo.
+2. En el navegador del otro aparato escribe la dirección que sale (`http://192.168.x.x:8080`)
+   y el **PIN** de 4 cifras. Con el móvil basta con apuntar la cámara al código QR.
+
+La app hace de servidor: entrega la misma web y pide al proveedor lo que haga falta con los datos
+guardados en ese aparato (el navegador del otro nunca los ve). Solo atiende a aparatos de la red de
+casa, pide el PIN la primera vez y, desde el otro aparato, no se pueden cambiar los datos del
+proveedor. Sigue funcionando con la app cerrada mientras el aparato esté encendido y en la wifi
+(Android enseña un aviso mientras tanto). Cada vídeo usa una conexión de la cuenta del proveedor:
+si solo permite una, no se pueden ver dos cosas a la vez.
+
 ### Películas y series
 
 Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.

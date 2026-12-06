@@ -126,7 +126,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  session: () => call<{ authRequired: boolean; admin: boolean }>('/api/session'),
+  /** compartida: abierta desde otro aparato con «Compartir en la wifi» de la app de Android. */
+  session: () => call<{ authRequired: boolean; admin: boolean; compartida?: boolean }>('/api/session'),
   /** Entrada del administrador: solo con su contraseña. */
   login: (password: string) => call<{ ok: true; user: User }>('/api/login', json('POST', { password })),
   users: () => call<{ users: Account[] }>('/api/users'),

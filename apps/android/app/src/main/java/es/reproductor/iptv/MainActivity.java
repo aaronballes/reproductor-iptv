@@ -51,6 +51,13 @@ public class MainActivity extends Activity {
                 || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
+    /** La interfaz guardada en la app y las descargas al proveedor que pide (/nativo/get). */
+    static WebResourceResponse local(WebViewAssetLoader assets, Uri u) {
+        if (!HOST.equals(u.getHost())) return null;
+        if ("/nativo/get".equals(u.getPath())) return Descarga.get(u.getQueryParameter("u"));
+        return assets.shouldInterceptRequest(u);
+    }
+
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle saved) {
@@ -74,10 +81,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri u = request.getUrl();
-                if (!HOST.equals(u.getHost())) return null;
-                if ("/nativo/get".equals(u.getPath())) return Descarga.get(u.getQueryParameter("u"));
-                return assets.shouldInterceptRequest(u);
+                return local(assets, request.getUrl());
             }
 
             @Override
@@ -106,6 +110,8 @@ public class MainActivity extends Activity {
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
         actualizador.comprobar();
         web.addJavascriptInterface(new Puente(), "IPTVNativo");
+        // «Compartir en la wifi» encendido pero parado (Android cerró la app): se vuelve a encender.
+        Compartir.recuperar(this);
         web.requestFocus();
         if (saved != null) web.restoreState(saved);
         else web.loadUrl("https://" + HOST + "/index.html");
@@ -155,6 +161,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String leerCopia() {
             return Copias.leer(MainActivity.this);
+        }
+
+        /** «Compartir en la wifi»: cómo está (JSON {pedido, activo, direccion, pin, error}). */
+        @JavascriptInterface
+        public String estadoCompartir() {
+            return Compartir.estado(MainActivity.this);
+        }
+
+        /** Enciende o apaga «Compartir en la wifi» y dice cómo queda. */
+        @JavascriptInterface
+        public String compartir(boolean activar) {
+            Compartir.activar(MainActivity.this, activar);
+            return Compartir.estado(MainActivity.this);
+        }
+
+        /** PIN nuevo: los aparatos que ya habían entrado tendrán que escribirlo. */
+        @JavascriptInterface
+        public String nuevoPin() {
+            Compartir.nuevoPin(MainActivity.this);
+            return Compartir.estado(MainActivity.this);
         }
     }
 

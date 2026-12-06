@@ -8,6 +8,12 @@
     <!-- Copia de seguridad en la carpeta Descargas (los Android nuevos no piden permiso para eso). -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- «Compartir en la wifi»: sigue funcionando con la app cerrada (con su aviso) y al encender el aparato. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Se instala en Fire TV, Android TV, móviles y tabletas. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -48,5 +54,24 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false" />
+
+        <!-- «Compartir en la wifi»: servidor web para abrir la app desde el navegador de otros aparatos. -->
+        <service
+            android:name=".ServicioCompartir"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Servidor web en la red local para ver la app desde el navegador de otros aparatos de casa" />
+        </service>
+
+        <receiver
+            android:name=".Arranque"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

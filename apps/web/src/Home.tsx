@@ -8,6 +8,8 @@ import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
+import { estadoCompartir, puedeCompartir, type EstadoCompartir } from './wifi';
+import { CompartirWifi } from './Compartir';
 
 /** Lo que se elige en el inicio: una de las tres secciones o el enlace con el proveedor. */
 const HOME_ITEMS: { id: Section | 'enlace'; label: string; text: string }[] = [
@@ -58,7 +60,10 @@ export function Home({
   perfil,
   onPerfiles,
   aviso,
+  sinEnlace,
 }: {
+  /** Abierta desde otro aparato con «Compartir en la wifi»: el enlace solo se cambia en la app. */
+  sinEnlace?: boolean;
   /** Algo que contar al llegar al inicio (que se paró con el temporizador, por ejemplo). */
   aviso?: string;
   perfil: Perfil;
@@ -79,6 +84,9 @@ export function Home({
   // App de Fire TV: aviso de versión nueva.
   const [nueva, setNueva] = useState<Actualizacion | null>(null);
   useEffect(() => alActualizacion(setNueva), []);
+  // App de Android: «Compartir en la wifi».
+  const [compartirAbierto, setCompartirAbierto] = useState(false);
+  const [compartiendo, setCompartiendo] = useState<EstadoCompartir | null>(() => (puedeCompartir() ? estadoCompartir() : null));
 
   useEffect(() => {
     document.documentElement.classList.toggle('tv', tv);
@@ -162,6 +170,11 @@ export function Home({
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
         </button>
+        {compartiendo && (
+          <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => setCompartirAbierto(true)}>
+            {t('Compartir en la wifi')}
+          </button>
+        )}
         <button className="ghost ajustes-btn" title={t('Tamaño de letra, voz, subtítulos y copia de seguridad')} onClick={onAjustes}>
           {t('Ajustes')}
         </button>
@@ -202,6 +215,19 @@ export function Home({
           )}
         </div>
       )}
+      {compartiendo && compartiendo.activo && compartiendo.direccion && (
+        <div className="update-note compartir-nota" role="status">
+          <span>{t('Compartiendo en la wifi: {d} · PIN {pin}', { d: compartiendo.direccion, pin: compartiendo.pin })}</span>
+        </div>
+      )}
+      {compartirAbierto && (
+        <CompartirWifi
+          onClose={() => {
+            setCompartirAbierto(false);
+            setCompartiendo(estadoCompartir());
+          }}
+        />
+      )}
       {aviso && (
         <div className="update-note" role="status">
           <span>{aviso}</span>
@@ -224,7 +250,7 @@ export function Home({
         )}
       </div>
       <div className="home-tiles">
-        {HOME_ITEMS.map((item, i) => (
+        {HOME_ITEMS.filter((item) => !(sinEnlace && item.id === 'enlace')).map((item, i) => (
           <button
             key={item.id}
             ref={i === 0 ? first : undefined}
