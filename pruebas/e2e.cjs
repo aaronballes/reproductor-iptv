@@ -1231,6 +1231,18 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await tele.locator('dialog.ajustes .copia-aviso').count()) === 1);
   await tele.close();
 
+  // --- Enlace M3U de un panel Xtream (get.php?username=…&password=…): su lista solo trae canales,
+  // pero con los mismos datos la API del panel da las películas y las series ---
+  const { loadCatalog, fuenteEfectiva } = await import('../apps/server/dist/catalogo.js');
+  const bajar = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return r.text(); };
+  const panelM3u = { kind: 'm3u', host: '', user: '', pass: '', m3u: 'http://127.0.0.1:4010/get.php?username=u&password=p&type=m3u_plus&output=ts' };
+  const catPanel = await loadCatalog(panelM3u, bajar);
+  check('enlace M3U de un panel Xtream: también salen las películas y las series',
+    catPanel.totals.live === 3 && catPanel.totals.movie > 0 && catPanel.totals.series > 0
+    && fuenteEfectiva(panelM3u).kind === 'xtream' && fuenteEfectiva(panelM3u).user === 'u');
+  const catMalo = await loadCatalog({ ...panelM3u, m3u: 'http://127.0.0.1:4010/list.m3u' }, bajar);
+  check('enlace M3U normal: se sigue leyendo la lista tal cual', catMalo.totals.live === 2 && catMalo.totals.movie === 1);
+
   // --- La misma app en un móvil o una tableta Android: con el dedo, sin modo tele ---
   const appMovil = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })).newPage();
   appMovil.on('pageerror', (e) => errors.push(String(e)));

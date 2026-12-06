@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { config } from './config.js';
 import {
   connectionsOf,
+  fuenteEfectiva,
   loadCatalog,
   parseJson,
   publicSource as toPublic,
@@ -90,7 +91,7 @@ async function getText(url: string): Promise<string> {
  * Solo lo dice Xtream; con una lista M3U no se puede saber (null).
  */
 export async function accountConnections(): Promise<{ active: number; max: number } | null> {
-  const src = currentSource();
+  const src = fuenteEfectiva(currentSource());
   if (src.kind !== 'xtream' || !src.host) return null;
   try {
     const res = await fetch(xtreamApi(src, ''), { signal: AbortSignal.timeout(8_000) });
@@ -137,7 +138,7 @@ const fichaCache = new Map<string, { at: number; ficha: Ficha }>();
 async function seriesInfo(series: Channel) {
   const hit = episodeCache.get(series.id);
   if (hit && Date.now() - hit.at < EPISODES_TTL) return hit;
-  const r = { at: Date.now(), ...(await xtreamSeries(currentSource(), series.seriesId!, getText)) };
+  const r = { at: Date.now(), ...(await xtreamSeries(fuenteEfectiva(currentSource()), series.seriesId!, getText)) };
   episodeCache.set(series.id, r);
   return r;
 }
@@ -155,7 +156,7 @@ export async function getFicha(ch: Channel): Promise<Ficha> {
   if (ch.section !== 'movie' || !ch.vodId) return { ...FICHA_VACIA };
   const hit = fichaCache.get(ch.id);
   if (hit && Date.now() - hit.at < EPISODES_TTL) return hit.ficha;
-  const ficha = await xtreamVodInfo(currentSource(), ch.vodId, getText);
+  const ficha = await xtreamVodInfo(fuenteEfectiva(currentSource()), ch.vodId, getText);
   fichaCache.set(ch.id, { at: Date.now(), ficha });
   return ficha;
 }
