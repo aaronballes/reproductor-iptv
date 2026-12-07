@@ -3,7 +3,7 @@
 import { nativo, nativoEsTele } from './nativo';
 
 const TV_UA =
-  /Tizen|Web0S|WebOS|SMART-TV|SmartTV|Smart TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|VIDAA|Roku|CrKey/i;
+  /Tizen|Web0S|WebOS|SMART-TV|SmartTV|Smart TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|VIDAA|Hisense|Roku|CrKey/i;
 const KEY = 'iptv.tv';
 
 /** Modo tele: lo que haya elegido la persona en este aparato o, si no, lo que diga el navegador. */
@@ -37,9 +37,13 @@ const DIRS: Record<string, Dir> = {
 
 export const keyDir = (e: KeyboardEvent): Dir | null => DIRS[e.key] ?? DIRS[e.keyCode] ?? null;
 
-// 10009 es "atrás" en Samsung (Tizen) y 461 en LG (webOS).
+const modoTele = () => document.documentElement.classList.contains('tv');
+
+// 10009 es "atrás" en Samsung (Tizen), 461 en LG (webOS) y 8 (la tecla de borrar) en Hisense
+// (VIDAA): esa solo en modo tele y fuera de los campos de texto, donde borra.
 export const isBack = (e: KeyboardEvent) =>
-  e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 10009 || e.keyCode === 461;
+  e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 10009 || e.keyCode === 461 ||
+  ((e.key === 'Backspace' || e.keyCode === 8) && modoTele() && !isTextInput(e.target));
 
 export const isOk = (e: KeyboardEvent) => e.key === 'Enter' || e.keyCode === 13;
 

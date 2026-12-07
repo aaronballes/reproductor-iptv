@@ -2,6 +2,7 @@ import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, use
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import { api, type AudioTrack, type Media, type SubTrack } from './api';
+import { vocesDelArchivo } from './pistas';
 import { getSubLang, setSubLang, setVoice, t, trackMatches, voiceLabel, voiceOf } from './i18n';
 
 interface NativeAudioTracks {
@@ -41,6 +42,11 @@ export interface PlayerHandle {
   /** Subtítulos de la película (sub -1: sin subtítulos). */
   subtitles(): { subs: SubTrack[]; sub: number };
   setSubtitles(sub: number): void;
+  /**
+   * Cuando no hay voces para elegir: las que trae el archivo según su cabecera (vacío si no se
+   * sabe) y si el servidor podía cambiarlas (si no, falta ffmpeg o es «Compartir en la wifi»).
+   */
+  sinVoces(): { enArchivo: AudioTrack[]; servidor: boolean };
 }
 
 /**
@@ -57,6 +63,10 @@ interface Vod {
   sub: number;
   from: number;
   duration: number;
+  /** El servidor sabe leer y cambiar las voces (tiene ffmpeg). */
+  servidor: boolean;
+  /** Sin ffmpeg: voces que dice la cabecera del archivo (aunque aquí no se puedan cambiar). */
+  enArchivo: AudioTrack[];
 }
 
 /** ¿Lo manda el servidor (voz cambiada o con subtítulos) en vez de leerse el archivo tal cual? */
@@ -143,18 +153,21 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     pending.current = null;
     if (!media || !isVod(media)) return;
     let stale = false;
-    const none: Vod = { media, tracks: [], track: 0, subs: [], sub: -1, from: startRef.current, duration: 0 };
+    const none: Vod = { media, tracks: [], track: 0, subs: [], sub: -1, from: startRef.current, duration: 0, servidor: false, enArchivo: [] };
     api
       .audio(media.src)
-      .then((r) => {
+      .then(async (r) => {
         if (stale) return;
         const subs = r.subs ?? [];
-        const v = { ...none, duration: r.duration, subs, sub: pickSub(subs) };
+        const v = { ...none, duration: r.duration, subs, sub: pickSub(subs), servidor: r.available };
         if (r.tracks.length > 1) {
           v.tracks = r.tracks;
           v.track = pickTrack(r.tracks);
         }
-        setVod(v);
+        // Sin ffmpeg se mira la cabecera del archivo antes de empezar (no a la vez que el vídeo,
+        // que muchos proveedores solo dejan una conexión).
+        if (!r.available) v.enArchivo = (await vocesDelArchivo(media.src)) ?? [];
+        if (!stale) setVod(v);
       })
       .catch(() => !stale && setVod(none));
     return () => {
@@ -247,6 +260,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     setVoice: changeVoice,
     subtitles: () => ({ subs: vodRef.current?.subs ?? [], sub: vodRef.current?.sub ?? -1 }),
     setSubtitles: changeSubs,
+    sinVoces: () => ({ enArchivo: vodRef.current?.enArchivo ?? [], servidor: Boolean(vodRef.current?.servidor) }),
   }));
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
@@ -475,6 +489,15 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       }
     }, 1000);
 
+    // Voces del propio vídeo (navegador): se leen al saberse y, si luego aparecen más, otra vez,
+    // sin cambiar la que se haya elegido mientras tanto.
+    const leerPropias = () => {
+      const lista = (video as HTMLVideoElement & { audioTracks?: NativeAudioTracks }).audioTracks;
+      const n = lista ? lista.length : 0;
+      if (propias.current && propias.current.tracks.length === n) return;
+      propias.current = preferNativeAudio(video);
+      setTick((x) => x + 1);
+    };
     const start = () => {
       const src = srcNow();
       const useHls = hlsNow();
@@ -483,19 +506,24 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         video.src = src;
         const onError = () => fail('error del vídeo');
         const onMeta = () => {
-          propias.current = preferNativeAudio(video);
-          setTick((n) => n + 1);
+          leerPropias();
           // Tras un corte se sigue donde se iba; al volver a la voz original (sin subtítulos),
           // en el punto en que se estaba.
           if (resumeAt > 0) video.currentTime = resumeAt;
           else if (voice && !remuxed(voice) && voice.from > 0) video.currentTime = voice.from;
         };
+        // Algunas teles cuentan las voces más tarde (al empezar a verse o una a una).
+        const pistas = (video as HTMLVideoElement & { audioTracks?: EventTarget }).audioTracks;
         video.addEventListener('error', onError);
         video.addEventListener('loadedmetadata', onMeta);
+        video.addEventListener('playing', leerPropias);
+        if (pistas && typeof pistas.addEventListener === 'function') pistas.addEventListener('addtrack', leerPropias);
         play();
         cleanup = () => {
           video.removeEventListener('error', onError);
           video.removeEventListener('loadedmetadata', onMeta);
+          video.removeEventListener('playing', leerPropias);
+          if (pistas && typeof pistas.removeEventListener === 'function') pistas.removeEventListener('addtrack', leerPropias);
         };
       } else if ((media.kind === 'hls' || useHls) && Hls.isSupported()) {
         const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});

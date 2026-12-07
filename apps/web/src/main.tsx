@@ -5,6 +5,7 @@ import { startInstall } from './instalar';
 import { iniciarAtras, nativo } from './nativo';
 import { aplicarLetra } from './ajustes';
 import { esServidor, servir } from './wifi';
+import { iniciarPuntero } from './puntero';
 import './styles.css';
 
 // Página sin pantalla de la app de Android que atiende a «Compartir en la wifi»: no se pinta nada.
@@ -15,6 +16,8 @@ function arrancar() {
   startInstall();
   aplicarLetra();
   if (nativo) iniciarAtras();
+  // Teles con flecha en vez de teclas (Hisense): la app de Android ya recibe las flechas.
+  else iniciarPuntero();
 
   // Móvil o tableta: al poner un vídeo a pantalla completa se gira en horizontal (si el aparato deja).
   document.addEventListener('fullscreenchange', () => {
