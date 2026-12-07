@@ -128,8 +128,8 @@ lista M3U (`url-tvg`) o la del servidor Xtream. Para usar otra, pon su direcció
 - En la tele, al cambiar de canal se ve qué echan ahora y después.
 
 Los canales se buscan en la guía por su identificador (`tvg-id` o `epg_channel_id`) y, si no lo
-tienen, por el nombre. La guía se renueva con la lista (`IPTV_REFRESH_HOURS`), con el botón
-«Actualizar lista» y al cambiar de proveedor. El servidor solo guarda en memoria desde dos horas
+tienen, por el nombre. La guía se renueva con la lista (`IPTV_REFRESH_HOURS`, sola cada pocas horas) y al cambiar de
+proveedor. El servidor solo guarda en memoria desde dos horas
 antes hasta dos días después.
 
 ### En una Smart TV
@@ -150,8 +150,10 @@ antes hasta dos días después.
 | Canal + / − | Cambiar de canal | Cambiar de canal |
 | Atrás | Pantalla completa | Volver a la lista |
 
-Viendo una película o un capítulo: ◀ ▶ retroceden y adelantan 10 segundos, OK pausa y
-reanuda, ▼ cambia la voz y ▲ los subtítulos (si los trae), y Atrás vuelve a la lista. Viendo un
+Viendo una película o un capítulo se ven abajo la barra de progreso y el tiempo. ◀ ▶
+retroceden y adelantan 10 segundos y Atrás vuelve a la lista. OK (o ▲ ▼) saca los botones
+—pausa, idioma, subtítulos, ajustes y volver—, que se recorren con ◀ ▶ y se pulsan con OK;
+Atrás los esconde. Viendo un
 canal en directo que trae varios idiomas, ▶ cambia la voz. En la app de Fire TV, ▼ (películas),
 OK (directo) o el botón ≡ del mando abren la lista de idioma y subtítulos. En una serie, Atrás vuelve de los capítulos a la
 lista de series.

@@ -929,30 +929,48 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowRight');
   const after = await tv.evaluate(() => document.querySelector('video').currentTime);
   check('tele: OK pone la película y ▶ adelanta 10 segundos', okMovie && after - before > 8);
+  check('tele: al poner la película se ven la barra de progreso y cómo sacar las opciones',
+    (await tv.locator('.vod-panel .vp-bar').count()) === 1 && /OK pausa y más opciones/.test(await tv.textContent('.vod-panel')));
   await press('Enter');
   const paused = await tv.evaluate(() => document.querySelector('video').paused);
+  const botones = await tv.locator('.vod-panel .vp-botones button').allTextContents();
+  const enPausa = (await focused()).startsWith('vp-play');
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-controles.png` });
   await press('Enter');
-  check('tele: OK pausa y reanuda la película', paused && !(await tv.evaluate(() => document.querySelector('video').paused)));
+  check('tele: OK pausa la película y enseña los controles (pausa, idioma, subtítulos, ajustes) con el foco en «Seguir»',
+    paused && enPausa && botones.join('|').includes('Idioma') && botones.join('|').includes('Subtítulos') && botones.join('|').includes('Ajustes'));
+  check('tele: OK en «Pausa/Seguir» reanuda la película', !(await tv.evaluate(() => document.querySelector('video').paused)));
   check('tele: el rótulo de la película dice qué voz se oye', /Voz: Español/.test(await tv.textContent('.osd')));
   const vozTele = tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-  await press('ArrowDown');
-  check('tele: ▼ cambia la voz de la película y se sigue viendo',
-    (await vozTele) && /Voz: Inglés/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
+  const aIdioma = await pressUntil('ArrowRight', 'vp-voz', 5);
+  await press('Enter');
+  check('tele: con las flechas se llega a «Idioma» y OK cambia la voz de la película sin dejar de verla',
+    aIdioma && (await vozTele) && /Voz: Inglés/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
   const antesSalto = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
+  await press('Escape');
+  check('tele: «atrás» esconde los botones sin salir de la película', (await tv.locator('.vod-panel .vp-botones').count()) === 0 && (await watching()));
   await press('ArrowLeft');
   const trasSalto = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
   const segs = (s) => { const m = /(\d+):(\d+)/.exec(s || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
   const pideSalto = await tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 5000 }).then(() => true, () => false);
   check('tele: con la voz cambiada ◀ también retrocede', pideSalto && segs(antesSalto) - segs(trasSalto) >= 8 && (await plays(tv)));
-  check('tele: el rótulo dice que no hay subtítulos y cómo ponerlos', /Subtítulos: no/.test(await tv.textContent('.osd')) && /▲ subtítulos/.test(await tv.textContent('.osd')));
+  check('tele: el rótulo dice que no hay subtítulos', /Subtítulos: no/.test(await tv.textContent('.osd')));
   const subsTele = tv.waitForRequest((r) => /audio=1&t=\d+&sub=0&k=/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-  await press('ArrowUp');
-  check('tele: ▲ pone los subtítulos en español y se sigue viendo',
-    (await subsTele) && /Subtítulos: Español/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
+  await press('ArrowDown');
+  const aSubs = await pressUntil('ArrowRight', 'vp-subs', 3);
+  await press('Enter');
+  check('tele: ▼ abre los controles en «Idioma» y al lado «Subtítulos» pone los de español sin dejar de verla',
+    aSubs && (await subsTele) && /Subtítulos: Español/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-subtitulos.png` });
-  await press('ArrowUp');
-  await press('ArrowUp');
-  check('tele: ▲ pasa por inglés y vuelve a sin subtítulos', /Subtítulos: no/.test(await tv.textContent('.osd')) && (await watching()));
+  await press('Enter');
+  await press('Enter');
+  check('tele: «Subtítulos» pasa por inglés y vuelve a sin subtítulos', /Subtítulos: no/.test(await tv.textContent('.osd')) && (await watching()));
+  await pressUntil('ArrowRight', 'vp-ajustes', 3);
+  await press('Enter');
+  const ajustesAbiertos = await tv.waitForSelector('dialog.ajustes[open]', { timeout: 3000 }).then(() => true, () => false);
+  await press('Escape');
+  check('tele: «Ajustes» abre los ajustes desde la película y «atrás» vuelve a ella',
+    ajustesAbiertos && (await tv.locator('dialog[open]').count()) === 0 && (await watching()));
   await press('Escape');
   check('tele: "atrás" vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
   await press('Escape');
@@ -1044,9 +1062,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await idioma.evaluate(() => localStorage.setItem('iptv.lang', 'en'));
   await idioma.reload();
   await entrar(idioma);
-  check('idioma: la app está en español y ya no hay selector de idioma del menú',
+  check('idioma: la app está en español, sin selector de idioma del menú ni botón «Actualizar lista»',
     (await idioma.getAttribute('html', 'lang')) === 'es' && (await idioma.locator('select.lang').count()) === 0
-    && (await idioma.locator('header >> text=Actualizar lista').count()) === 1);
+    && (await idioma.locator('header >> text=Actualizar lista').count()) === 0);
   // El canal HLS se sustituye por un vídeo con audio en inglés (el de por defecto) y en español.
   const PROVEEDOR = 'http://127.0.0.1:4010';
   const pistas = [];
