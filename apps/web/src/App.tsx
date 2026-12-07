@@ -512,21 +512,58 @@ function Main({
     setPanel((p) => (p === 'mando' && modo === 'ver' ? p : modo));
     setToque((x) => ({ n: x.n + 1, foco }));
   }, []);
+  // Lista de voces o de subtítulos abierta en los controles (se elige con un clic o con OK).
+  const [elegir, setElegir] = useState<'no' | 'voz' | 'subs'>('no');
+  const elegirRef = useRef(elegir);
+  elegirRef.current = elegir;
   const ocultarPanel = useCallback(() => {
     setPanel('no');
+    setElegir('no');
     setAvisoPanel('');
     const a = document.activeElement as HTMLElement | null;
-    if (a && a.closest && a.closest('.vod-panel')) a.blur();
+    if (a && a.closest && a.closest('.vod-panel, .live-panel')) a.blur();
   }, []);
+  // Tele con puntero (el mando de muchas teles, como las Hisense, mueve una flecha por la
+  // pantalla): al moverlo o hacer clic salen los controles con botones grandes.
+  useEffect(() => {
+    if (!watching || !tv || nativo || mini) return;
+    let ultimo = 0;
+    let x = -1;
+    let y = -1;
+    const avisar = () => {
+      const ahora = Date.now();
+      if (ahora - ultimo < 400) return;
+      ultimo = ahora;
+      verPanel('mando');
+    };
+    // El navegador también avisa de un «movimiento» cuando cambia lo que hay debajo de la flecha
+    // quieta: solo cuenta si la flecha se ha movido de verdad.
+    const mover = (e: MouseEvent) => {
+      const quieta = Math.abs(e.clientX - x) < 3 && Math.abs(e.clientY - y) < 3;
+      const primera = x < 0;
+      x = e.clientX;
+      y = e.clientY;
+      if (!quieta && !primera) avisar();
+    };
+    document.addEventListener('mousemove', mover);
+    document.addEventListener('mousedown', avisar);
+    document.addEventListener('touchstart', avisar);
+    return () => {
+      document.removeEventListener('mousemove', mover);
+      document.removeEventListener('mousedown', avisar);
+      document.removeEventListener('touchstart', avisar);
+    };
+  }, [watching, tv, mini, verPanel]);
   useEffect(() => {
     // Al empezar una película se enseñan un momento, para que se sepa que están.
     if (watchingVod && tv && !nativo) verPanel('ver');
-    else ocultarPanel();
-  }, [watchingVod, current && current.id, tv, verPanel, ocultarPanel]);
+    // Al cambiar de canal con los botones, los botones siguen a la vista.
+    else if (!watching) ocultarPanel();
+  }, [watchingVod, watching, current && current.id, tv, verPanel, ocultarPanel]);
   useEffect(() => {
     if (panel === 'no') return;
     if (toque.foco) {
-      const el = document.querySelector<HTMLElement>(`.vod-panel ${toque.foco}`);
+      const el = document.querySelector<HTMLElement>(`.vod-panel ${toque.foco}, .live-panel ${toque.foco}`);
       if (el) el.focus();
     }
     // Se esconden solos al rato, salvo con la película en pausa.
@@ -1121,9 +1158,18 @@ function Main({
         const p = player.current;
         if (panelRef.current === 'mando') {
           const caja = document.querySelector('.vod-panel');
-          if (isBack(e)) ocultarPanel();
+          if (isBack(e) && elegirRef.current !== 'no') {
+            setElegir('no');
+            verPanel('mando', '.vp-voz');
+          } else if (isBack(e)) ocultarPanel();
           else if (dir) {
-            if (caja) moveFocus(dir, caja);
+            // ◀ ▶ pasan al botón de antes o de después (aunque estén en otra fila); ▲ ▼ cambian de fila.
+            const botones = caja ? (Array.prototype.slice.call(caja.querySelectorAll('button')) as HTMLElement[]) : [];
+            const i = botones.indexOf(document.activeElement as HTMLElement);
+            if ((dir === 'left' || dir === 'right') && botones.length) {
+              const j = i < 0 ? 0 : Math.max(0, Math.min(botones.length - 1, i + (dir === 'left' ? -1 : 1)));
+              botones[j].focus();
+            } else if (caja) moveFocus(dir, caja);
             verPanel('mando');
           } else if (isOk(e)) {
             const el = document.activeElement as HTMLElement | null;
@@ -1268,25 +1314,32 @@ function Main({
   const pct = isFinite(duracion) && duracion > 0 ? Math.min(100, Math.max(0, (tiempo / duracion) * 100)) : 0;
   const tocarPanel = () => verPanel('mando');
   const cambiarVozPanel = () => {
-    const p = player.current;
-    if (!p || voices.tracks.length < 2) {
+    if (voices.tracks.length < 2) {
       setAvisoPanel(t('Esta película solo trae un idioma, o este aparato no deja cambiarlo.'));
-    } else {
-      p.setVoice((voices.track + 1) % voices.tracks.length);
-      setAvisoPanel('');
+      tocarPanel();
+      return;
     }
-    tocarPanel();
+    setAvisoPanel('');
+    setElegir('voz');
+    verPanel('mando', '.vp-opcion.on');
   };
   const cambiarSubsPanel = () => {
-    const p = player.current;
-    if (!p || !subs.subs.length) {
+    if (!subs.subs.length) {
       setAvisoPanel(t('Esta película no trae subtítulos.'));
-    } else {
-      // Sin subtítulos → los primeros → los siguientes… → otra vez sin subtítulos.
-      const at = subs.subs.findIndex((x) => x.index === subs.sub);
-      p.setSubtitles(at + 1 < subs.subs.length ? subs.subs[at + 1].index : -1);
-      setAvisoPanel('');
+      tocarPanel();
+      return;
     }
+    setAvisoPanel('');
+    setElegir('subs');
+    verPanel('mando', '.vp-opcion.on');
+  };
+  /** Clic en la barra de progreso: se va a ese punto de la película. */
+  const saltarA = (e: { clientX: number; currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    // La duración se mira al hacer clic (la del último repintado puede ser de antes de cambiar de voz).
+    const d = player.current ? player.current.duration() : NaN;
+    if (!player.current || !(r.width > 0) || !isFinite(d) || !(d > 0)) return;
+    player.current.seek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d);
     tocarPanel();
   };
 
@@ -1499,7 +1552,7 @@ function Main({
             {typed ? <strong>{typed}</strong> : zapMsg || (pending ? pending.name : '')}
           </div>
         )}
-        {watching && !nativo && current && current.live && (
+        {watching && !nativo && current && current.live && !(tv && panel === 'mando') && (
           <div className="osd" key={`${pending ? pending.id : current.id}-${osdTick}`}>
             <strong>{pending ? pending.name : current.name}</strong>
             {air.live && (
@@ -1528,6 +1581,48 @@ function Main({
             </span>
           </div>
         )}
+        {watching && !nativo && tv && current && current.live && panel === 'mando' && (
+          <div className="osd vod-panel live-panel activo" role="region" aria-label={t('Controles del canal')}>
+            <strong>{pending ? pending.name : current.name}</strong>
+            {vocesDirecto.tracks.length > 1 && (
+              <p className="vp-pistas">
+                <span className="voice-now">{t('Voz: {name}', { name: voiceLabel(vocesDirecto.tracks[vocesDirecto.track]) })}</span>
+              </p>
+            )}
+            <div className="vp-botones">
+              <button className="vp-canal-menos" onClick={() => { zap(-1); tocarPanel(); }}>
+                {t('▲ Canal anterior')}
+              </button>
+              <button className="vp-canal-mas" onClick={() => { zap(1); tocarPanel(); }}>
+                {t('▼ Canal siguiente')}
+              </button>
+              {anterior && (
+                <button className="vp-ultimo" onClick={() => { irAnterior(); tocarPanel(); }}>
+                  {t('↺ {name}', { name: anterior.name })}
+                </button>
+              )}
+              {vocesDirecto.tracks.length > 1 &&
+                vocesDirecto.tracks.map((tr, i) => (
+                  <button
+                    key={tr.index}
+                    className={i === vocesDirecto.track ? 'vp-opcion on' : 'vp-opcion'}
+                    onClick={() => {
+                      player.current?.setVoice(i);
+                      tocarPanel();
+                    }}
+                  >
+                    {t('Voz: {name}', { name: voiceLabel(tr) })}
+                  </button>
+                ))}
+              <button className="vp-guia" onClick={() => { ocultarPanel(); setShowGuide(true); }}>
+                {t('Guía')}
+              </button>
+              <button className="vp-volver" onClick={() => { flushPending(); setWatching(false); }}>
+                {t('← Lista de canales')}
+              </button>
+            </div>
+          </div>
+        )}
         {watching && !nativo && current && !current.live && !upNext && panel !== 'no' && (
           <div className={`osd vod-panel${panel === 'mando' ? ' activo' : ''}`} role="region" aria-label={t('Controles de la película')}>
             <strong>{current.name}</strong>
@@ -1538,8 +1633,10 @@ function Main({
                   {clock(tiempo)}
                   {isFinite(duracion) ? ` / ${clock(duracion)}` : ''}
                 </span>
-                <span className="bar vp-bar">
-                  <span style={{ width: `${pct}%` }} />
+                <span className="vp-barra" title={t('Haz clic para ir a ese punto')} onClick={saltarA}>
+                  <span className="bar vp-bar">
+                    <span style={{ width: `${pct}%` }} />
+                  </span>
                 </span>
               </div>
             )}
@@ -1553,7 +1650,55 @@ function Main({
                 </span>
               )}
             </p>
-            {panel === 'mando' ? (
+            {panel === 'mando' && elegir === 'voz' ? (
+              <div className="vp-botones vp-elegir">
+                {voices.tracks.map((tr, i) => (
+                  <button
+                    key={tr.index}
+                    className={i === voices.track ? 'vp-opcion on' : 'vp-opcion'}
+                    onClick={() => {
+                      player.current?.setVoice(i);
+                      setElegir('no');
+                      verPanel('mando', '.vp-voz');
+                    }}
+                  >
+                    {voiceLabel(tr)}
+                  </button>
+                ))}
+                <button className="vp-cerrar" onClick={() => { setElegir('no'); verPanel('mando', '.vp-voz'); }}>
+                  {t('← Atrás')}
+                </button>
+              </div>
+            ) : panel === 'mando' && elegir === 'subs' ? (
+              <div className="vp-botones vp-elegir">
+                <button
+                  className={subs.sub < 0 ? 'vp-opcion on' : 'vp-opcion'}
+                  onClick={() => {
+                    player.current?.setSubtitles(-1);
+                    setElegir('no');
+                    verPanel('mando', '.vp-subs');
+                  }}
+                >
+                  {t('Sin subtítulos')}
+                </button>
+                {subs.subs.map((x) => (
+                  <button
+                    key={x.index}
+                    className={x.index === subs.sub ? 'vp-opcion on' : 'vp-opcion'}
+                    onClick={() => {
+                      player.current?.setSubtitles(x.index);
+                      setElegir('no');
+                      verPanel('mando', '.vp-subs');
+                    }}
+                  >
+                    {subLabel(x)}
+                  </button>
+                ))}
+                <button className="vp-cerrar" onClick={() => { setElegir('no'); verPanel('mando', '.vp-subs'); }}>
+                  {t('← Atrás')}
+                </button>
+              </div>
+            ) : panel === 'mando' ? (
               <div className="vp-botones">
                 <button className="vp-atras" onClick={() => { player.current?.seek(tiempo - SEEK_STEP); tocarPanel(); }}>
                   {t('⏪ 10 s')}

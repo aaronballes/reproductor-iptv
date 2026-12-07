@@ -182,7 +182,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     const end = total();
     to = Math.max(0, isFinite(end) && end > 0 ? Math.min(to, end - 1) : to);
     if (!remuxed(v)) {
+      // Si ya había terminado, al ir hacia atrás o adelante se sigue viendo.
+      const terminado = video.ended;
       video.currentTime = to;
+      if (terminado) void video.play().catch(() => {});
       return;
     }
     if (pending.current) window.clearTimeout(pending.current.timer);
