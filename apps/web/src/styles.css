@@ -419,22 +419,30 @@ html.tv .episodes .channel:focus .epnum { color: var(--on-accent); }
 }
 .vp-tiempo { display: flex; align-items: center; margin-top: 0.5rem; }
 .vp-tiempo .time { flex: none; min-width: 10rem; margin-right: 1rem; }
-.vp-bar { flex: 1; display: block; height: 0.45rem; border-radius: 0.3rem; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+.vp-bar { display: block; height: 0.45rem; border-radius: 0.3rem; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
 .vp-bar span { display: block; height: 100%; background: var(--accent); }
 .vp-pistas { margin: 0.4rem 0 0; }
 .vp-pistas .voice-now { display: inline-block; margin-right: 1.2rem; color: var(--text); font-size: 1rem; }
 .vp-ayuda { display: block; margin-top: 0.5rem; color: var(--muted); font-size: 0.95rem; }
 .vp-botones { display: flex; flex-wrap: wrap; margin-top: 0.7rem; }
+/* Botones grandes: en la tele se pulsan con el puntero del mando, desde el sofá. */
 .vp-botones button {
-  margin: 0 0.6rem 0.4rem 0;
-  padding: 0.55rem 1rem;
+  margin: 0 0.8rem 0.6rem 0;
+  padding: 0.9rem 1.5rem;
   border: 2px solid transparent;
-  border-radius: 0.5rem;
-  background: rgba(255, 255, 255, 0.12);
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.14);
   color: var(--text);
-  font-size: 1.05rem;
+  font-size: 1.35rem;
+  cursor: pointer;
 }
+.vp-botones button:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.6); }
 .vp-botones button:focus { outline: none; background: var(--accent); color: var(--on-accent); border-color: #fff; }
+.vp-botones .vp-opcion.on { border-color: var(--accent); }
+/* La barra se puede pulsar para ir a ese punto: la zona que recoge el clic es más alta que la barra. */
+.vp-barra { flex: 1; display: block; padding: 0.7rem 0; cursor: pointer; }
+.vp-barra .vp-bar { height: 0.6rem; }
+.vp-barra:hover .vp-bar { height: 0.9rem; }
 .vp-aviso { margin: 0.4rem 0 0; color: #ffd27a; font-size: 1rem; }
 
 .cats .channel .name { flex: 1; }

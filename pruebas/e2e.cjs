@@ -944,7 +944,11 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const vozTele = tv.waitForRequest((r) => /audio=1&t=\d+$/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
   const aIdioma = await pressUntil('ArrowRight', 'vp-voz', 5);
   await press('Enter');
-  check('tele: con las flechas se llega a «Idioma» y OK cambia la voz de la película sin dejar de verla',
+  const opcionesVoz = await tv.locator('.vod-panel .vp-opcion').allTextContents();
+  await press('ArrowRight');
+  await press('Enter');
+  check('tele: con las flechas se llega a «Idioma», OK enseña las voces y OK en otra la cambia sin dejar de verla',
+    opcionesVoz.join('|') === 'Español|Inglés' &&
     aIdioma && (await vozTele) && /Voz: Inglés/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
   const antesSalto = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
   await press('Escape');
@@ -959,20 +963,46 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowDown');
   const aSubs = await pressUntil('ArrowRight', 'vp-subs', 3);
   await press('Enter');
-  check('tele: ▼ abre los controles en «Idioma» y al lado «Subtítulos» pone los de español sin dejar de verla',
+  await press('ArrowRight');
+  await press('Enter');
+  check('tele: ▼ abre los controles en «Idioma» y al lado «Subtítulos» deja elegir los de español sin dejar de verla',
     aSubs && (await subsTele) && /Subtítulos: Español/.test(await tv.textContent('.osd')) && (await watching()) && (await plays(tv)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-subtitulos.png` });
   await press('Enter');
+  await press('ArrowLeft');
   await press('Enter');
-  check('tele: «Subtítulos» pasa por inglés y vuelve a sin subtítulos', /Subtítulos: no/.test(await tv.textContent('.osd')) && (await watching()));
+  check('tele: en «Subtítulos» se puede volver a «Sin subtítulos»', /Subtítulos: no/.test(await tv.textContent('.osd')) && (await watching()));
   await pressUntil('ArrowRight', 'vp-ajustes', 3);
   await press('Enter');
   const ajustesAbiertos = await tv.waitForSelector('dialog.ajustes[open]', { timeout: 3000 }).then(() => true, () => false);
   await press('Escape');
   check('tele: «Ajustes» abre los ajustes desde la película y «atrás» vuelve a ella',
     ajustesAbiertos && (await tv.locator('dialog[open]').count()) === 0 && (await watching()));
-  await press('Escape');
-  check('tele: "atrás" vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
+  // Teles cuyo mando mueve una flecha por la pantalla (Hisense VIDAA): todo con el puntero.
+  await tv.mouse.move(960, 300);
+  await tv.mouse.move(980, 320);
+  const conPuntero = await tv.waitForSelector('.vod-panel .vp-botones', { timeout: 3000 }).then(() => true, () => false);
+  const vozPuntero = tv.waitForRequest((r) => /\/api\/stream\/[^?]+$/.test(r.url()) || /audio=0/.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+  if (conPuntero) await tv.click('.vod-panel .vp-voz');
+  const opciones = await tv.locator('.vod-panel .vp-opcion').count();
+  if (opciones) await tv.click('.vod-panel .vp-opcion >> text=Español');
+  check('puntero: al mover la flecha del mando salen los controles y la voz se elige con un clic',
+    conPuntero && opciones === 2 && /Voz: Español/.test(await tv.textContent('.osd')) && (await vozPuntero) && (await plays(tv)));
+  const barra = await tv.locator('.vod-panel .vp-barra').boundingBox();
+  if (barra) await tv.mouse.click(barra.x + barra.width * 0.6, barra.y + barra.height / 2);
+  await tv.waitForTimeout(1200);
+  const enBarra = await tv.evaluate(() => document.querySelector('.osd .time').textContent);
+  check('puntero: un clic en la barra de progreso salta a ese punto de la película', segs(enBarra) >= 15 && segs(enBarra) <= 22);
+  await tv.click('.vod-panel .vp-play');
+  const pausaClic = await tv.evaluate(() => document.querySelector('video').paused);
+  await tv.click('.vod-panel .vp-play');
+  check('puntero: el botón de pausa funciona con un clic', pausaClic && !(await tv.evaluate(() => document.querySelector('video').paused)));
+  check('puntero: los botones son grandes para verlos desde el sofá',
+    (await tv.evaluate(() => document.querySelector('.vod-panel .vp-play').getBoundingClientRect().height)) >= 50);
+  if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-puntero.png` });
+  await tv.click('.vod-panel .vp-volver');
+  await tv.waitForTimeout(300);
+  check('tele: "Volver" vuelve a la lista de películas', !(await watching()) && (await focused()) === 'channel:Película M3U');
   await press('Escape');
   await tv.waitForSelector('.cats');
   await tv.waitForTimeout(200);
@@ -1144,6 +1174,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   });
   check('ver en la tele: no se puede mandar a la tele una dirección de fuera de la app', malo === 400);
   await mandoMovil.close();
+  // La tele con puntero viendo un canal: al mover la flecha salen botones para cambiar de canal y volver.
+  await sala.mouse.move(600, 300);
+  await sala.mouse.move(620, 320);
+  const panelDirecto = await sala.waitForSelector('.live-panel', { timeout: 3000 }).then(() => true, () => false);
+  const canalAntes = await sala.textContent('header .now');
+  if (panelDirecto) await sala.click('.live-panel .vp-canal-mas');
+  const cambiaCanal = await sala.waitForFunction((a) => document.querySelector('header .now').textContent !== a, canalAntes, { timeout: 5000 }).then(() => true, () => false);
+  if (panelDirecto) await sala.click('.live-panel .vp-volver');
+  check('puntero: viendo un canal, al mover la flecha salen botones para cambiar de canal y volver a la lista',
+    panelDirecto && cambiaCanal && !(await sala.evaluate(() => document.querySelector('.app').classList.contains('watching'))));
   await sala.close();
   const entrada = await open(XTREAM);
   await entrada.waitForSelector('.home-tile');
