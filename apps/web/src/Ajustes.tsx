@@ -89,11 +89,45 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
       <p className="hint-text ajustes-nota">
         {t('Se guardan en este aparato y valen para todos los perfiles. La voz y los subtítulos se usan cuando la película o el capítulo los trae.')}
       </p>
+      {!nativo && document.documentElement.classList.contains('tv') && <PruebaMando />}
       {children}
       <button className="ghost close" onClick={() => dialog.current?.close()}>
         {t('Cerrar')}
       </button>
     </dialog>
+  );
+}
+
+/**
+ * Prueba del mando (modo tele en el navegador): dice si llegan las flechas o si el mando mueve
+ * una flecha por la pantalla, que es lo que hace el navegador de las teles Hisense.
+ */
+function PruebaMando() {
+  const [texto, setTexto] = useState(t('Prueba del mando: pulsa una flecha o mueve el puntero.'));
+  useEffect(() => {
+    let x = -1;
+    let y = -1;
+    const tecla = (e: KeyboardEvent) =>
+      setTexto(t('Prueba del mando: llega la tecla «{k}» ({n}). Esta tele manda las flechas a la app.', { k: e.key || '?', n: e.keyCode }));
+    const mover = (e: MouseEvent) => {
+      const primera = x < 0;
+      const quieta = Math.abs(e.clientX - x) < 2 && Math.abs(e.clientY - y) < 2;
+      x = e.clientX;
+      y = e.clientY;
+      if (!primera && !quieta)
+        setTexto(t('Prueba del mando: el mando mueve un puntero. Señala con él y pulsa OK; acércalo al borde de una lista para moverla.'));
+    };
+    document.addEventListener('keydown', tecla, true);
+    document.addEventListener('mousemove', mover);
+    return () => {
+      document.removeEventListener('keydown', tecla, true);
+      document.removeEventListener('mousemove', mover);
+    };
+  }, []);
+  return (
+    <p className="hint-text prueba-mando" aria-live="polite">
+      {texto}
+    </p>
   );
 }
 

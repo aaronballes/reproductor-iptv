@@ -1184,6 +1184,42 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (panelDirecto) await sala.click('.live-panel .vp-volver');
   check('puntero: viendo un canal, al mover la flecha salen botones para cambiar de canal y volver a la lista',
     panelDirecto && cambiaCanal && !(await sala.evaluate(() => document.querySelector('.app').classList.contains('watching'))));
+  // Con el puntero, lo que queda debajo de la flecha se marca igual que con las flechas.
+  const segundo = await sala.locator('.channels li .channel').nth(1).boundingBox();
+  await sala.mouse.move(segundo.x + 20, segundo.y + segundo.height / 2);
+  await sala.mouse.move(segundo.x + 30, segundo.y + segundo.height / 2);
+  check('puntero: lo que se señala con la flecha del mando queda marcado como con el foco',
+    await sala.evaluate(() => document.activeElement === document.querySelectorAll('.channels li .channel')[1]));
+  // Al dejar la flecha cerca del borde de una lista larga, la lista se mueve sola.
+  await sala.evaluate(() => {
+    const caja = document.createElement('div');
+    caja.id = 'lista-larga';
+    caja.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px;overflow-y:auto;z-index:99;background:#000';
+    caja.innerHTML = '<div style="height:3000px"></div>';
+    document.body.appendChild(caja);
+  });
+  await sala.mouse.move(200, 150);
+  await sala.mouse.move(200, 296);
+  await sala.waitForTimeout(600);
+  const bajada = await sala.evaluate(() => document.getElementById('lista-larga').scrollTop);
+  await sala.mouse.move(700, 400);
+  await sala.evaluate(() => document.getElementById('lista-larga').remove());
+  check('puntero: al acercar la flecha al borde de abajo de una lista, la lista baja sola', bajada > 50);
+  // Tecla Atrás de las Hisense (la de borrar, código 8): en la lista vuelve al inicio.
+  await sala.keyboard.press('Backspace');
+  check('mando Hisense: la tecla Atrás (código 8) vuelve al inicio',
+    await sala.waitForSelector('.home-tile', { timeout: 3000 }).then(() => true, () => false));
+  // Botón atrás del navegador de la tele: hace lo mismo que Atrás en la app, sin salir de ella.
+  await entrar(sala);
+  await sala.click('.channels li .channel');
+  await sala.waitForTimeout(800);
+  const viendoAntes = await sala.evaluate(() => document.querySelector('.app.watching') !== null);
+  await sala.evaluate(() => history.back());
+  await sala.waitForTimeout(500);
+  const trasAtras = await sala.evaluate(() => ({ url: location.href, viendo: document.querySelector('.app.watching') !== null, lista: document.querySelectorAll('.channels li').length }));
+  check('navegador de la tele: el botón «atrás» deja de ver el canal sin salir de la app',
+    viendoAntes && !trasAtras.viendo && trasAtras.lista > 0 && trasAtras.url.indexOf(M3U) === 0);
+  if (!(viendoAntes && !trasAtras.viendo)) console.log('  atrás:', viendoAntes, JSON.stringify(trasAtras));
   await sala.close();
   const entrada = await open(XTREAM);
   await entrada.waitForSelector('.home-tile');
@@ -1480,6 +1516,23 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     check('compartir en la wifi: desde el otro aparato no se pueden cambiar los datos del proveedor',
       (await api('/api/settings/source', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"host":"http://otro"}' })).estado === 403
       && (await api('/api/settings/source')).estado === 403);
+    // La tele con el navegador (Hisense) por la wifi: no hay ffmpeg, pero se sabe qué idiomas trae
+    // la película leyendo el principio del archivo, y se dice cómo elegirlos.
+    const teleWifi = await otro.context().newPage();
+    teleWifi.on('pageerror', (e) => errors.push(String(e)));
+    await teleWifi.addInitScript(() => localStorage.setItem('iptv.tv', '1'));
+    await teleWifi.goto(WIFI);
+    await teleWifi.click('.home-novedades .home-card >> text=Película de Prueba', { timeout: 10000 });
+    await teleWifi.click('dialog.ficha .ficha-ver');
+    await plays(teleWifi);
+    await teleWifi.mouse.move(600, 300);
+    await teleWifi.mouse.move(640, 340);
+    await teleWifi.click('.vod-panel .vp-voz', { timeout: 5000 }).catch(() => {});
+    const avisoVoz = await teleWifi.textContent('.vod-panel .vp-aviso', { timeout: 3000 }).catch(() => '');
+    check('compartir en la wifi: «Idioma» dice qué idiomas trae la película y cómo elegirlos',
+      /Español, Inglés/.test(avisoVoz) && /Fire TV/.test(avisoVoz));
+    if (!/Fire TV/.test(avisoVoz)) console.log('  aviso:', avisoVoz);
+    await teleWifi.close();
     // «Ver en la tele» por la wifi: la tele (navegador) se apunta y el móvil le manda un canal.
     const espera = await api('/api/mando/espera?tele=teleprueba1&nombre=Tele%20Hisense');
     const listaTeles = JSON.parse((await api('/api/mando/teles')).texto).teles || [];

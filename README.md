@@ -187,6 +187,22 @@ y verlo aquí** vuelve a ver en el móvil.
 - Con una tele que solo tiene navegador (Hisense VIDAA): ábrela con la dirección de
   «Compartir en la wifi» del Fire TV o del móvil, y elige desde el móvil.
 
+#### Teles Hisense (VIDAA) con el navegador
+
+El navegador de las Hisense convierte siempre las flechas del mando en un puntero, y una página
+web no puede cambiarlo (solo las apps instaladas en la tele reciben las flechas). Por eso, en
+modo tele, la web se maneja también con el puntero como si fuera una app:
+
+- lo que se señala se ilumina igual que con el foco de las flechas;
+- al acercar el puntero al borde de arriba o de abajo de una lista, la lista se mueve sola;
+- el botón **Atrás** del mando hace lo mismo que en la app (no sale de la página), y si llega
+  como tecla (código 8 en Hisense) también;
+- en **Ajustes** hay una «Prueba del mando» que dice si la tele manda flechas o mueve un puntero.
+
+El idioma de las películas: si la web llega por «Compartir en la wifi» (sin ffmpeg) y el
+navegador de la tele no deja cambiar la pista, el botón **Idioma** dice qué idiomas trae la
+película (leídos del principio del archivo) y cómo elegirlos.
+
 ### Películas y series
 
 Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.

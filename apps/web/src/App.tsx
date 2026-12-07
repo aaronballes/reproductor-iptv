@@ -376,6 +376,7 @@ export function App() {
           onLogout={logout}
           dialogOpen={showEnlace || showAjustes}
           onAjustes={() => setShowAjustes(true)}
+          compartida={Boolean(session.compartida)}
           sueno={sueno}
           quedan={quedan}
           onSueno={cambiarSueno}
@@ -421,6 +422,7 @@ function Main({
   onSueno,
   onSuenoNativo,
   onAjustes,
+  compartida,
 }: {
   pedido: Pedido;
   /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
@@ -439,6 +441,8 @@ function Main({
   onSuenoNativo: (estado: string) => void;
   /** Abre los ajustes de la app (desde los controles de la película en la tele). */
   onAjustes: () => void;
+  /** Abierta con «Compartir en la wifi» desde la app de Android (allí no hay ffmpeg). */
+  compartida: boolean;
 }) {
   const [showGuide, setShowGuide] = useState(false);
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
@@ -1313,9 +1317,24 @@ function Main({
   const duracion = video && player.current ? player.current.duration() : NaN;
   const pct = isFinite(duracion) && duracion > 0 ? Math.min(100, Math.max(0, (tiempo / duracion) * 100)) : 0;
   const tocarPanel = () => verPanel('mando');
+  // Por qué no se puede elegir el idioma: lo que trae el archivo y qué hacer para cambiarlo.
+  const avisoSinIdiomas = () => {
+    const sin = player.current ? player.current.sinVoces() : { enArchivo: [], servidor: false };
+    const nombres = sin.enArchivo.map((x) => voiceLabel(x, 'Voz {n}'));
+    if (sin.enArchivo.length === 1) return t('Esta película solo trae un idioma: {name}.', { name: nombres[0] });
+    if (sin.enArchivo.length > 1) {
+      const lista = t('Esta película trae {names}, pero el navegador de esta tele no deja cambiar el idioma.', {
+        names: nombres.join(', '),
+      });
+      if (compartida) return `${lista} ${t('Para elegirlo, ábrela en la app del Fire TV.')}`;
+      return `${lista} ${t('Para elegirlo, el ordenador que hace de servidor necesita ffmpeg (en Windows: winget install Gyan.FFmpeg).')}`;
+    }
+    if (sin.servidor) return t('Esta película solo trae un idioma.');
+    return t('Esta película solo trae un idioma, o este aparato no deja cambiarlo.');
+  };
   const cambiarVozPanel = () => {
     if (voices.tracks.length < 2) {
-      setAvisoPanel(t('Esta película solo trae un idioma, o este aparato no deja cambiarlo.'));
+      setAvisoPanel(avisoSinIdiomas());
       tocarPanel();
       return;
     }
