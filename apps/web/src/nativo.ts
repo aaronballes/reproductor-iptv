@@ -43,6 +43,10 @@ interface Puente {
   estadoCompartir?(): string;
   compartir?(activar: boolean): string;
   nuevoPin?(): string;
+  /** «Ver en la tele» (mando.ts): teles abiertas (JSON {teles}), mandar a una y apuntarse como tele. */
+  mandoTeles?(): string;
+  mandoMandar?(tele: string, orden: string): boolean;
+  mandoSoyTele?(nombre: string): void;
 }
 
 declare global {
@@ -52,6 +56,8 @@ declare global {
     iptvNativoCerrado?: (json: string) => void;
     /** La app pregunta qué hacer con el botón "atrás" del mando: true si lo gestiona la página. */
     iptvAtras?: () => boolean;
+    /** Móvil: el reproductor de Android pasa a la ventanita (true) o vuelve a pantalla completa. */
+    iptvNativoMinimizado?: (enVentana: boolean) => void;
     /** La app avisa de cambios en la actualización (JSON de Actualizacion). */
     iptvActualizacion?: (json: string) => void;
   }
@@ -341,6 +347,11 @@ export interface Cierre {
   progress: { id: string; t: number; d: number; done: boolean }[];
   /** Temporizador para dormir: «apagado» (se paró solo), «cancelado» (se siguió viendo) o nada. */
   temporizador?: string;
+  /** Se ha cerrado porque se abría otra cosa (desde «Ver en la tele» o con la ventanita en el móvil). */
+  reemplazado?: boolean;
+  /** Voz o subtítulos elegidos en el reproductor (para las siguientes veces), si se cambiaron. */
+  voz?: string;
+  subtitulos?: string;
 }
 
 /** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
@@ -371,6 +382,9 @@ export function alCerrar(fn: (c: Cierre) => void) {
         last: c.last,
         progress: Array.isArray(c.progress) ? c.progress : [],
         temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
+        reemplazado: c.reemplazado === true,
+        voz: typeof c.voz === 'string' ? c.voz : undefined,
+        subtitulos: typeof c.subtitulos === 'string' ? c.subtitulos : undefined,
       });
     }
   };

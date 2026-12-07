@@ -17,6 +17,7 @@ import {
 import { findChannels, sectionOf, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
+import { Buzon, idValido, nombreValido, ordenValida } from './mando.js';
 import { probeAudio, readSubs, sendWithAudio, validSubKey } from './audio.js';
 import {
   authenticate,
@@ -306,6 +307,29 @@ app.get('/api/conexiones', async (_req, reply) => {
   const c = await accountConnections();
   const full = (c !== null && c.active >= c.max) || recentlyBusy();
   return { full, active: c?.active ?? null, max: c?.max ?? null };
+});
+
+// «Ver en la tele»: las teles abiertas en modo tele se apuntan aquí y el móvil les manda qué poner.
+const buzon = new Buzon();
+const OTRA_VEZ = 'Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo.';
+
+app.get('/api/mando/teles', async (_req, reply) => {
+  reply.header('cache-control', 'no-store');
+  return { teles: buzon.lista() };
+});
+
+app.get<{ Querystring: { tele?: string; nombre?: string } }>('/api/mando/espera', async (req, reply) => {
+  reply.header('cache-control', 'no-store');
+  if (!idValido(req.query.tele)) return reply.code(400).send({ error: 'Tele no válida' });
+  const orden = buzon.esperar(req.query.tele, nombreValido(req.query.nombre));
+  return { orden: orden ? JSON.parse(orden) : null };
+});
+
+app.post<{ Querystring: { tele?: string } }>('/api/mando', async (req, reply) => {
+  const orden = ordenValida(req.body);
+  if (!idValido(req.query.tele) || !orden) return reply.code(400).send({ error: 'No se ha podido mandar a la tele. Vuelve a elegirlo.' });
+  if (!buzon.mandar(req.query.tele, JSON.stringify(orden))) return reply.code(404).send({ error: OTRA_VEZ });
+  return { ok: true };
 });
 
 app.get<{ Querystring: { t?: string } }>('/api/proxy', async (req, reply) => {

@@ -1,6 +1,7 @@
 package es.reproductor.iptv;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -19,17 +20,21 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -44,15 +49,18 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * Reproductor de Android (ExoPlayer). Lee más formatos que el navegador (Dolby, HEVC, MKV) y deja
- * elegir voz y subtítulos desde su menú. En directo, ▲▼ cambian de canal; en capítulos, al
- * acabar uno empieza el siguiente. Al volver le cuenta a la página qué se vio y por dónde iba.
+ * elegir voz y subtítulos con una lista propia, fácil con el mando (▼ en películas, OK en directo,
+ * o el botón de menú). En directo, ▲▼ cambian de canal; en capítulos, al acabar uno empieza el
+ * siguiente. Al volver le cuenta a la página qué se vio y por dónde iba.
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends Activity {
@@ -80,6 +88,9 @@ public class PlayerActivity extends Activity {
             alt = o.optString("alt");
         }
     }
+
+    /** El reproductor abierto ahora: si se abre otro (desde el móvil o con la ventanita), se cierra este. */
+    private static WeakReference<PlayerActivity> activa = new WeakReference<>(null);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Item> items = new ArrayList<>();
@@ -116,6 +127,14 @@ public class PlayerActivity extends Activity {
     /** Temporizador para dormir: aviso en pantalla, se siguió viendo o se paró solo. */
     private boolean avisoSueno;
     private String temporizador = "";
+    /** Se ha cerrado porque se abre otro reproductor: la página no vuelve a la lista. */
+    private boolean reemplazado;
+    /** Voz y subtítulos elegidos aquí (null si no se han tocado), para recordarlos en la página. */
+    private String vozElegida;
+    private String subsElegidos;
+    private TextView minimizarBtn;
+    private LinearLayout botones;
+    private AlertDialog idiomas;
 
     private final Runnable avisarSueno = () -> {
         avisoSueno = true;
@@ -146,6 +165,13 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Solo un reproductor a la vez (el proveedor suele dejar una sola conexión).
+        PlayerActivity viejo = activa.get();
+        if (viejo != null && viejo != this && !viejo.isFinishing()) {
+            viejo.reemplazado = true;
+            viejo.finish();
+        }
+        activa = new WeakReference<>(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int startAt = 0;
         String voz = "es";
@@ -235,7 +261,7 @@ public class PlayerActivity extends Activity {
             player.setPlayWhenReady(true);
             mostrarRotulo(items.get(actual).name, tactil
                     ? "Toca la pantalla para pausar, avanzar o elegir voz y subtítulos"
-                    : "OK pausa · ◀▶ 10 s · ▲▼ menú con voz y subtítulos · Atrás volver", 5000);
+                    : "OK pausa · ◀▶ 10 s · ▼ idioma y subtítulos · ▲ menú · Atrás volver", 5000);
         }
     }
 
@@ -278,7 +304,19 @@ public class PlayerActivity extends Activity {
         la.setMargins(dp(64), 0, dp(64), 0);
         root.addView(aviso, la);
 
-        // Móvil: «Enviar a la tele» (Chromecast), arriba a la derecha. Solo se ve si hay alguna tele.
+        // Móvil: arriba a la derecha, «Minimizar» (el vídeo sigue en una ventanita) y «Enviar a la
+        // tele» (Chromecast, solo si hay alguna tele).
+        botones = new LinearLayout(this);
+        botones.setOrientation(LinearLayout.HORIZONTAL);
+        minimizarBtn = new TextView(this);
+        minimizarBtn.setTextColor(Color.WHITE);
+        minimizarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        minimizarBtn.setBackgroundColor(0xCC111827);
+        minimizarBtn.setPadding(pad, pad / 2, pad, pad / 2);
+        minimizarBtn.setText(puedeVentanita() ? "Minimizar" : "Volver a la lista");
+        minimizarBtn.setVisibility(tactil ? View.VISIBLE : View.GONE);
+        minimizarBtn.setOnClickListener(v -> minimizar());
+        botones.addView(minimizarBtn);
         enviarBtn = new TextView(this);
         enviarBtn.setTextColor(Color.WHITE);
         enviarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -287,9 +325,12 @@ public class PlayerActivity extends Activity {
         enviarBtn.setText("Enviar a la tele");
         enviarBtn.setVisibility(View.GONE);
         enviarBtn.setOnClickListener(v -> enviarATele());
+        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(-2, -2);
+        lb.setMargins(dp(12), 0, 0, 0);
+        botones.addView(enviarBtn, lb);
         FrameLayout.LayoutParams le = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         le.setMargins(0, dp(24), dp(32), 0);
-        root.addView(enviarBtn, le);
+        root.addView(botones, le);
 
         setContentView(root);
     }
@@ -383,8 +424,8 @@ public class PlayerActivity extends Activity {
         String ayuda = items.size() < 2 ? ""
                 : tactil ? (previo >= 0 ? "Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior"
                         : "Desliza hacia arriba o abajo para cambiar de canal")
-                : previo >= 0 ? "▲▼ cambiar de canal · ◀ canal anterior · OK opciones · Atrás volver"
-                : "▲▼ cambiar de canal · OK opciones · Atrás volver";
+                : previo >= 0 ? "▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver"
+                : "▲▼ cambiar de canal · OK idioma y opciones · Atrás volver";
         mostrarRotulo(it.name, ayuda, 4000);
     }
 
@@ -581,6 +622,21 @@ public class PlayerActivity extends Activity {
             else finish();
             return true;
         }
+        // Botón de menú del mando (≡): idioma y subtítulos, en directo y en películas.
+        if (key == KeyEvent.KEYCODE_MENU) {
+            if (down && e.getRepeatCount() == 0) elegirIdioma();
+            return true;
+        }
+        if (live && !controles && hayIdiomas()
+                && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) {
+            // En directo OK abre el idioma si el canal trae varios (si no, las opciones de siempre).
+            if (down && e.getRepeatCount() == 0) elegirIdioma();
+            return true;
+        }
+        if (!live && !controles && key == KeyEvent.KEYCODE_DPAD_DOWN && hayIdiomas()) {
+            if (down && e.getRepeatCount() == 0) elegirIdioma();
+            return true;
+        }
         if (live) {
             boolean arriba = key == KeyEvent.KEYCODE_CHANNEL_UP || (!controles && key == KeyEvent.KEYCODE_DPAD_UP);
             boolean abajo = key == KeyEvent.KEYCODE_CHANNEL_DOWN || (!controles && key == KeyEvent.KEYCODE_DPAD_DOWN);
@@ -635,10 +691,17 @@ public class PlayerActivity extends Activity {
             }
             out.put("progress", list);
             out.put("temporizador", temporizador);
+            if (reemplazado) out.put("reemplazado", true);
+            if (vozElegida != null) out.put("voz", vozElegida);
+            if (subsElegidos != null) out.put("subtitulos", subsElegidos);
         } catch (JSONException ignored) {
             // Sin datos que devolver: la página vuelve a la lista igualmente.
         }
         setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
+        if (idiomas != null && idiomas.isShowing()) idiomas.dismiss();
+        // Se suelta ya la conexión con el proveedor (por si se está abriendo otro vídeo).
+        if (player != null) player.stop();
+        if (activa.get() == this) activa = new WeakReference<>(null);
         super.finish();
     }
 
@@ -649,15 +712,164 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (!tactil || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || player == null) return;
-        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        if (tactil) entrarEnVentanita();
+    }
+
+    private boolean puedeVentanita() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    /** Pasa el vídeo a la ventanita. false si el aparato no lo deja. */
+    private boolean entrarEnVentanita() {
+        if (!puedeVentanita() || player == null) return false;
         try {
-            enterPictureInPictureMode(new PictureInPictureParams.Builder()
+            return enterPictureInPictureMode(new PictureInPictureParams.Builder()
                     .setAspectRatio(new Rational(16, 9))
                     .build());
         } catch (IllegalStateException | IllegalArgumentException ignored) {
             // El aparato no lo deja: se cierra al salir, como en la tele.
+            return false;
         }
+    }
+
+    /**
+     * Botón «Minimizar» del móvil: el vídeo sigue en una ventanita y se vuelve a la lista para
+     * elegir otra cosa. Si el aparato no tiene ventanita, se vuelve a la lista sin más.
+     */
+    private void minimizar() {
+        if (!entrarEnVentanita()) finish();
+    }
+
+    // ---------- Idioma (voz) y subtítulos ----------
+
+    private static final Locale ES = new Locale("es");
+
+    /** ¿Trae varias voces o algún subtítulo para elegir? */
+    private boolean hayIdiomas() {
+        if (player == null) return false;
+        int voces = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                if (g.getType() == C.TRACK_TYPE_AUDIO) voces++;
+                else if (g.getType() == C.TRACK_TYPE_TEXT) return true;
+            }
+        }
+        return voces > 1;
+    }
+
+    /** «Español», «Inglés (Dolby)», o lo que diga el vídeo. */
+    private static String nombrePista(Format f, int n, String sinNombre) {
+        String idioma = "";
+        String lang = f.language == null ? "" : f.language;
+        if (!lang.isEmpty() && !"und".equals(lang)) {
+            idioma = Locale.forLanguageTag(lang).getDisplayLanguage(ES);
+            if (idioma.equalsIgnoreCase(lang)) idioma = lang;
+            if (!idioma.isEmpty()) idioma = idioma.substring(0, 1).toUpperCase(ES) + idioma.substring(1);
+        }
+        String label = f.label == null ? "" : f.label.trim();
+        if (idioma.isEmpty()) return label.isEmpty() ? sinNombre + " " + n : label;
+        if (label.isEmpty() || label.equalsIgnoreCase(idioma)) return idioma;
+        return idioma + " (" + label + ")";
+    }
+
+    /** Idioma corto ('es', 'en'…) para recordarlo en la página. */
+    private static String idiomaCorto(Format f) {
+        String lang = f.language == null ? "" : f.language.toLowerCase(Locale.ROOT);
+        int guion = lang.indexOf('-');
+        return guion > 0 ? lang.substring(0, guion) : lang;
+    }
+
+    /**
+     * Lista de voces y subtítulos que se maneja con ▲▼ y OK (el menú de ExoPlayer es difícil de
+     * alcanzar con el mando). La opción elegida se recuerda para los siguientes vídeos.
+     */
+    private void elegirIdioma() {
+        if (player == null) return;
+        if (idiomas != null && idiomas.isShowing()) return;
+        final List<String> nombres = new ArrayList<>();
+        final List<Runnable> acciones = new ArrayList<>();
+        boolean haySubs = false;
+        boolean subsPuestos = false;
+        int voces = 0;
+        int subs = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                final Format f = g.getTrackFormat(i);
+                final TrackSelectionOverride o = new TrackSelectionOverride(g.getMediaTrackGroup(), i);
+                final String nombre = nombrePista(f, ++voces, "Voz");
+                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + "Voz: " + nombre);
+                acciones.add(() -> {
+                    TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+                            .setOverrideForType(o);
+                    String corto = idiomaCorto(f);
+                    if (!corto.isEmpty()) {
+                        b.setPreferredAudioLanguage(corto);
+                        vozElegida = corto;
+                    }
+                    player.setTrackSelectionParameters(b.build());
+                    mostrarRotulo("Voz: " + nombre, "", 3000);
+                });
+            }
+        }
+        if (voces < 2) {
+            nombres.clear();
+            acciones.clear();
+        }
+        int antesDeSubs = nombres.size();
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                haySubs = true;
+                if (g.isTrackSelected(i)) subsPuestos = true;
+                final Format f = g.getTrackFormat(i);
+                final TrackSelectionOverride o = new TrackSelectionOverride(g.getMediaTrackGroup(), i);
+                final String nombre = nombrePista(f, ++subs, "Subtítulos");
+                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + "Subtítulos: " + nombre);
+                acciones.add(() -> {
+                    String corto = idiomaCorto(f);
+                    TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(o);
+                    if (corto.isEmpty() || "und".equals(corto)) {
+                        b.setSelectUndeterminedTextLanguage(true);
+                        subsElegidos = "sí";
+                    } else {
+                        b.setPreferredTextLanguage(corto);
+                        subsElegidos = corto;
+                    }
+                    player.setTrackSelectionParameters(b.build());
+                    mostrarRotulo("Subtítulos: " + nombre, "", 3000);
+                });
+            }
+        }
+        if (haySubs) {
+            nombres.add(antesDeSubs, (subsPuestos ? "    " : "● ") + "Sin subtítulos");
+            acciones.add(antesDeSubs, () -> {
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build());
+                subsElegidos = "";
+                mostrarRotulo("Sin subtítulos", "", 3000);
+            });
+        }
+        if (nombres.isEmpty()) {
+            mostrarRotulo("Idioma", "Este vídeo solo trae una voz y no tiene subtítulos.", 4000);
+            return;
+        }
+        idiomas = new AlertDialog.Builder(this)
+                .setTitle("Idioma y subtítulos")
+                .setItems(nombres.toArray(new String[0]), (d, which) -> {
+                    if (which >= 0 && which < acciones.size()) acciones.get(which).run();
+                })
+                .setNegativeButton("Cerrar", null)
+                .create();
+        idiomas.show();
     }
 
     @Override
@@ -666,10 +878,14 @@ public class PlayerActivity extends Activity {
         if (view == null) return;
         // En la ventanita no caben los controles ni los rótulos.
         view.setUseController(!enVentana);
+        if (botones != null) botones.setVisibility(enVentana ? View.GONE : View.VISIBLE);
         if (enVentana) {
             rotulo.setVisibility(View.GONE);
             view.hideController();
+            if (idiomas != null && idiomas.isShowing()) idiomas.dismiss();
         }
+        // La lista de la app vuelve a verse detrás de la ventanita para elegir otra cosa.
+        MainActivity.ejecutar("window.iptvNativoMinimizado && window.iptvNativoMinimizado(" + enVentana + ")");
     }
 
     @Override

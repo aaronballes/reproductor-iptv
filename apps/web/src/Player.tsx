@@ -15,11 +15,19 @@ interface NativeAudioTracks {
  */
 function preferNativeAudio(video: HTMLVideoElement) {
   const list = (video as HTMLVideoElement & { audioTracks?: NativeAudioTracks }).audioTracks;
-  if (!list || list.length < 2) return;
+  if (!list || list.length < 2) return null;
   let want = -1;
   for (let i = 0; i < list.length && want < 0; i++) if (trackMatches(list[i].language, list[i].label)) want = i;
-  if (want < 0) return;
-  for (let i = 0; i < list.length; i++) list[i].enabled = i === want;
+  const set = (n: number) => {
+    for (let i = 0; i < list.length; i++) list[i].enabled = i === n;
+  };
+  if (want >= 0) set(want);
+  let now = 0;
+  for (let i = 0; i < list.length; i++) if (list[i].enabled) now = i;
+  const tracks: AudioTrack[] = [];
+  for (let i = 0; i < list.length; i++) tracks.push({ index: i, lang: list[i].language || '', title: list[i].label || '', codec: '' });
+  // Para cambiarla luego con el mando o la lista de voces.
+  return { tracks, track: now, set };
 }
 
 /** Lo que la pantalla principal puede pedirle al reproductor (el mando en la tele). */
@@ -120,6 +128,9 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   // Al adelantar varias veces seguidas con el mando solo se pide al servidor el último salto.
   const pending = useRef<{ to: number; timer: number } | null>(null);
   const [, setTick] = useState(0);
+  // Voces que trae el propio vídeo (canales HLS, o el navegador de algunas teles) cuando el
+  // servidor no puede dar a elegir: así también se cambian en directo y sin ffmpeg.
+  const propias = useRef<{ tracks: AudioTrack[]; track: number; set: (i: number) => void } | null>(null);
   // Películas y capítulos: antes de empezar se pregunta qué voces traen.
   const isVod = (m: Media | null) => Boolean(m && m.kind === 'file' && !m.live);
   const remux = Boolean(vod && vod.media === media && remuxed(vod));
@@ -186,6 +197,16 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   };
   const changeVoice = (track: number) => {
     const v = vodRef.current;
+    const p = propias.current;
+    if ((!v || v.tracks.length < 2) && p && p.tracks[track]) {
+      if (track === p.track) return;
+      const tr = p.tracks[track];
+      setVoice(voiceOf(tr.lang, tr.title));
+      p.set(track);
+      p.track = track;
+      setTick((n) => n + 1);
+      return;
+    }
     if (!v || track === v.track || !v.tracks[track]) return;
     const tr = v.tracks[track];
     // Se recuerda el idioma para las siguientes películas y capítulos.
@@ -214,7 +235,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     time: now,
     duration: total,
     seek,
-    voices: () => ({ tracks: vodRef.current?.tracks ?? [], track: vodRef.current?.track ?? 0 }),
+    voices: () =>
+      vodRef.current && vodRef.current.tracks.length > 1
+        ? { tracks: vodRef.current.tracks, track: vodRef.current.track }
+        : propias.current
+          ? { tracks: propias.current.tracks, track: propias.current.track }
+          : { tracks: [], track: 0 },
     setVoice: changeVoice,
     subtitles: () => ({ subs: vodRef.current?.subs ?? [], sub: vodRef.current?.sub ?? -1 }),
     setSubtitles: changeSubs,
@@ -454,7 +480,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         video.src = src;
         const onError = () => fail('error del vídeo');
         const onMeta = () => {
-          preferNativeAudio(video);
+          propias.current = preferNativeAudio(video);
+          setTick((n) => n + 1);
           // Tras un corte se sigue donde se iba; al volver a la voz original (sin subtítulos),
           // en el punto en que se estaba.
           if (resumeAt > 0) video.currentTime = resumeAt;
@@ -474,10 +501,21 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
           else fail(`HLS: ${data.details}`);
         });
-        // Si el canal trae el audio en varios idiomas, se escoge el de la app.
+        // Si el canal trae el audio en varios idiomas, se escoge el de la app (y se puede cambiar).
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
           const i = data.audioTracks.findIndex((a) => trackMatches(a.lang, a.name));
           if (i >= 0 && i !== hls.audioTrack) hls.audioTrack = i;
+          propias.current =
+            data.audioTracks.length > 1
+              ? {
+                  tracks: data.audioTracks.map((a, n) => ({ index: n, lang: a.lang || '', title: a.name || '', codec: '' })),
+                  track: Math.max(0, i >= 0 ? i : hls.audioTrack),
+                  set: (n) => {
+                    hls.audioTrack = n;
+                  },
+                }
+              : null;
+          setTick((n) => n + 1);
         });
         hls.loadSource(src);
         hls.attachMedia(video);
@@ -487,7 +525,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         // Safari reproduce HLS de forma nativa.
         video.src = src;
         const onError = () => fail('error del vídeo');
-        const onMeta = () => preferNativeAudio(video);
+        const onMeta = () => {
+          propias.current = preferNativeAudio(video);
+          setTick((n) => n + 1);
+        };
         video.addEventListener('error', onError);
         video.addEventListener('loadedmetadata', onMeta);
         play();
@@ -514,6 +555,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     start();
 
     return () => {
+      propias.current = null;
       window.clearInterval(watchdog);
       window.clearTimeout(timer);
       window.clearTimeout(subTimer);
@@ -563,28 +605,30 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     };
   }, [blocked]);
 
+  // Voces para elegir: las que da el servidor (películas) o las del propio vídeo (directo).
+  const voces = vodDep && vodDep.tracks.length > 1 ? vodDep : media && propias.current && propias.current.tracks.length > 1 ? propias.current : null;
   return (
     <div className="player">
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv && !remux} playsInline tabIndex={-1} />
-      {!tv && vodDep && (vodDep.tracks.length > 1 || vodDep.subs.length > 0) && (
+      {!tv && (voces || (vodDep && vodDep.subs.length > 0)) && (
         <div className="vod-opts">
-          {vodDep.tracks.length > 1 && (
+          {voces && (
             <select
               className="voice"
               aria-label={t('Voz')}
               title={t('Voz')}
-              value={vodDep.track}
+              value={voces.track}
               onChange={(e) => changeVoice(Number(e.target.value))}
             >
-              {vodDep.tracks.map((tr) => (
+              {voces.tracks.map((tr) => (
                 <option key={tr.index} value={tr.index}>
                   {t('Voz: {name}', { name: voiceLabel(tr) })}
                 </option>
               ))}
             </select>
           )}
-          {vodDep.subs.length > 0 && (
+          {vodDep && vodDep.subs.length > 0 && (
             <select
               className="subs"
               aria-label={t('Subtítulos')}
