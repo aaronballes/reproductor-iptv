@@ -374,7 +374,8 @@ export function App() {
           onHome={toHome}
           onEnlace={() => setShowEnlace(true)}
           onLogout={logout}
-          dialogOpen={showEnlace}
+          dialogOpen={showEnlace || showAjustes}
+          onAjustes={() => setShowAjustes(true)}
           sueno={sueno}
           quedan={quedan}
           onSueno={cambiarSueno}
@@ -419,6 +420,7 @@ function Main({
   quedan,
   onSueno,
   onSuenoNativo,
+  onAjustes,
 }: {
   pedido: Pedido;
   /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
@@ -435,6 +437,8 @@ function Main({
   onSueno: () => void;
   /** Lo que dice el reproductor de Android del temporizador al cerrarse. */
   onSuenoNativo: (estado: string) => void;
+  /** Abre los ajustes de la app (desde los controles de la película en la tele). */
+  onAjustes: () => void;
 }) {
   const [showGuide, setShowGuide] = useState(false);
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
@@ -495,6 +499,44 @@ function Main({
     const t = setInterval(() => setSecond((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [watchingVod]);
+
+  // Tele: controles de la película o el capítulo. «ver» enseña la barra y el tiempo; «mando»
+  // además los botones (pausa, idioma, subtítulos, ajustes…), que se recorren con las flechas.
+  const [panel, setPanel] = useState<'no' | 'ver' | 'mando'>('no');
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  // Cada toque reinicia la cuenta para esconderlos; foco: botón al que llevar el foco.
+  const [toque, setToque] = useState<{ n: number; foco: string }>({ n: 0, foco: '' });
+  const [avisoPanel, setAvisoPanel] = useState('');
+  const verPanel = useCallback((modo: 'ver' | 'mando', foco = '') => {
+    setPanel((p) => (p === 'mando' && modo === 'ver' ? p : modo));
+    setToque((x) => ({ n: x.n + 1, foco }));
+  }, []);
+  const ocultarPanel = useCallback(() => {
+    setPanel('no');
+    setAvisoPanel('');
+    const a = document.activeElement as HTMLElement | null;
+    if (a && a.closest && a.closest('.vod-panel')) a.blur();
+  }, []);
+  useEffect(() => {
+    // Al empezar una película se enseñan un momento, para que se sepa que están.
+    if (watchingVod && tv && !nativo) verPanel('ver');
+    else ocultarPanel();
+  }, [watchingVod, current && current.id, tv, verPanel, ocultarPanel]);
+  useEffect(() => {
+    if (panel === 'no') return;
+    if (toque.foco) {
+      const el = document.querySelector<HTMLElement>(`.vod-panel ${toque.foco}`);
+      if (el) el.focus();
+    }
+    // Se esconden solos al rato, salvo con la película en pausa.
+    const timer = setTimeout(() => {
+      const v = document.querySelector('video');
+      if (v && v.paused) return;
+      ocultarPanel();
+    }, panel === 'mando' ? 8000 : 5000);
+    return () => clearTimeout(timer);
+  }, [panel, toque, ocultarPanel]);
 
   const guard = useCallback((err: unknown) => setError((err as Error).message), []);
 
@@ -800,7 +842,7 @@ function Main({
         reproducir(r);
       })
       .catch(() => {
-        setError(t('No se ha encontrado este vídeo en la lista. Pulsa «Actualizar lista» y vuelve a intentarlo.'));
+        setError(t('No se ha encontrado este vídeo en la lista. Vuelve a la lista, elígelo otra vez y, si sigue sin salir, cierra la app y ábrela de nuevo.'));
         setWatching(false);
       });
     // Solo al pedir ver algo; la lista y el punto de partida se leen en ese momento.
@@ -1072,28 +1114,34 @@ function Main({
         return;
       }
       if (watching && !dialog && current && !current.live) {
-        // Película o capítulo: ◀ ▶ retroceden y adelantan, OK pausa, ▼ cambia la voz
-        // (si trae varias), ▲ los subtítulos (si trae) y lo demás vuelve a la lista.
+        // Película o capítulo. Con los botones a la vista: las flechas van de uno a otro, OK pulsa
+        // y «atrás» los esconde. Sin ellos: ◀ ▶ retroceden y adelantan, OK pausa y los enseña,
+        // ▲ ▼ los enseñan y «atrás» vuelve a la lista.
         const video = document.querySelector('video');
         const p = player.current;
-        const voices = p ? p.voices() : { tracks: [], track: 0 };
-        const subs = p ? p.subtitles() : { subs: [], sub: -1 };
+        if (panelRef.current === 'mando') {
+          const caja = document.querySelector('.vod-panel');
+          if (isBack(e)) ocultarPanel();
+          else if (dir) {
+            if (caja) moveFocus(dir, caja);
+            verPanel('mando');
+          } else if (isOk(e)) {
+            const el = document.activeElement as HTMLElement | null;
+            if (el && caja && caja.contains(el)) el.click();
+            else verPanel('mando', '.vp-play');
+          } else return;
+          e.preventDefault();
+          return;
+        }
         if (p && (dir === 'left' || dir === 'right')) {
           p.seek(p.time() + (dir === 'left' ? -SEEK_STEP : SEEK_STEP));
-          setOsdTick((n) => n + 1);
-        } else if (p && dir === 'down' && voices.tracks.length > 1) {
-          p.setVoice((voices.track + 1) % voices.tracks.length);
-          setOsdTick((n) => n + 1);
-        } else if (p && dir === 'up' && subs.subs.length) {
-          // Sin subtítulos → los primeros → los siguientes… → otra vez sin subtítulos.
-          const at = subs.subs.findIndex((x) => x.index === subs.sub);
-          p.setSubtitles(at + 1 < subs.subs.length ? subs.subs[at + 1].index : -1);
-          setOsdTick((n) => n + 1);
+          verPanel('ver');
         } else if (video && isOk(e)) {
           if (video.paused) void video.play();
           else video.pause();
-          setOsdTick((n) => n + 1);
-        } else if (dir || isBack(e)) setWatching(false);
+          verPanel('mando', '.vp-play');
+        } else if (dir === 'down' || dir === 'up') verPanel('mando', dir === 'down' ? '.vp-voz' : '.vp-play');
+        else if (isBack(e)) setWatching(false);
         else return;
         e.preventDefault();
         return;
@@ -1153,7 +1201,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome, anterior, irAnterior]);
+  }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome, anterior, irAnterior, verPanel, ocultarPanel]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
   useEffect(() => {
@@ -1214,22 +1262,33 @@ function Main({
   const subs = video && player.current ? player.current.subtitles() : { subs: [], sub: -1 };
   const subNow = subs.subs.find((x) => x.index === subs.sub);
   const vocesDirecto = watching && current && current.live && player.current ? player.current.voices() : { tracks: [], track: 0 };
-  // Ayuda del rótulo de películas: qué hace cada flecha según lo que traiga.
-  const vodHelp = [
-    t('◀▶ retroceder o adelantar 10 s'),
-    t('OK pausa'),
-    voices.tracks.length > 1 ? t('▼ cambiar voz') : '',
-    subs.subs.length ? t('▲ subtítulos') : '',
-    voices.tracks.length > 1 && subs.subs.length
-      ? t('atrás volver a la lista')
-      : voices.tracks.length > 1
-        ? t('▲ volver a la lista')
-        : subs.subs.length
-          ? t('▼ volver a la lista')
-          : t('▲▼ volver a la lista'),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // Controles de la película en la tele: qué pasa con cada botón.
+  const tiempo = video && player.current ? player.current.time() : 0;
+  const duracion = video && player.current ? player.current.duration() : NaN;
+  const pct = isFinite(duracion) && duracion > 0 ? Math.min(100, Math.max(0, (tiempo / duracion) * 100)) : 0;
+  const tocarPanel = () => verPanel('mando');
+  const cambiarVozPanel = () => {
+    const p = player.current;
+    if (!p || voices.tracks.length < 2) {
+      setAvisoPanel(t('Esta película solo trae un idioma, o este aparato no deja cambiarlo.'));
+    } else {
+      p.setVoice((voices.track + 1) % voices.tracks.length);
+      setAvisoPanel('');
+    }
+    tocarPanel();
+  };
+  const cambiarSubsPanel = () => {
+    const p = player.current;
+    if (!p || !subs.subs.length) {
+      setAvisoPanel(t('Esta película no trae subtítulos.'));
+    } else {
+      // Sin subtítulos → los primeros → los siguientes… → otra vez sin subtítulos.
+      const at = subs.subs.findIndex((x) => x.index === subs.sub);
+      p.setSubtitles(at + 1 < subs.subs.length ? subs.subs[at + 1].index : -1);
+      setAvisoPanel('');
+    }
+    tocarPanel();
+  };
 
   return (
     <div className={`app${watching ? ' watching' : ''}${mini ? ' mini' : ''}${mini && (!current || nativo) ? ' vacio' : ''}`}>
@@ -1290,24 +1349,6 @@ function Main({
             {t('Guía')}
           </button>
         )}
-        <button
-          className="ghost"
-          title={t('Volver a descargar la lista del proveedor')}
-          onClick={() =>
-            api
-              .refresh()
-              .then(() => {
-                setOpen(null);
-                // Los números de canal pueden cambiar: la guía se vuelve a pedir.
-                setEpg({});
-                epgRequested.clear();
-                return loadCategories();
-              })
-              .catch(guard)
-          }
-        >
-          {t('Actualizar lista')}
-        </button>
         {!nativo && (
           <button
             className="ghost"
@@ -1487,27 +1528,74 @@ function Main({
             </span>
           </div>
         )}
-        {watching && !nativo && current && !current.live && !upNext && (
-          <div className="osd" key={`${current.id}-${osdTick}`}>
+        {watching && !nativo && current && !current.live && !upNext && panel !== 'no' && (
+          <div className={`osd vod-panel${panel === 'mando' ? ' activo' : ''}`} role="region" aria-label={t('Controles de la película')}>
             <strong>{current.name}</strong>
             {video && player.current && (
-              <span className="time">
-                {video.paused ? t('En pausa · ') : ''}
-                {clock(player.current.time())}
-                {isFinite(player.current.duration()) ? ` / ${clock(player.current.duration())}` : ''}
-              </span>
+              <div className="vp-tiempo">
+                <span className="time">
+                  {video.paused ? t('En pausa · ') : ''}
+                  {clock(tiempo)}
+                  {isFinite(duracion) ? ` / ${clock(duracion)}` : ''}
+                </span>
+                <span className="bar vp-bar">
+                  <span style={{ width: `${pct}%` }} />
+                </span>
+              </div>
             )}
-            {voices.tracks.length > 1 && (
-              <span className="time voice-now">
-                {t('Voz: {name}', { name: voiceLabel(voices.tracks[voices.track]) })}
-              </span>
+            <p className="vp-pistas">
+              {voices.tracks.length > 1 && (
+                <span className="voice-now">{t('Voz: {name}', { name: voiceLabel(voices.tracks[voices.track]) })}</span>
+              )}
+              {subs.subs.length > 0 && (
+                <span className="voice-now">
+                  {subNow ? t('Subtítulos: {name}', { name: subLabel(subNow) }) : t('Subtítulos: no')}
+                </span>
+              )}
+            </p>
+            {panel === 'mando' ? (
+              <div className="vp-botones">
+                <button className="vp-atras" onClick={() => { player.current?.seek(tiempo - SEEK_STEP); tocarPanel(); }}>
+                  {t('⏪ 10 s')}
+                </button>
+                <button
+                  className="vp-play"
+                  onClick={() => {
+                    if (video && video.paused) void video.play();
+                    else if (video) video.pause();
+                    tocarPanel();
+                  }}
+                >
+                  {video && video.paused ? t('▶ Seguir') : t('❚❚ Pausa')}
+                </button>
+                <button className="vp-adelante" onClick={() => { player.current?.seek(tiempo + SEEK_STEP); tocarPanel(); }}>
+                  {t('10 s ⏩')}
+                </button>
+                <button className="vp-voz" onClick={cambiarVozPanel}>
+                  {voices.tracks.length > 1
+                    ? t('Idioma: {name}', { name: voiceLabel(voices.tracks[voices.track]) })
+                    : t('Idioma')}
+                </button>
+                <button className="vp-subs" onClick={cambiarSubsPanel}>
+                  {subs.subs.length ? (subNow ? t('Subtítulos: {name}', { name: subLabel(subNow) }) : t('Subtítulos: no')) : t('Subtítulos')}
+                </button>
+                <button
+                  className="vp-ajustes"
+                  onClick={() => {
+                    ocultarPanel();
+                    onAjustes();
+                  }}
+                >
+                  {t('Ajustes')}
+                </button>
+                <button className="vp-volver" onClick={() => setWatching(false)}>
+                  {t('← Volver')}
+                </button>
+              </div>
+            ) : (
+              <span className="vp-ayuda">{t('OK pausa y más opciones · ◀▶ 10 s · ▼ idioma y subtítulos · Atrás volver a la lista')}</span>
             )}
-            {subs.subs.length > 0 && (
-              <span className="time voice-now">
-                {subNow ? t('Subtítulos: {name}', { name: subLabel(subNow) }) : t('Subtítulos: no')}
-              </span>
-            )}
-            <span>{vodHelp}</span>
+            {avisoPanel && panel === 'mando' && <p className="vp-aviso">{avisoPanel}</p>}
           </div>
         )}
 
