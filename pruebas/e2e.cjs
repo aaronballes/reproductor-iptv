@@ -1038,6 +1038,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: la versión para navegadores antiguos abre el inicio y carga la lista', await old.waitForSelector('.channels li', { timeout: 10000 }).then(() => true, () => false));
 
   // --- Idioma: la app siempre en español, sin selector; voz en español si el canal trae varias ---
+  await tvCtx.close();
   const idioma = await open(M3U, undefined, { serviceWorkers: 'block' });
   // Un aparato que eligió inglés con la versión anterior vuelve a verla en español.
   await idioma.evaluate(() => localStorage.setItem('iptv.lang', 'en'));
@@ -1059,7 +1060,73 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     route.fulfill({ response: await route.fetch({ url: route.request().url().replace(M3U, PROVEEDOR) }) }));
   await idioma.click('text=Canal HLS');
   check('voces: si un canal trae audio en varios idiomas, se escoge el español', (await plays(idioma)) && pistas.includes('es'));
+  const vozDirecto = await idioma.waitForSelector('.vod-opts select.voice', { timeout: 5000 }).then(() => true, () => false);
+  pistas.length = 0;
+  if (vozDirecto) await idioma.selectOption('.vod-opts select.voice', { index: 0 });
+  check('voces: en un canal en directo con varios idiomas se puede cambiar la voz',
+    vozDirecto && (await idioma.locator('.vod-opts select.voice option').count()) === 2
+    && (await idioma.waitForFunction(() => true).then(() => idioma.waitForTimeout(1500)).then(() => pistas.includes('en'))));
+  // En modo tele (mando): ▶ cambia la voz del canal.
+  await idioma.evaluate(() => localStorage.setItem('iptv.tv', '1'));
+  await idioma.reload();
+  await idioma.waitForSelector('.home-tile');
+  await idioma.keyboard.press('Enter');
+  await idioma.waitForSelector('.channels li');
+  await idioma.waitForTimeout(300);
+  await idioma.keyboard.press('Enter');
+  await plays(idioma);
+  await idioma.waitForTimeout(500);
+  const vozAntes = await idioma.evaluate(() => (document.querySelector('.osd') || {}).textContent || '');
+  pistas.length = 0;
+  await idioma.keyboard.press('ArrowRight');
+  await idioma.waitForTimeout(1500);
+  const vozDespues = await idioma.evaluate(() => (document.querySelector('.osd') || {}).textContent || '');
+  // Antes se eligió inglés (se recuerda): ▶ pasa a español.
+  if (!/Voz: Inglés/.test(vozAntes) || !/Voz: Español/.test(vozDespues)) console.log('voz en la tele:', JSON.stringify([vozAntes, vozDespues, pistas]));
+  check('tele: viendo un canal con varios idiomas, ▶ cambia la voz y el rótulo lo dice',
+    /Voz: Inglés/.test(vozAntes) && /▶ cambiar voz/.test(vozAntes) && /Voz: Español/.test(vozDespues) && pistas.includes('es')
+    && (await idioma.evaluate(() => document.querySelector('.app').classList.contains('watching'))));
   await idioma.close();
+
+  // --- Ver en la tele: se elige en el móvil y lo pone la tele (las dos con el mismo enlace) ---
+  const VIDAA_UA = 'Mozilla/5.0 (Linux; VIDAA 7.0; Hisense SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0 Safari/537.36';
+  const sala = await open(M3U, { width: 1280, height: 720 }, { userAgent: VIDAA_UA });
+  await sala.evaluate(() => localStorage.setItem('iptv.tv', '1'));
+  await sala.reload();
+  await sala.waitForSelector('.home-tile');
+  const mandoMovil = await open(M3U, { width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+  await entrar(mandoMovil);
+  // Puede que aún salga alguna tele de otra prueba (se olvidan a los 15 s): entonces es una lista.
+  const ofreceSala = () => mandoMovil.waitForFunction(() => {
+    const b = document.querySelector('header .ver-tele-btn');
+    const sel = document.querySelector('header select.ver-tele-sel');
+    return (b && /Ver en «Tele Hisense»/.test(b.textContent)) || (sel && /Tele Hisense/.test(sel.textContent));
+  }, null, { timeout: 15000 }).then(() => true, () => false);
+  const botonTele = await ofreceSala();
+  check('ver en la tele: el móvil ve la tele abierta y ofrece verlo en «Tele Hisense»', botonTele);
+  if (await mandoMovil.locator('header .ver-tele-btn').count()) await mandoMovil.click('header .ver-tele-btn');
+  else if (botonTele) await mandoMovil.selectOption('header select.ver-tele-sel', { label: 'Tele Hisense' });
+  await mandoMovil.click('.channels >> text=Canal TS');
+  const enSala = await sala.waitForFunction(() => {
+    const now = document.querySelector('header .now');
+    return document.querySelector('.app.watching') && now && /Canal TS/.test(now.textContent);
+  }, null, { timeout: 10000 }).then(() => true, () => false);
+  check('ver en la tele: al elegir un canal en el móvil, la tele lo pone a pantalla completa', enSala && (await plays(sala)));
+  check('ver en la tele: el móvil no lo reproduce (una sola conexión) y dice dónde se ve',
+    (await mandoMovil.locator('video').count()) === 0 && /Se está viendo en «Tele Hisense»/.test(await mandoMovil.textContent('.mando-tele')));
+  await mandoMovil.click('.channels >> text=Canal HLS');
+  check('ver en la tele: lo siguiente que se elige también va a la tele',
+    await sala.waitForFunction(() => /Canal HLS/.test((document.querySelector('header .now') || {}).textContent || ''), null, { timeout: 10000 }).then(() => true, () => false));
+  await mandoMovil.click('.mando-tele >> text=Dejar de mandar y verlo aquí');
+  check('ver en la tele: «Dejar de mandar» vuelve a ver en el móvil', await plays(mandoMovil));
+  const malo = await mandoMovil.evaluate(async () => {
+    const r = await fetch('/api/mando?tele=abcdefgh', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ media: { id: '1', name: 'x', kind: 'file', src: 'http://otra-web.example/v.mp4', live: false } }) });
+    return r.status;
+  });
+  check('ver en la tele: no se puede mandar a la tele una dirección de fuera de la app', malo === 400);
+  await mandoMovil.close();
+  await sala.close();
   const entrada = await open(XTREAM);
   await entrada.waitForSelector('.home-tile');
   check('idioma: la pantalla de inicio no tiene selector de idioma',
@@ -1355,6 +1422,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     check('compartir en la wifi: desde el otro aparato no se pueden cambiar los datos del proveedor',
       (await api('/api/settings/source', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"host":"http://otro"}' })).estado === 403
       && (await api('/api/settings/source')).estado === 403);
+    // «Ver en la tele» por la wifi: la tele (navegador) se apunta y el móvil le manda un canal.
+    const espera = await api('/api/mando/espera?tele=teleprueba1&nombre=Tele%20Hisense');
+    const listaTeles = JSON.parse((await api('/api/mando/teles')).texto).teles || [];
+    const orden = { media: { id: uno.id, name: uno.name, kind: uno.kind, src: `/api/stream/${encodeURIComponent(uno.id)}`, live: true } };
+    const mandada = await api('/api/mando?tele=teleprueba1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(orden) });
+    const recibida = JSON.parse((await api('/api/mando/espera?tele=teleprueba1&nombre=Tele%20Hisense')).texto).orden;
+    const aNadie = await api('/api/mando?tele=noexistente', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(orden) });
+    check('compartir en la wifi: «Ver en la tele» apunta la tele, le manda el canal y avisa si la tele no está',
+      espera.estado === 200 && listaTeles.some((x) => x.id === 'teleprueba1' && x.nombre === 'Tele Hisense')
+      && mandada.estado === 200 && recibida && recibida.media.name === 'Canal Uno HD' && aNadie.estado === 404);
     const conHost = (host) => new Promise((ok) => {
       http.get({ host: '127.0.0.1', port: Number(process.env.WIFI_PUERTO), path: '/', headers: { host } }, (r) => { r.resume(); ok(r.statusCode); })
         .on('error', () => ok(0));

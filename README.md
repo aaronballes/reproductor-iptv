@@ -151,7 +151,9 @@ antes hasta dos días después.
 | Atrás | Pantalla completa | Volver a la lista |
 
 Viendo una película o un capítulo: ◀ ▶ retroceden y adelantan 10 segundos, OK pausa y
-reanuda, y ▲ ▼ o Atrás vuelven a la lista. En una serie, Atrás vuelve de los capítulos a la
+reanuda, ▼ cambia la voz y ▲ los subtítulos (si los trae), y Atrás vuelve a la lista. Viendo un
+canal en directo que trae varios idiomas, ▶ cambia la voz. En la app de Fire TV, ▼ (películas),
+OK (directo) o el botón ≡ del mando abren la lista de idioma y subtítulos. En una serie, Atrás vuelve de los capítulos a la
 lista de series.
 
 ### Sin servidor: «Compartir en la wifi» desde la app de Android
@@ -169,6 +171,19 @@ casa, pide el PIN la primera vez y, desde el otro aparato, no se pueden cambiar 
 proveedor. Sigue funcionando con la app cerrada mientras el aparato esté encendido y en la wifi
 (Android enseña un aviso mientras tanto). Cada vídeo usa una conexión de la cuenta del proveedor:
 si solo permite una, no se pueden ver dos cosas a la vez.
+
+### Ver en la tele: elegir en el móvil y que lo ponga la tele
+
+Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace**, arriba
+en el móvil sale **📺 Ver en «…»**. Al pulsarlo, lo que se elija en el móvil se pone en la tele y
+el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor). **Dejar de mandar
+y verlo aquí** vuelve a ver en el móvil.
+
+- Con el servidor (ordenador, Raspberry o Tailscale): la tele y el móvil con el enlace de siempre.
+- Con la app de Fire TV: enciende **Compartir en la wifi** en el Fire TV y abre en el móvil la
+  dirección que sale (o escanea el QR). El Fire TV lo pone al momento, aunque esté viendo otra cosa.
+- Con una tele que solo tiene navegador (Hisense VIDAA): ábrela con la dirección de
+  «Compartir en la wifi» del Fire TV o del móvil, y elige desde el móvil.
 
 ### Películas y series
 

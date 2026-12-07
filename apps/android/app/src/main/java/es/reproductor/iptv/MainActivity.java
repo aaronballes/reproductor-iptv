@@ -25,6 +25,8 @@ import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
+
 /**
  * Pantalla principal: la misma interfaz que la web, guardada dentro de la app.
  * La página no tiene servidor: lo que necesita del proveedor lo pide a /nativo/get,
@@ -34,6 +36,9 @@ public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     private static final int REPRODUCTOR = 1;
     private static final int ARCHIVO = 2;
+
+    /** La pantalla principal abierta ahora (el reproductor le avisa al pasar a la ventanita). */
+    private static WeakReference<MainActivity> abierta = new WeakReference<>(null);
 
     private WebView web;
     private WebViewAssetLoader assets;
@@ -62,6 +67,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        abierta = new WeakReference<>(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
@@ -176,12 +182,46 @@ public class MainActivity extends Activity {
             return Compartir.estado(MainActivity.this);
         }
 
+        /** «Ver en la tele»: teles con la app abierta desde «Compartir en la wifi» (JSON {teles}). */
+        @JavascriptInterface
+        public String mandoTeles() {
+            return Mando.teles();
+        }
+
+        /** Manda a una tele lo que tiene que poner (JSON {media}). false si ya no está abierta. */
+        @JavascriptInterface
+        public boolean mandoMandar(String tele, String orden) {
+            return Mando.mandar(tele, orden);
+        }
+
+        /**
+         * Este aparato (una tele) recibe lo que le manden desde el móvil por «Compartir en la wifi»,
+         * también con el vídeo a pantalla completa. Con el nombre vacío deja de recibirlo.
+         */
+        @JavascriptInterface
+        public void mandoSoyTele(String nombre) {
+            if (nombre == null || nombre.isEmpty()) {
+                Mando.soyTele("", null);
+                return;
+            }
+            Mando.soyTele(nombre, orden -> ejecutar("window.iptvOrden && window.iptvOrden(" + JSONObject.quote(orden) + ")"));
+        }
+
         /** PIN nuevo: los aparatos que ya habían entrado tendrán que escribirlo. */
         @JavascriptInterface
         public String nuevoPin() {
             Compartir.nuevoPin(MainActivity.this);
             return Compartir.estado(MainActivity.this);
         }
+    }
+
+    /** Ejecuta algo en la página de la pantalla principal, si está abierta (desde cualquier hilo). */
+    static void ejecutar(String js) {
+        MainActivity m = abierta.get();
+        if (m == null || m.isDestroyed()) return;
+        m.runOnUiThread(() -> {
+            if (!m.isDestroyed()) m.web.evaluateJavascript(js, null);
+        });
     }
 
     @Override
@@ -237,6 +277,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (abierta.get() == this) {
+            abierta = new WeakReference<>(null);
+            Mando.soyTele("", null);
+        }
         web.destroy();
         super.onDestroy();
     }

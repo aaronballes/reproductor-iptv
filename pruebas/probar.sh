@@ -20,7 +20,7 @@ env -u IPTV_XTREAM_HOST -u ADMIN_PASSWORD -u APP_PASSWORD DATA_DIR="$tmp/b" PORT
 # «Compartir en la wifi»: el servidor de la app de Android (Java normal, sin Android), si hay Java.
 puertos="4010 3100 3101"
 if command -v javac >/dev/null 2>&1; then
-  javac -nowarn -d "$tmp/java" apps/android/app/src/main/java/es/reproductor/iptv/ServidorWifi.java pruebas/PruebaWifi.java 2>/dev/null
+  javac -nowarn -d "$tmp/java" apps/android/app/src/main/java/es/reproductor/iptv/ServidorWifi.java apps/android/app/src/main/java/es/reproductor/iptv/Mando.java pruebas/PruebaWifi.java 2>/dev/null
   export WIFI_PUERTO=3102 WIFI_MOTOR=3199 WIFI_PIN=2468
   java -cp "$tmp/java" es.reproductor.iptv.PruebaWifi "$WIFI_PUERTO" apps/web/dist "http://127.0.0.1:$WIFI_MOTOR/" "$WIFI_PIN" \
     >"$tmp/wifi.log" 2>&1 & pids+=($!)

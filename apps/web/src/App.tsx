@@ -13,7 +13,7 @@ import { Enlace, Home } from './Home';
 import { channelStep, detectTv, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
-import { getSubLang, getVoice, t, voiceLabel } from './i18n';
+import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
 import { Clock, leer, Logo, Marca, Watched, type Progress } from './comun';
@@ -23,6 +23,7 @@ import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfi
 import { ajustes } from './ajustes';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
+import { mandar, useTeleEscucha, useTeles } from './mando';
 import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
 const FAVS = '★ Favoritos';
@@ -104,6 +105,12 @@ const inicioDe = (ch: Channel): Inicio => (ch.section === 'live' ? { play: chann
 
 /** Sección de algo visto antes: canal, película o capítulo ("serie/capítulo"). */
 const seccionDe = (m: Media): Section => (m.id.indexOf('/') >= 0 ? 'series' : m.live ? 'live' : 'movie');
+
+/** Nombre de una tele para el móvil: si hay dos iguales, se numeran. */
+const nombreTeleDe = (x: { id: string; nombre: string }, todas: { id: string; nombre: string }[]) => {
+  const iguales = todas.filter((y) => y.nombre === x.nombre);
+  return iguales.length < 2 ? x.nombre : `${x.nombre} ${iguales.indexOf(x) + 1}`;
+};
 
 /** Volver a ver algo de «Seguir viendo»: un capítulo abre también su serie. */
 const inicioDeMedia = (m: Media): Inicio => {
@@ -258,6 +265,14 @@ export function App() {
     setPedido({ n: 1, section: 'live', inicio: { play: ultimo } });
     setScreen('main');
   }, [dentro, session, perfil]);
+
+  // «Ver en la tele»: en modo tele, lo que se elige en el móvil se pone aquí.
+  const listaParaVer = dentro && session !== undefined && perfil !== null && Boolean(nombreDe(perfil));
+  useTeleEscucha(tv && listaParaVer, (o) => {
+    setDormido(false);
+    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: inicioDeMedia(o.media) }));
+    setScreen('main');
+  });
 
   useEffect(() => {
     migrateStorage();
@@ -638,6 +653,26 @@ function Main({
     dejarDeEnviar();
   };
 
+  // «Ver en la tele»: teles con la app abierta (en el mismo servidor o en «Compartir en la wifi»).
+  // Con una elegida, lo que se elige aquí se pone allí y aquí no se reproduce nada.
+  const teles = useTeles(!tv);
+  const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
+  const mandado = useRef('');
+  const verEnTele = (id: string) => {
+    const tele = teles.find((x) => x.id === id);
+    if (!tele) return;
+    mandado.current = '';
+    setWatching(false);
+    setDestino({ id: tele.id, nombre: nombreTeleDe(tele, teles) });
+  };
+  useEffect(() => {
+    if (!destino || !current) return;
+    const k = destino.id + current.id + current.src;
+    if (mandado.current === k) return;
+    mandado.current = k;
+    mandar(destino.id, current).catch((e: Error) => setAvisoTele(e.message));
+  }, [destino, current]);
+
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
   useEffect(() => {
     setUpNext(null);
@@ -712,6 +747,11 @@ function Main({
   const play = (m: Media) => {
     probados.current.clear();
     setCambio('');
+    // Mandando a otra tele: aquí solo se apunta (se manda al cambiar lo que se ve).
+    if (destino) {
+      setCurrent(m);
+      return;
+    }
     // Lo que ya se está viendo (en el mini reproductor, por ejemplo) no se vuelve a abrir.
     if (!nativo && current && current.id === m.id && current.src === m.src) {
       if (tv) setWatching(true);
@@ -770,8 +810,13 @@ function Main({
   // Al volver del reproductor de Android: se apunta por dónde iba y qué se estaba viendo.
   const onNativeClose = useRef<(c: Cierre) => void>(() => {});
   onNativeClose.current = (c: Cierre) => {
-    if (c.temporizador) onSuenoNativo(c.temporizador);
+    // Voz o subtítulos cambiados en el reproductor: se recuerdan para la próxima vez.
+    if (c.voz) setVoice(c.voz);
+    if (c.subtitulos !== undefined) setSubLang(c.subtitulos);
     for (const p of c.progress) saveProgress(p.id, { t: Math.floor(p.t), d: Math.floor(p.d), done: p.done });
+    // Se cerró porque ya se está abriendo otra cosa: no se vuelve a la lista.
+    if (c.reemplazado) return;
+    if (c.temporizador) onSuenoNativo(c.temporizador);
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
       const ch = items.find((x) => x.id === c.last);
@@ -787,6 +832,16 @@ function Main({
     setWatching(false);
   };
   useEffect(() => (nativo ? alCerrar((c) => onNativeClose.current(c)) : undefined), []);
+  // Móvil: el reproductor de Android pasa a la ventanita y se vuelve a la lista para elegir otra cosa.
+  useEffect(() => {
+    if (!nativo) return;
+    window.iptvNativoMinimizado = (enVentana) => {
+      if (enVentana) setWatching(false);
+    };
+    return () => {
+      window.iptvNativoMinimizado = undefined;
+    };
+  }, []);
 
   // Cuenta atrás del siguiente capítulo.
   useEffect(() => {
@@ -1044,8 +1099,14 @@ function Main({
         return;
       }
       if (watching && !dialog) {
+        // En directo: ▶ cambia la voz si el canal trae varias.
+        const p = player.current;
+        const voces = p ? p.voices() : { tracks: [], track: 0 };
         if (dir === 'up' || dir === 'down' || step) zap(step || (dir === 'up' ? -1 : 1));
-        else if ((dir === 'left' || esCanalAnterior(e)) && anterior) irAnterior();
+        else if (dir === 'right' && p && voces.tracks.length > 1) {
+          p.setVoice((voces.track + 1) % voces.tracks.length);
+          setOsdTick((n) => n + 1);
+        } else if ((dir === 'left' || esCanalAnterior(e)) && anterior) irAnterior();
         else if (dir || isOk(e) || isBack(e)) {
           flushPending();
           setWatching(false);
@@ -1152,6 +1213,7 @@ function Main({
   const voices = video && player.current ? player.current.voices() : { tracks: [], track: 0 };
   const subs = video && player.current ? player.current.subtitles() : { subs: [], sub: -1 };
   const subNow = subs.subs.find((x) => x.index === subs.sub);
+  const vocesDirecto = watching && current && current.live && player.current ? player.current.voices() : { tracks: [], track: 0 };
   // Ayuda del rótulo de películas: qué hace cada flecha según lo que traiga.
   const vodHelp = [
     t('◀▶ retroceder o adelantar 10 s'),
@@ -1189,10 +1251,30 @@ function Main({
             {t('Instalar app')}
           </button>
         )}
-        {cast.disponible && current && !enTele && (
+        {cast.disponible && current && !enTele && !destino && (
           <button className="ghost enviar-btn" title={t('Ver esto en una tele con Chromecast o Google TV')} onClick={enviarTele}>
             {t('Enviar a la tele')}
           </button>
+        )}
+        {!tv && !destino && teles.length === 1 && (
+          <button className="ghost ver-tele-btn" title={t('Lo que elijas aquí se pondrá en esa tele')} onClick={() => verEnTele(teles[0].id)}>
+            {t('📺 Ver en «{tele}»', { tele: teles[0].nombre })}
+          </button>
+        )}
+        {!tv && !destino && teles.length > 1 && (
+          <select
+            className="ver-tele-sel"
+            aria-label={t('Ver en la tele')}
+            value=""
+            onChange={(e) => verEnTele(e.target.value)}
+          >
+            <option value="">{t('📺 Ver en la tele…')}</option>
+            {teles.map((x) => (
+              <option key={x.id} value={x.id}>
+                {nombreTeleDe(x, teles)}
+              </option>
+            ))}
+          </select>
         )}
         {liveCurrent && anterior && !nativo && (
           <button
@@ -1257,7 +1339,27 @@ function Main({
       </header>
 
       <main>
-        {nativo ? (
+        {destino ? (
+          <div className="player en-tele mando-tele" role="region" aria-label={t('Viendo en otra tele')}>
+            <div className="nativo-card">
+              <span className="nativo-label">{t('Se está viendo en «{tele}»', { tele: destino.nombre })}</span>
+              <strong className="nativo-name">{current ? current.name : t('Elige algo en la lista')}</strong>
+              <p className="nativo-hint">{t('Lo que elijas en la lista se pondrá en la tele.')}</p>
+              <div className="en-tele-botones">
+                <button
+                  className="ghost"
+                  onClick={() => {
+                    setDestino(null);
+                    setAvisoTele('');
+                  }}
+                >
+                  {t('Dejar de mandar y verlo aquí')}
+                </button>
+              </div>
+              {avisoTele && <p className="error">{avisoTele}</p>}
+            </div>
+          </div>
+        ) : nativo ? (
           <div className="player nativo-info">
             {watching ? (
               <p className="player-msg">{t('Abriendo el reproductor…')}</p>
@@ -1357,7 +1459,7 @@ function Main({
           </div>
         )}
         {watching && !nativo && current && current.live && (
-          <div className="osd" key={pending ? pending.id : current.id}>
+          <div className="osd" key={`${pending ? pending.id : current.id}-${osdTick}`}>
             <strong>{pending ? pending.name : current.name}</strong>
             {air.live && (
               <p className="osd-prog">
@@ -1372,10 +1474,16 @@ function Main({
                 <b>{t('Después')}</b> {hhmm(air.next.start)} {air.next.title}
               </p>
             )}
+            {vocesDirecto.tracks.length > 1 && (
+              <span className="time voice-now">
+                {t('Voz: {name}', { name: voiceLabel(vocesDirecto.tracks[vocesDirecto.track]) })}
+              </span>
+            )}
             <span>
               {anterior
                 ? t('▲▼ cambiar de canal · ◀ volver a {name} · 0-9 ir a un número · OK lista de canales', { name: anterior.name })
                 : t('▲▼ cambiar de canal · 0-9 ir a un número · OK lista de canales')}
+              {vocesDirecto.tracks.length > 1 ? t(' · ▶ cambiar voz') : ''}
             </span>
           </div>
         )}

@@ -309,6 +309,8 @@ final class ServidorWifi {
             json(out, 200, "{\"ok\":true}");
         } else if (ruta.equals("/api/login") || ruta.startsWith("/api/users") || ruta.startsWith("/api/settings")) {
             json(out, 403, error(SOLO_EN_LA_APP));
+        } else if (ruta.startsWith("/api/mando")) {
+            mando(p, out);
         } else if (ruta.startsWith("/api/subs/")) {
             json(out, 404, error("Subtítulos no encontrados"));
         } else if (ruta.equals("/api/proxy")) {
@@ -322,6 +324,29 @@ final class ServidorWifi {
             String r = ruta + (p.consulta.isEmpty() ? "" : "?" + p.consulta);
             Respuesta res = motor.llamar(p.metodo, r, p.cuerpo);
             json(out, res.estado, res.cuerpo);
+        }
+    }
+
+    // ---------- Ver en la tele ----------
+
+    /** «Ver en la tele»: las teles abiertas desde aquí se apuntan y el móvil les manda qué poner (Mando). */
+    private void mando(Peticion p, OutputStream out) throws IOException {
+        String tele = p.param("tele");
+        if (p.ruta.equals("/api/mando/teles") && "GET".equals(p.metodo)) {
+            json(out, 200, Mando.teles());
+        } else if (p.ruta.equals("/api/mando/espera") && "GET".equals(p.metodo)) {
+            if (!Mando.idValido(tele)) json(out, 400, error("Tele no válida"));
+            else json(out, 200, Mando.esperar(tele, p.param("nombre")));
+        } else if (p.ruta.equals("/api/mando") && "POST".equals(p.metodo)) {
+            if (!Mando.idValido(tele) || p.cuerpo == null) {
+                json(out, 400, error("No se ha podido mandar a la tele. Vuelve a elegirlo."));
+            } else if (!Mando.mandar(tele, p.cuerpo)) {
+                json(out, 404, error("Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo."));
+            } else {
+                json(out, 200, "{\"ok\":true}");
+            }
+        } else {
+            json(out, 404, error("No encontrado"));
         }
     }
 
