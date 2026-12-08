@@ -19,6 +19,14 @@ interface Registro extends Tele {
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
 const SRC = /^\/api\/(stream|series)\/[^\s"<>\\]{1,400}$/;
 const KINDS = ['hls', 'mpegts', 'file'];
+/** Idioma de voz o subtítulos elegido en la ficha ('es', 'spa', 'sí'…; '' sin subtítulos). */
+const IDIOMA = /^(?:[a-z0-9-]{0,12}|sí)$/;
+
+type OrdenValida = {
+  media: { id: string; name: string; kind: string; src: string; live: boolean; logo?: string };
+  voz?: string;
+  subtitulos?: string;
+};
 
 export const idValido = (id: unknown): id is string => typeof id === 'string' && ID.test(id);
 
@@ -30,7 +38,7 @@ export const nombreValido = (n: unknown) =>
  * Lo que se manda a la tele, ya comprobado: algo de la propia app y nada más (ni direcciones de
  * fuera ni campos de sobra). null si no vale.
  */
-export function ordenValida(o: unknown): { media: { id: string; name: string; kind: string; src: string; live: boolean; logo?: string } } | null {
+export function ordenValida(o: unknown): OrdenValida | null {
   const m = o && typeof o === 'object' ? (o as { media?: unknown }).media : null;
   if (!m || typeof m !== 'object') return null;
   const x = m as Record<string, unknown>;
@@ -46,7 +54,11 @@ export function ordenValida(o: unknown): { media: { id: string; name: string; ki
     live: Boolean(x.live),
   };
   if (typeof x.logo === 'string' && /^https?:\/\//.test(x.logo) && x.logo.length < 500) media.logo = x.logo;
-  return { media };
+  const orden: OrdenValida = { media };
+  const y = o as { voz?: unknown; subtitulos?: unknown };
+  if (typeof y.voz === 'string' && y.voz && IDIOMA.test(y.voz)) orden.voz = y.voz;
+  if (typeof y.subtitulos === 'string' && IDIOMA.test(y.subtitulos)) orden.subtitulos = y.subtitulos;
+  return orden;
 }
 
 /** Buzón de las teles (en memoria: si se reinicia el servidor, las teles vuelven a apuntarse solas). */

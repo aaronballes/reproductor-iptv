@@ -17,7 +17,13 @@ export interface Tele {
 
 export interface Orden {
   media: Media;
+  /** Idioma elegido en la ficha del móvil: voz ('es', 'en'…) y subtítulos ('' sin subtítulos). */
+  voz?: string;
+  subtitulos?: string;
 }
+
+/** Idioma de voz o de subtítulos tal como se guarda ('es', 'spa', 'sí'…; '' sin subtítulos). */
+export const IDIOMA = /^(?:[a-z0-9-]{0,12}|sí)$/;
 
 declare global {
   interface Window {
@@ -38,7 +44,11 @@ export function leerOrden(o: unknown): Orden | null {
   if (m.kind !== 'hls' && m.kind !== 'mpegts' && m.kind !== 'file') return null;
   const media: Media = { id: m.id, name: m.name, kind: m.kind, src: m.src, live: Boolean(m.live) };
   if (typeof m.logo === 'string') media.logo = m.logo;
-  return { media };
+  const orden: Orden = { media };
+  const x = o as { voz?: unknown; subtitulos?: unknown };
+  if (typeof x.voz === 'string' && x.voz && IDIOMA.test(x.voz)) orden.voz = x.voz;
+  if (typeof x.subtitulos === 'string' && IDIOMA.test(x.subtitulos)) orden.subtitulos = x.subtitulos;
+  return orden;
 }
 
 /** Número de esta tele: se inventa la primera vez y se guarda en el aparato. */
@@ -95,10 +105,15 @@ export async function teles(): Promise<Tele[]> {
     : [];
 }
 
-/** Manda a una tele lo que tiene que poner. */
-export async function mandar(tele: string, media: Media): Promise<void> {
+/** Manda a una tele lo que tiene que poner (y, si se eligió en la ficha, en qué idioma). */
+export async function mandar(tele: string, media: Media, idioma?: { voz: string; subtitulos: string } | null): Promise<void> {
+  // media va primero: la parte de Android comprueba que la orden empieza por él.
   const orden: Orden = { media: { id: media.id, name: media.name, kind: media.kind, src: media.src, live: media.live } };
   if (media.logo) orden.media.logo = media.logo;
+  if (idioma) {
+    orden.voz = idioma.voz;
+    orden.subtitulos = idioma.subtitulos;
+  }
   if (nativo) {
     const p = puente();
     if (!p || !p.mandoMandar!(tele, JSON.stringify(orden))) {

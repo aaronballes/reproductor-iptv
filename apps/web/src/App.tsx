@@ -270,6 +270,9 @@ export function App() {
   const listaParaVer = dentro && session !== undefined && perfil !== null && Boolean(nombreDe(perfil));
   useTeleEscucha(tv && listaParaVer, (o) => {
     setDormido(false);
+    // Idioma elegido en la ficha del móvil: se guarda aquí antes de abrir el vídeo.
+    if (o.voz) setVoice(o.voz);
+    if (o.subtitulos !== undefined) setSubLang(o.subtitulos);
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: inicioDeMedia(o.media) }));
     setScreen('main');
   });
@@ -741,6 +744,9 @@ function Main({
   const teles = useTeles(!tv);
   const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
   const mandado = useRef('');
+  // Idioma que se ha tocado en la ficha abierta: va con lo que se mande a la tele desde ella.
+  const idiomaFicha = useRef<{ voz: string; subtitulos: string } | null>(null);
+  const idiomaTele = useRef<{ voz: string; subtitulos: string } | null>(null);
   const verEnTele = (id: string) => {
     const tele = teles.find((x) => x.id === id);
     if (!tele) return;
@@ -753,13 +759,18 @@ function Main({
     const k = destino.id + current.id + current.src;
     if (mandado.current === k) return;
     mandado.current = k;
-    mandar(destino.id, current).catch((e: Error) => setAvisoTele(e.message));
+    const idioma = idiomaTele.current;
+    idiomaTele.current = null;
+    mandar(destino.id, current, idioma).catch((e: Error) => setAvisoTele(e.message));
   }, [destino, current]);
 
   /** Botón «Ver» de la ficha; con `tele`, primero se elige esa tele para que lo ponga ella. */
   const verFicha = (f: Channel, desdeElPrincipio: boolean, tele?: string) => {
     setFicha(null);
     if (tele) verEnTele(tele);
+    // Con la tele elegida, el idioma de la ficha viaja con la orden (la tele lo apunta como suyo).
+    if (destino || tele) idiomaTele.current = idiomaFicha.current;
+    idiomaFicha.current = null;
     // Serie: se abren sus capítulos (con la tele elegida, el capítulo que se toque va allí).
     if (f.section === 'series') {
       openSeries(f);
@@ -1972,8 +1983,15 @@ function Main({
           onFav={() => toggleFav(ficha.id)}
           despues={despues.includes(ficha.id)}
           onDespues={() => toggleDespues(ficha.id)}
-          onClose={() => setFicha(null)}
+          onClose={() => {
+            idiomaFicha.current = null;
+            setFicha(null);
+          }}
           onVer={(desdeElPrincipio) => verFicha(ficha, desdeElPrincipio)}
+          audioSrc={ficha.section === 'movie' ? channelMedia(ficha).src : undefined}
+          onIdioma={(voz, subtitulos) => {
+            idiomaFicha.current = { voz, subtitulos };
+          }}
         >
           {/* «Ver en la tele» también desde la ficha: se elige la tele y se pone allí. */}
           {!tv && !destino &&

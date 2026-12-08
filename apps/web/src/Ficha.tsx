@@ -4,7 +4,20 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Ficha as Datos } from './api';
 import { Logo, type Progress } from './comun';
-import { t } from './i18n';
+import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
+
+interface Opcion {
+  id: string;
+  name: string;
+}
+
+const todos = (): Opcion[] => IDIOMAS.map((x) => ({ id: x.id, name: t(x.name) }));
+const nombreIdioma = (id: string) => {
+  const x = IDIOMAS.find((i) => i.id === id);
+  return x ? t(x.name) : id;
+};
+/** Sin repetir idioma (Castellano y Latino son los dos «es»: vale el primero). */
+const unicos = (l: Opcion[]) => l.filter((x, i) => x.id && l.findIndex((y) => y.id === x.id) === i);
 
 /** «1 h 52 min» o «45 min». */
 export const duracion = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
@@ -25,6 +38,8 @@ export function Ficha({
   onDespues,
   onVer,
   onClose,
+  audioSrc,
+  onIdioma,
   children,
 }: {
   item: Channel;
@@ -38,6 +53,10 @@ export function Ficha({
   /** Película: ponerla (desde el principio o donde se dejó). Serie: abrir sus capítulos. */
   onVer: (desdeElPrincipio: boolean) => void;
   onClose: () => void;
+  /** Película: dirección en la app, para mirar qué voces y subtítulos trae al abrir «Idioma». */
+  audioSrc?: string;
+  /** Se ha elegido voz o subtítulos aquí (ya quedan guardados en este aparato). */
+  onIdioma?: (voz: string, subtitulos: string) => void;
   /** Botones de más, tras «Ver» (ver en la tele…). */
   children?: ReactNode;
 }) {
@@ -46,6 +65,52 @@ export function Ficha({
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState('');
   const serie = item.section === 'series';
+  // «Idioma»: voz y subtítulos con los que se pondrá (aquí o en la tele a la que se mande).
+  const [voz, setVoz] = useState(getVoice);
+  const [subs, setSubs] = useState(getSubLang);
+  const [idioma, setIdioma] = useState<{ voces: Opcion[]; subs: Opcion[]; aviso: string; mirando: boolean } | null>(null);
+  const vozElegida = useRef<HTMLButtonElement>(null);
+  const abierto = Boolean(idioma);
+  useEffect(() => {
+    if (abierto) vozElegida.current?.focus();
+  }, [abierto]);
+  const abrirIdioma = () => {
+    if (idioma) {
+      setIdioma(null);
+      return;
+    }
+    if (!audioSrc) {
+      setIdioma({ voces: todos(), subs: todos(), aviso: t('Se pondrá en el idioma elegido en los capítulos que lo traigan.'), mirando: false });
+      return;
+    }
+    setIdioma({ voces: todos(), subs: todos(), aviso: '', mirando: true });
+    // Solo al pulsar «Idioma»: así no se gasta la conexión con el proveedor sin necesidad.
+    api
+      .audio(audioSrc)
+      .then((r) => {
+        if (!r.available) {
+          setIdioma({ voces: todos(), subs: todos(), aviso: t('No se ha podido mirar qué idiomas trae: se pondrá en el elegido si lo tiene.'), mirando: false });
+          return;
+        }
+        const voces = unicos(r.tracks.map((tr) => ({ id: voiceOf(tr.lang, tr.title), name: voiceLabel(tr) })));
+        const conSubs = unicos((r.subs || []).map((s) => ({ id: voiceOf(s.lang, s.title) || s.lang, name: voiceLabel({ ...s }, 'Subtítulos {n}') })));
+        const avisos = [
+          voces.length < 2 ? t('Esta película solo trae una voz.') : '',
+          conSubs.length ? '' : t('No trae subtítulos.'),
+        ].filter(Boolean);
+        setIdioma({ voces: voces.length ? voces : todos(), subs: conSubs, aviso: avisos.join(' '), mirando: false });
+      })
+      .catch(() =>
+        setIdioma({ voces: todos(), subs: todos(), aviso: t('No se ha podido mirar qué idiomas trae: se pondrá en el elegido si lo tiene.'), mirando: false }),
+      );
+  };
+  const elegir = (v: string, s: string) => {
+    setVoz(v);
+    setSubs(s);
+    setVoice(v);
+    setSubLang(s);
+    onIdioma?.(v, s);
+  };
 
   useEffect(() => {
     const d = dialog.current;
@@ -117,6 +182,40 @@ export function Ficha({
               </button>
             )}
             {children}
+            <button className={`ghost ficha-idioma${idioma ? ' on' : ''}`} aria-expanded={abierto} onClick={abrirIdioma}>
+              {t('🗣 Idioma: {voz} · {subs}', { voz: nombreIdioma(voz), subs: subs ? t('subtítulos en {s}', { s: subs === 'sí' ? t('sí') : nombreIdioma(subs).toLowerCase() }) : t('sin subtítulos') })}
+            </button>
+            {idioma && (
+              <div className="ficha-pistas">
+                {idioma.mirando && <p className="ficha-cargando">{t('Mirando qué idiomas trae…')}</p>}
+                <p className="ficha-fila">
+                  <span className="ficha-fila-nombre">{t('Voz')}</span>
+                  {idioma.voces.map((x) => (
+                    <button
+                      key={x.id}
+                      ref={x.id === voz ? vozElegida : undefined}
+                      className={`ghost ficha-voz${x.id === voz ? ' on' : ''}`}
+                      aria-pressed={x.id === voz}
+                      onClick={() => elegir(x.id, subs)}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </p>
+                <p className="ficha-fila">
+                  <span className="ficha-fila-nombre">{t('Subtítulos')}</span>
+                  <button className={`ghost ficha-sub${subs ? '' : ' on'}`} aria-pressed={!subs} onClick={() => elegir(voz, '')}>
+                    {t('No')}
+                  </button>
+                  {idioma.subs.map((x) => (
+                    <button key={x.id} className={`ghost ficha-sub${x.id === subs ? ' on' : ''}`} aria-pressed={x.id === subs} onClick={() => elegir(voz, x.id)}>
+                      {x.name}
+                    </button>
+                  ))}
+                </p>
+                {idioma.aviso && <p className="ficha-cargando">{idioma.aviso}</p>}
+              </div>
+            )}
             <button className={`ghost ficha-despues${despues ? ' on' : ''}`} aria-pressed={despues} onClick={onDespues}>
               {despues ? t('✓ En «Ver más tarde»') : t('＋ Ver más tarde')}
             </button>

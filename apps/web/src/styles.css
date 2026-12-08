@@ -929,8 +929,16 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
   .ficha-portada .nologo { height: 13rem; }
   .ficha-portada .nologo::after { padding-top: 5rem; }
   .ficha-botones button { display: block; width: 100%; margin-right: 0; }
+  .ficha-fila-nombre { display: block; margin-bottom: 0.3rem; }
 }
 .ficha-botones button.ghost { border: 1px solid var(--line); color: var(--text); padding: 0.6rem 0.9rem; background: rgba(23, 27, 34, 0.6); }
+/* «Idioma» de la ficha: una fila de voces y otra de subtítulos, la elegida marcada. */
+.ficha-pistas { margin: 0 0 0.5rem; padding: 0.6rem 0.75rem 0.1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: rgba(23, 27, 34, 0.75); }
+.ficha-fila { margin: 0 0 0.25rem; }
+.ficha-fila-nombre { display: inline-block; min-width: 6rem; margin-right: 0.5rem; color: var(--muted); font-size: 0.9rem; }
+.ficha-botones .ficha-fila button.ghost { display: inline-block; width: auto; margin: 0 0.4rem 0.5rem 0; padding: 0.4rem 0.75rem; }
+.ficha-botones .ficha-fila button.on { border-color: #ffd166; }
+.ficha-pistas .ficha-cargando { font-size: 0.9rem; }
 
 /* Enviando a la tele (Chromecast): en vez del vídeo, qué se ve allí y cómo volver. */
 .player.en-tele { display: flex; align-items: center; justify-content: center;
