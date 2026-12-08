@@ -1173,6 +1173,32 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     return r.status;
   });
   check('ver en la tele: no se puede mandar a la tele una dirección de fuera de la app', malo === 400);
+  // También desde la ficha de una película: «📺 Ver en «Tele Hisense»» la pone en la tele.
+  const salaPelis = await open(XTREAM, { width: 1280, height: 720 }, { userAgent: VIDAA_UA });
+  await salaPelis.evaluate(() => localStorage.setItem('iptv.tv', '1'));
+  await salaPelis.reload();
+  await salaPelis.waitForSelector('.home-tile');
+  const movilPelis = await open(XTREAM, { width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+  await entrar(movilPelis, 'Películas');
+  await movilPelis.click('.cats >> text=Cine español');
+  await movilPelis.click('.channels >> text=Película de Prueba');
+  const botonFicha = await movilPelis.waitForFunction(() => {
+    const b = [...document.querySelectorAll('dialog.ficha[open] .ficha-tele')].find((x) => /Ver en «Tele Hisense»/.test(x.textContent));
+    const botones = [...document.querySelectorAll('dialog.ficha[open] .ficha-botones button')].map((x) => x.className);
+    // Va justo después de «Ver», antes de «Ver más tarde».
+    return b && botones.indexOf(b.className) === botones.findIndex((c) => /ficha-ver/.test(c)) + 1;
+  }, null, { timeout: 15000 }).then(() => true, () => false);
+  check('ver en la tele: la ficha de una película ofrece verla en la tele, tras «Ver»', botonFicha);
+  if (botonFicha) await movilPelis.click('dialog.ficha[open] .ficha-tele >> text=Tele Hisense');
+  const peliEnSala = await salaPelis.waitForFunction(() => {
+    const now = document.querySelector('header .now');
+    return document.querySelector('.app.watching') && now && /Película de Prueba/.test(now.textContent);
+  }, null, { timeout: 10000 }).then(() => true, () => false);
+  check('ver en la tele: desde la ficha, la tele pone la película y el móvil no la reproduce',
+    peliEnSala && (await plays(salaPelis)) && (await movilPelis.locator('dialog.ficha[open]').count()) === 0
+    && (await movilPelis.locator('video').count()) === 0 && /Se está viendo en «Tele Hisense»/.test(await movilPelis.textContent('.mando-tele')));
+  await movilPelis.close();
+  await salaPelis.close();
   await mandoMovil.close();
   // La tele con puntero viendo un canal: al mover la flecha salen botones para cambiar de canal y volver.
   await sala.mouse.move(600, 300);

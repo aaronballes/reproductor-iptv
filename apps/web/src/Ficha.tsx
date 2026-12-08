@@ -38,7 +38,7 @@ export function Ficha({
   /** Película: ponerla (desde el principio o donde se dejó). Serie: abrir sus capítulos. */
   onVer: (desdeElPrincipio: boolean) => void;
   onClose: () => void;
-  /** Botones de más (ver más tarde, enviar a la tele…). */
+  /** Botones de más, tras «Ver» (ver en la tele…). */
   children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -116,10 +116,10 @@ export function Ficha({
                 {t('Desde el principio')}
               </button>
             )}
+            {children}
             <button className={`ghost ficha-despues${despues ? ' on' : ''}`} aria-pressed={despues} onClick={onDespues}>
               {despues ? t('✓ En «Ver más tarde»') : t('＋ Ver más tarde')}
             </button>
-            {children}
             <button className={`ghost ficha-fav${fav ? ' on' : ''}`} aria-pressed={fav} onClick={onFav}>
               {fav ? t('★ En favoritos') : t('☆ Favorito')}
             </button>

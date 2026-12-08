@@ -756,6 +756,30 @@ function Main({
     mandar(destino.id, current).catch((e: Error) => setAvisoTele(e.message));
   }, [destino, current]);
 
+  /** Botón «Ver» de la ficha; con `tele`, primero se elige esa tele para que lo ponga ella. */
+  const verFicha = (f: Channel, desdeElPrincipio: boolean, tele?: string) => {
+    setFicha(null);
+    if (tele) verEnTele(tele);
+    // Serie: se abren sus capítulos (con la tele elegida, el capítulo que se toque va allí).
+    if (f.section === 'series') {
+      openSeries(f);
+      return;
+    }
+    if (desdeElPrincipio) {
+      saveProgress(f.id, { t: 0, d: 0 });
+      // Si ya se estaba viendo (en el mini reproductor), vuelve al principio sin cortar.
+      if (current && current.id === f.id) player.current?.seek(0);
+    }
+    if (!tele) {
+      play(channelMedia(f));
+      return;
+    }
+    // `play` todavía no sabe que hay tele elegida: se apunta sin reproducir aquí y se manda solo.
+    probados.current.clear();
+    setCambio('');
+    setCurrent(channelMedia(f));
+  };
+
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
   useEffect(() => {
     setUpNext(null);
@@ -1949,21 +1973,16 @@ function Main({
           despues={despues.includes(ficha.id)}
           onDespues={() => toggleDespues(ficha.id)}
           onClose={() => setFicha(null)}
-          onVer={(desdeElPrincipio) => {
-            const f = ficha;
-            setFicha(null);
-            if (f.section === 'series') {
-              openSeries(f);
-              return;
-            }
-            if (desdeElPrincipio) {
-              saveProgress(f.id, { t: 0, d: 0 });
-              // Si ya se estaba viendo (en el mini reproductor), vuelve al principio sin cortar.
-              if (current && current.id === f.id) player.current?.seek(0);
-            }
-            play(channelMedia(f));
-          }}
-        />
+          onVer={(desdeElPrincipio) => verFicha(ficha, desdeElPrincipio)}
+        >
+          {/* «Ver en la tele» también desde la ficha: se elige la tele y se pone allí. */}
+          {!tv && !destino &&
+            teles.map((x) => (
+              <button key={x.id} className="ghost ficha-tele" title={t('Lo que elijas aquí se pondrá en esa tele')} onClick={() => verFicha(ficha, false, x.id)}>
+                {t('📺 Ver en «{tele}»', { tele: nombreTeleDe(x, teles) })}
+              </button>
+            ))}
+        </Ficha>
       )}
       {showGuide && liveCurrent && (
         <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />
