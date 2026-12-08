@@ -922,6 +922,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('ArrowLeft');
   check('tele: OK en una película abre su ficha con el foco en «Ver» y las flechas pasan por sus botones',
     fichaFoco.startsWith('ficha-ver') && fichaDerecha.startsWith('ghost'));
+  // «Idioma» en la ficha con el mando: se abre, la voz elegida tiene el foco y ▶ OK cambia a otra.
+  const aIdiomaFicha = await pressUntil('ArrowRight', 'ghost:🗣 Idioma', 4);
+  await press('Enter');
+  await tv.waitForFunction(() => !document.querySelector('.ficha-pistas .ficha-cargando') || !/Mirando/.test(document.querySelector('.ficha-pistas').textContent), null, { timeout: 15000 }).catch(() => {});
+  await tv.waitForTimeout(200);
+  const vozFoco = await focused();
+  const aIngles = await pressUntil('ArrowRight', 'ghost:Inglés', 4);
+  await press('Enter');
+  const vozFicha = await tv.evaluate(() => localStorage.getItem('iptv.voz'));
+  const etiqueta = await tv.textContent('dialog.ficha .ficha-idioma');
+  check('tele: en la ficha, «Idioma» se abre con el mando y deja elegir la voz (Español, Inglés)',
+    aIdiomaFicha && vozFoco.startsWith('ghost:Español') && aIngles && vozFicha === 'en' && /Idioma: Inglés/.test(etiqueta));
+  // Se deja como estaba para el resto de la prueba.
+  await pressUntil('ArrowLeft', 'ghost:Español', 4);
+  await press('Enter');
+  await tv.evaluate(() => document.querySelector('dialog.ficha .ficha-ver').focus());
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-ficha.png` });
   await press('Enter');
   const okMovie = (await watching()) && (await plays(tv));
@@ -1189,6 +1205,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     return b && botones.indexOf(b.className) === botones.findIndex((c) => /ficha-ver/.test(c)) + 1;
   }, null, { timeout: 15000 }).then(() => true, () => false);
   check('ver en la tele: la ficha de una película ofrece verla en la tele, tras «Ver»', botonFicha);
+  // Idioma elegido en la ficha del móvil: viaja con la película a la tele.
+  await movilPelis.click('dialog.ficha[open] .ficha-idioma');
+  const vocesFicha = await movilPelis.waitForFunction(() => {
+    const v = [...document.querySelectorAll('dialog.ficha[open] .ficha-voz')].map((x) => x.textContent.trim());
+    const s = [...document.querySelectorAll('dialog.ficha[open] .ficha-sub')].map((x) => x.textContent.trim());
+    return v.join('|') === 'Español|Inglés' && s.join('|') === 'No|Español|Inglés' && v.join('|');
+  }, null, { timeout: 15000 }).then(() => true, () => false);
+  check('ficha: «Idioma» enseña las voces y subtítulos que trae la película', vocesFicha);
+  await movilPelis.click('dialog.ficha[open] .ficha-voz >> text=Inglés');
+  await movilPelis.click('dialog.ficha[open] .ficha-sub >> text=Español');
   if (botonFicha) await movilPelis.click('dialog.ficha[open] .ficha-tele >> text=Tele Hisense');
   const peliEnSala = await salaPelis.waitForFunction(() => {
     const now = document.querySelector('header .now');
@@ -1197,6 +1223,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('ver en la tele: desde la ficha, la tele pone la película y el móvil no la reproduce',
     peliEnSala && (await plays(salaPelis)) && (await movilPelis.locator('dialog.ficha[open]').count()) === 0
     && (await movilPelis.locator('video').count()) === 0 && /Se está viendo en «Tele Hisense»/.test(await movilPelis.textContent('.mando-tele')));
+  const idiomaSala = await salaPelis.evaluate(() => [localStorage.getItem('iptv.voz'), localStorage.getItem('iptv.subtitulos')].join('|'));
+  const vozSala = await salaPelis.waitForFunction(() => /Inglés/.test((document.querySelector('.vod-panel') || {}).textContent || ''), null, { timeout: 8000 }).then(() => true, () => false);
+  check('ver en la tele: el idioma elegido en la ficha del móvil (voz en inglés, subtítulos en español) es el que pone la tele',
+    idiomaSala === 'en|es' && vozSala);
   await movilPelis.close();
   await salaPelis.close();
   await mandoMovil.close();
