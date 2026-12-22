@@ -158,6 +158,11 @@ canal en directo que trae varios idiomas, ▶ cambia la voz. En la app de Fire T
 OK (directo) o el botón ≡ del mando abren la lista de idioma y subtítulos. En una serie, Atrás vuelve de los capítulos a la
 lista de series.
 
+### Versión para Google Play
+
+La app de Android tiene una segunda versión para Google Play (móvil, tableta y Android TV), con
+funciones Premium de pago único. Cómo se prepara y se publica: [docs/google-play.md](docs/google-play.md).
+
 ### Sin servidor: «Compartir en la wifi» desde la app de Android
 
 Si en casa hay un Fire TV (o un móvil Android) con la app instalada, otra tele que solo tiene

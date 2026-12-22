@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+import { t } from './i18n';
+import { activoPremium, alPedirPremium, comprarPremium, diasPrueba, usePremium, type Motivo } from './premium';
+
+const MOTIVOS: Record<Exclude<Motivo, ''>, string> = {
+  perfiles: 'Tener varios perfiles es una función Premium.',
+  tele: 'Ver en la tele es una función Premium.',
+  guia: 'La guía de programación completa es una función Premium.',
+  mini: 'El mini reproductor es una función Premium.',
+  despues: 'Guardar para ver más tarde es una función Premium.',
+  copia: 'La copia de seguridad es una función Premium.',
+};
+
+const VENTAJAS = [
+  'Varios perfiles, cada uno con sus favoritos y lo que ha visto',
+  'Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi',
+  'Guía de programación completa de cada canal',
+  'Mini reproductor, ver más tarde y copia de seguridad',
+];
+
+/** Ventana de Premium (solo en la versión de Google Play): qué da, cuánto cuesta y comprarlo. */
+export function PremiumDialogo() {
+  const [motivo, setMotivo] = useState<Motivo | null>(null);
+  useEffect(() => alPedirPremium(setMotivo), []);
+  return motivo === null ? null : <Ventana motivo={motivo} onClose={() => setMotivo(null)} />;
+}
+
+function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const primero = useRef<HTMLButtonElement>(null);
+  const cerrar = useRef<HTMLButtonElement>(null);
+  const premium = usePremium();
+  const comprado = Boolean(premium && premium.comprado);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    // Al comprar desaparece el botón: el foco no se puede perder en la tele.
+    (comprado ? cerrar : primero).current?.focus();
+  }, [comprado]);
+
+  if (!premium) return null;
+  const enPrueba = !comprado && activoPremium(premium);
+  const dias = diasPrueba(premium);
+  return (
+    <dialog ref={dialog} className="users premium" onClose={onClose}>
+      <h2>{t('Premium')}</h2>
+      {motivo && !comprado && !enPrueba && <p className="premium-motivo">{t(MOTIVOS[motivo])}</p>}
+      {comprado ? (
+        <p className="notice">{t('Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Google.')}</p>
+      ) : enPrueba ? (
+        <p className="hint-text premium-prueba">
+          {dias === 1
+            ? t('Lo estás probando gratis: queda 1 día. Al acabar no se cobra nada.')
+            : t('Lo estás probando gratis: quedan {n} días. Al acabar no se cobra nada.', { n: dias })}
+        </p>
+      ) : (
+        <p className="hint-text premium-prueba">
+          {t('Los 7 días de prueba han terminado. Puedes seguir viendo tus canales, películas y series gratis.')}
+        </p>
+      )}
+      <ul className="premium-ventajas">
+        {VENTAJAS.map((v) => (
+          <li key={v}>{t(v)}</li>
+        ))}
+      </ul>
+      {!comprado && (
+        <>
+          <button ref={primero} className="premium-comprar" onClick={comprarPremium}>
+            {premium.precio ? t('Comprar por {precio}', { precio: premium.precio }) : t('Comprar en Google Play')}
+          </button>
+          <p className="hint-text premium-nota">
+            {t('Un solo pago, sin suscripción. Premium es para el reproductor: no incluye canales ni listas.')}
+          </p>
+        </>
+      )}
+      {premium.pendiente && (
+        <p className="notice">{t('Google está confirmando tu pago. Premium se activará solo en cuanto termine.')}</p>
+      )}
+      {premium.error && (
+        <p className="error" role="alert">
+          {premium.error}
+        </p>
+      )}
+      <button ref={cerrar} className="ghost close" onClick={() => dialog.current?.close()}>
+        {t('Cerrar')}
+      </button>
+    </dialog>
+  );
+}

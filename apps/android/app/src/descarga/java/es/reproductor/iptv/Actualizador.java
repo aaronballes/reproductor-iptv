@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
  */
 final class Actualizador {
     static final String ACCION_INSTALADO = "es.reproductor.iptv.INSTALADO";
+    /** ¿La actualiza una tienda? Esta versión no: se actualiza sola. */
+    static final boolean TIENDA = false;
 
     private static final String REPO = "aaronballes/reproductor-iptv";
     private static final String ULTIMA = "https://api.github.com/repos/" + REPO + "/releases/latest";

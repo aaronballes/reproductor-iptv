@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 group-title="Demo",Demo channel (Big Buck Bunny)
+https://storage.googleapis.com/shaka-demo-assets/bbb-dark-truths-hls/hls.m3u8
+#EXTINF:-1 group-title="Demo",Big Buck Bunny
+https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4
+#EXTINF:-1 group-title="Demo",Sintel
+https://storage.googleapis.com/shaka-demo-assets/sintel-mp4-only/v-0480p-1000k-libx264.mp4

@@ -15,7 +15,7 @@ import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
-import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
+import { alCerrar, direccion, nativo, reproducir, tienda, type Cierre, type Reproduccion } from './nativo';
 import { Clock, leer, Logo, Marca, Nombre, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
@@ -23,6 +23,7 @@ import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfi
 import { ajustes } from './ajustes';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
+import { activoPremium, conPremium, usePremium, verPremium } from './premium';
 import { mandar, useTeleEscucha, useTeles } from './mando';
 import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
@@ -249,8 +250,8 @@ export function App() {
   const [showAjustes, setShowAjustes] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
-  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
-  const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
+  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato (la de Google Play, no).
+  const [dentro, setDentro] = useState(() => !nativo || tienda || accesoGuardado());
   // Perfil de quien está viendo (null: hay varios y hay que preguntar).
   const [perfil, setPerfil] = useState<string | null>(perfilInicial);
 
@@ -312,7 +313,7 @@ export function App() {
       }
     : () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
   // El botón «Salir»: en la web cierra la sesión de administrador; en la app, la entrada.
-  const canLogout = nativo || session.admin;
+  const canLogout = nativo ? !tienda : session.admin;
   const enlace = showEnlace && (
     <Enlace
       admin={session.admin}
@@ -448,6 +449,11 @@ function Main({
   compartida: boolean;
 }) {
   const [showGuide, setShowGuide] = useState(false);
+  // Sin Premium (versión de Google Play) de la guía solo se ve lo que echan ahora.
+  const guiaCompleta = activoPremium(usePremium());
+  const abrirGuia = () => {
+    if (conPremium('guia')) setShowGuide(true);
+  };
   // Guía de los canales cargados: el programa de ahora y el siguiente de cada uno.
   const [epg, setEpg] = useState<Record<string, Programme[]>>({});
   const [now, setNow] = useState(Date.now);
@@ -651,8 +657,11 @@ function Main({
 
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
-  const toggleDespues = (id: string) =>
+  const toggleDespues = (id: string) => {
+    // Sin Premium se puede quitar lo que ya estaba guardado, pero no añadir.
+    if (!(Array.isArray(despues) && despues.includes(id)) && !conPremium('despues')) return;
     setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : (Array.isArray(l) ? l : []).concat([id])));
+  };
 
   const browsing = section !== 'live' && category === PICK && !q;
 
@@ -748,6 +757,7 @@ function Main({
   const idiomaFicha = useRef<{ voz: string; subtitulos: string } | null>(null);
   const idiomaTele = useRef<{ voz: string; subtitulos: string } | null>(null);
   const verEnTele = (id: string) => {
+    if (!conPremium('tele')) return;
     const tele = teles.find((x) => x.id === id);
     if (!tele) return;
     mandado.current = '';
@@ -766,6 +776,7 @@ function Main({
 
   /** Botón «Ver» de la ficha; con `tele`, primero se elige esa tele para que lo ponga ella. */
   const verFicha = (f: Channel, desdeElPrincipio: boolean, tele?: string) => {
+    if (tele && !conPremium('tele')) return;
     setFicha(null);
     if (tele) verEnTele(tele);
     // Con la tele elegida, el idioma de la ficha viaja con la orden (la tele lo apunta como suyo).
@@ -935,6 +946,7 @@ function Main({
     // Se cerró porque ya se está abriendo otra cosa: no se vuelve a la lista.
     if (c.reemplazado) return;
     if (c.temporizador) onSuenoNativo(c.temporizador);
+    if (c.premium === 'tele' || c.premium === 'mini') verPremium(c.premium);
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
       const ch = items.find((x) => x.id === c.last);
@@ -1333,7 +1345,8 @@ function Main({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guideIds, now]);
 
-  const air = liveCurrent ? onAir(epg[liveCurrent.id], now) : { live: undefined, next: undefined };
+  const enAntena = liveCurrent ? onAir(epg[liveCurrent.id], now) : { live: undefined, next: undefined };
+  const air = guiaCompleta ? enAntena : { live: enAntena.live, next: undefined };
 
   const tabs = [
     { name: ALL, count: total },
@@ -1452,7 +1465,7 @@ function Main({
           </button>
         )}
         {liveCurrent && (
-          <button className="ghost" title={t('Programación del canal actual')} onClick={() => setShowGuide(true)}>
+          <button className="ghost" title={t('Programación del canal actual')} onClick={abrirGuia}>
             {t('Guía')}
           </button>
         )}
@@ -1668,7 +1681,7 @@ function Main({
                     {t('Voz: {name}', { name: voiceLabel(tr) })}
                   </button>
                 ))}
-              <button className="vp-guia" onClick={() => { ocultarPanel(); setShowGuide(true); }}>
+              <button className="vp-guia" onClick={() => { ocultarPanel(); abrirGuia(); }}>
                 {t('Guía')}
               </button>
               <button className="vp-volver" onClick={() => { flushPending(); setWatching(false); }}>

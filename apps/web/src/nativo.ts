@@ -33,6 +33,11 @@ interface Puente {
   actualizacion?(): string;
   /** Descarga e instala la versión nueva. */
   actualizar?(): void;
+  /** ¿Es la versión de Google Play? (Solo existe en las versiones nuevas.) */
+  tienda?(): boolean;
+  /** Premium (premium.ts): JSON de EstadoPremium, o vacío si está todo desbloqueado; y abrir el pago. */
+  premium?(): string;
+  comprarPremium?(): void;
   /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
   esTele?(): boolean;
   /** Guarda la copia de seguridad en la carpeta Descargas: JSON {donde} o {error}. */
@@ -65,6 +70,12 @@ declare global {
 
 /** ¿Estamos dentro de la app de Android (Fire TV, móvil o tableta)? */
 export const nativo = typeof window !== 'undefined' && Boolean(window.IPTVNativo);
+
+/**
+ * ¿Es la versión de Google Play? La descarga cualquiera: no pide usuario y contraseña al abrirla
+ * y avisa de que no incluye canales.
+ */
+export const tienda = nativo && typeof window.IPTVNativo!.tienda === 'function' && Boolean(window.IPTVNativo!.tienda());
 
 /** En la app: ¿se maneja con mando? Las versiones que no lo dicen solo eran para Fire TV. */
 export function nativoEsTele(): boolean {
@@ -349,6 +360,8 @@ export interface Cierre {
   temporizador?: string;
   /** Se ha cerrado porque se abría otra cosa (desde «Ver en la tele» o con la ventanita en el móvil). */
   reemplazado?: boolean;
+  /** Se ha tocado algo de Premium sin tenerlo: «tele» o «mini». */
+  premium?: string;
   /** Voz o subtítulos elegidos en el reproductor (para las siguientes veces), si se cambiaron. */
   voz?: string;
   subtitulos?: string;
@@ -383,6 +396,7 @@ export function alCerrar(fn: (c: Cierre) => void) {
         progress: Array.isArray(c.progress) ? c.progress : [],
         temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
         reemplazado: c.reemplazado === true,
+        premium: typeof c.premium === 'string' ? c.premium : '',
         voz: typeof c.voz === 'string' ? c.voz : undefined,
         subtitulos: typeof c.subtitulos === 'string' ? c.subtitulos : undefined,
       });

@@ -132,6 +132,10 @@ public class PlayerActivity extends Activity {
     /** Voz y subtítulos elegidos aquí (null si no se han tocado), para recordarlos en la página. */
     private String vozElegida;
     private String subsElegidos;
+    /** Lo de Premium (minimizar y enviar a la tele) se puede usar. */
+    private boolean premium;
+    /** Se ha tocado algo de Premium sin tenerlo: la página lo explica al cerrarse el reproductor. */
+    private String pidePremium = "";
     private TextView minimizarBtn;
     private LinearLayout botones;
     private AlertDialog idiomas;
@@ -202,6 +206,7 @@ public class PlayerActivity extends Activity {
         }
         elegido = actual;
         tactil = !MainActivity.esTele(this);
+        premium = Premium.activo(this);
         montarPantalla();
         if (tactil) {
             pantallaCompleta();
@@ -337,7 +342,7 @@ public class PlayerActivity extends Activity {
 
     /** Cambios en el envío a la tele: se para aquí al empezar y se sigue aquí al dejarlo. */
     private void cambioEnvio(boolean hayTeles, String tele) {
-        if (iniciandoEnvio) tele = null;
+        if (iniciandoEnvio || !premium) tele = null;
         boolean antes = teleActual != null;
         teleActual = tele;
         if (enviarBtn != null) {
@@ -364,6 +369,11 @@ public class PlayerActivity extends Activity {
     /** Botón «Enviar a la tele»: pone en la tele lo que se está viendo (o deja de enviar). */
     private void enviarATele() {
         if (enviar == null || player == null) return;
+        if (!premium) {
+            pidePremium = "tele";
+            finish();
+            return;
+        }
         if (teleActual != null) {
             posTele = enviar.posicion();
             enviar.dejar();
@@ -692,6 +702,7 @@ public class PlayerActivity extends Activity {
             out.put("progress", list);
             out.put("temporizador", temporizador);
             if (reemplazado) out.put("reemplazado", true);
+            if (!pidePremium.isEmpty()) out.put("premium", pidePremium);
             if (vozElegida != null) out.put("voz", vozElegida);
             if (subsElegidos != null) out.put("subtitulos", subsElegidos);
         } catch (JSONException ignored) {
@@ -712,7 +723,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (tactil) entrarEnVentanita();
+        if (tactil && premium) entrarEnVentanita();
     }
 
     private boolean puedeVentanita() {
@@ -738,7 +749,8 @@ public class PlayerActivity extends Activity {
      * elegir otra cosa. Si el aparato no tiene ventanita, se vuelve a la lista sin más.
      */
     private void minimizar() {
-        if (!entrarEnVentanita()) finish();
+        if (!premium && puedeVentanita()) pidePremium = "mini";
+        if (!premium || !entrarEnVentanita()) finish();
     }
 
     // ---------- Idioma (voz) y subtítulos ----------

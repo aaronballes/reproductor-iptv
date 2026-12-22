@@ -13,7 +13,9 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
 - `apps/android` — app para Fire TV y Android (la web dentro de un WebView + ExoPlayer, sin servidor).
   `ServidorWifi.java` es «Compartir en la wifi» (servidor web en la red de casa); solo usa Java
   normal y `npm test` lo prueba sin Android con `pruebas/PruebaWifi.java` si hay `javac`.
-  El APK solo se compila en GitHub Actions.
+  El APK solo se compila en GitHub Actions. Sale en dos versiones: `src/descarga` (Downloader, con
+  actualizador y todo desbloqueado) y `src/play` (Google Play, con Premium y sin actualizador).
+  Lo que se bloquea sin Premium pasa por `conPremium()` de `apps/web/src/premium.ts`. Guía en `docs/google-play.md`.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
 - `raspberry/` — instalador, servicio systemd y actualización para la Raspberry Pi con Tailscale Funnel
   (guía en `docs/raspberry-tailscale.md`).

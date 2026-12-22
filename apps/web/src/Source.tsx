@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, Unauthorized, type SourceInfo } from './api';
 import { t } from './i18n';
+import { tienda } from './nativo';
 
 /** Ajustes del proveedor IPTV (solo administrador). La contraseña nunca llega al navegador. */
 export function SourceSettings({
@@ -54,6 +55,12 @@ export function SourceSettings({
       <p className="hint-text">
         {t('Los datos que te dio tu proveedor. Al guardar se comprueba que funcionan y se carga la lista nueva.')}
       </p>
+
+      {tienda && (
+        <p className="hint-text sin-contenido">
+          {t('Esta app es solo un reproductor: no incluye canales, películas ni listas. Usa únicamente listas que tengas derecho a ver.')}
+        </p>
+      )}
 
       <form
         onSubmit={(e) => {
