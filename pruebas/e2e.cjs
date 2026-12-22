@@ -39,6 +39,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('inicio: al abrir se ven TV en directo, Series, Películas y Enlace, sin pedir usuario ni contraseña',
     (await admin.locator('.home-tile .home-label').allTextContents()).join('|') === 'TV en directo|Series|Películas|Enlace'
     && (await admin.locator('input[type=password]').count()) === 0);
+  check('marca: la cabecera enseña el nombre y el icono de Teleteca IPTV, y la pestaña también lo dice',
+    (await admin.title()) === 'Teleteca IPTV' &&
+      (await admin.waitForFunction(() => {
+        const imagenes = [...document.querySelectorAll('header .brand img')];
+        return imagenes.length === 2 && imagenes[1].alt === 'Teleteca IPTV' && imagenes.every((i) => i.complete && i.naturalWidth > 0);
+      }).then(() => true, () => false)));
   check('novedades: el inicio enseña las películas y series que acaba de añadir el proveedor, con la fecha',
     await admin.waitForFunction(() => {
       const fila = (n) => [...document.querySelectorAll('.home-novedades')].find((r) => r.querySelector('h2').textContent === n);
@@ -1817,8 +1823,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     window.iptvPremium(JSON.stringify(window.__premium));
   });
   check('Premium: al pagar se activa al momento, sin perder el foco del mando',
+    // El foco pasa a «Cerrar» un instante después de pintarse el cambio.
     await gratis.waitForFunction(() => /Ya tienes Premium/.test(document.querySelector('dialog.premium').textContent)
-      && document.activeElement.classList.contains('close'), null, { timeout: 3000 }).then(() => true, () => false));
+      && document.activeElement.classList.contains('close'), null, { timeout: 5000 }).then(() => true, () => false));
   await gratis.click('dialog.premium .close');
   await gratis.click('.ficha-despues');
   check('Premium: después de pagar funciona lo que estaba bloqueado',

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala el Reproductor IPTV en una Raspberry Pi (Raspberry Pi OS de 64 bits) para que
+# Instala Teleteca IPTV en una Raspberry Pi (Raspberry Pi OS de 64 bits) para que
 # arranque solo al encenderla, y la publica con Tailscale Funnel en una dirección https fija
 # que se abre desde cualquier aparato y cualquier wifi.
 # Uso, desde la carpeta del proyecto:  bash raspberry/instalar.sh

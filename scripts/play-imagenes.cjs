@@ -141,13 +141,16 @@ const servidor = http.createServer((req, res) => {
   await recorrido(await abrir(false, { width: 360, height: 640 }, 3), 'movil'); // 1080×1920
 
   // Gráfico destacado (1024×500) y banner de la tele (1280×720), sin transparencia.
-  const svg = `data:image/svg+xml;base64,${fs.readFileSync(path.join(raiz, 'apps/web/public/iconos/logo.svg')).toString('base64')}`;
-  for (const [nombre, width, height, logo, letra] of [['grafico-destacado', 1024, 500, 190, 68], ['banner-tele', 1280, 720, 270, 96]]) {
+  const icono = (f, cambiar = (x) => x) =>
+    `data:image/svg+xml;base64,${Buffer.from(cambiar(fs.readFileSync(path.join(raiz, 'apps/web/public/iconos', f), 'utf8'))).toString('base64')}`;
+  // Mismos colores que el banner de scripts/iconos.cjs: naranja y «IPTV» en oscuro.
+  const letras = icono('nombre.svg', (x) => x.replace('#ff8a55', '#3a1606'));
+  for (const [nombre, width, height, logo, ancho] of [['grafico-destacado', 1024, 500, 300, 520], ['banner-tele', 1280, 720, 400, 640]]) {
     const p = await navegador.newPage({ viewport: { width, height } });
     await p.setContent(`<body style="margin:0;height:${height}px;display:flex;align-items:center;justify-content:center;
-      background:linear-gradient(135deg,#17233f,#2a1d5c);color:#fff;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
-      <img src="${svg}" width="${logo}" height="${logo}"><div style="margin-left:${logo / 5}px;font-size:${letra}px;font-weight:700;line-height:1.1">Teleteca<br>IPTV
-      <div style="font-size:${letra * 0.4}px;font-weight:400;margin-top:14px;opacity:.85">Tu lista, en el móvil y en la tele</div></div></body>`);
+      background:#ff6b2c;color:#3a1606;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
+      <img src="${icono('logo.svg')}" width="${logo}" height="${logo}"><div style="margin-left:${logo / 12}px">
+      <img src="${letras}" width="${ancho}" style="display:block"><div style="font-size:${ancho / 19}px;font-weight:600;margin-top:${ancho / 26}px">Tu lista, en el móvil y en la tele</div></div></body>`);
     await p.screenshot({ path: path.join(salida, `${nombre}.png`) });
   }
   fs.copyFileSync(path.join(raiz, 'apps/web/public/iconos/icono-512.png'), path.join(salida, 'icono-512.png'));

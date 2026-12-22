@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Section } from './api';
-import { Cartel, Clock, Logo, Marca, useFlechas } from './comun';
+import { Cartel, Clock, Logo, Marca, Nombre, useFlechas } from './comun';
 import { t } from './i18n';
 import { useParental } from './parental';
 
@@ -74,7 +74,7 @@ export function Buscar({
         </button>
         <span className="brand">
           <Marca />
-          <strong>{t('Reproductor IPTV')}</strong>
+          <Nombre />
         </span>
         <span className="now" />
         <Clock />

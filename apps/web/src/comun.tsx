@@ -18,6 +18,11 @@ export function Marca({ className = 'brand-logo' }: { className?: string }) {
   return <img className={className} src="/iconos/logo.svg" alt="" aria-hidden="true" />;
 }
 
+/** El nombre de la app, dibujado con su letra (solo para fondos oscuros). */
+export function Nombre() {
+  return <img className="brand-nombre" src="/iconos/nombre.svg" alt="Teleteca IPTV" />;
+}
+
 /**
  * Película o serie como un cartel: carátula, título, nota y lo que se lleva visto. Va dentro de una
  * lista «channels carteles» (o de una fila del inicio), en un botón.

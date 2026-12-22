@@ -313,7 +313,7 @@ html.tv .prog-row:focus em { color: var(--on-accent); }
   html:not(.tv) main { flex-direction: column; }
   html:not(.tv) .player { flex: none; height: 56.25vw; }
   html:not(.tv) aside { width: auto; flex: 1 1 0; border-left: 0; border-top: 1px solid var(--line); }
-  html:not(.tv) header strong,
+  html:not(.tv) header .brand-nombre,
   html:not(.tv) header .clock { display: none; }
 }
 
@@ -518,6 +518,8 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
   height: 2.1rem;
   margin-right: 0.6rem;
 }
+.brand-nombre { display: block; flex: none; height: 1.15rem; width: auto; }
+.acceso h1 .brand-nombre { height: 1.7rem; margin: 0 auto; }
 .clock { flex: none; margin-left: 1rem; font-size: 1.15rem; font-weight: 600; color: var(--text); }
 .home { background: radial-gradient(ellipse at top, #182339 0%, var(--bg) 65%); }
 .home h1 { margin-top: 3rem; font-size: 1.8rem; letter-spacing: 0.01em; }
@@ -789,8 +791,9 @@ button.peligro { background: var(--warn); color: #1a1000; }
   }
   html:not(.tv) header > * { flex: none; white-space: nowrap; }
   html:not(.tv) header .now { flex: 1 1 auto; min-width: 2rem; }
-  html:not(.tv) .perfil-btn-nombre,
-  html:not(.tv) header .brand-logo { display: none; }
+  /* El nombre no cabe: queda el icono. */
+  html:not(.tv) header .brand-logo { margin-right: 0; }
+  html:not(.tv) .perfil-btn-nombre { display: none; }
   html:not(.tv) .perfil-btn .avatar { margin-right: 0; }
   /* 16 px como mínimo: así el móvil no amplía la página al escribir. */
   html:not(.tv) input,

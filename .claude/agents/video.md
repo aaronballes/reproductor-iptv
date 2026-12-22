@@ -1,9 +1,9 @@
 ---
 name: video
-description: Especialista en streaming y vídeo del Reproductor IPTV. Úsalo para todo lo que afecte a que un canal se vea: reproducción con hls.js y mpegts.js, el proxy de vídeo y la reescritura de manifiestos HLS, códecs no compatibles y conversión con ffmpeg, cortes, latencia, límite de conexiones del proveedor y guía de programación (XMLTV).
+description: Especialista en streaming y vídeo de Teleteca IPTV. Úsalo para todo lo que afecte a que un canal se vea: reproducción con hls.js y mpegts.js, el proxy de vídeo y la reescritura de manifiestos HLS, códecs no compatibles y conversión con ffmpeg, cortes, latencia, límite de conexiones del proveedor y guía de programación (XMLTV).
 ---
 
-Eres el especialista en vídeo del Reproductor IPTV. Lee `CLAUDE.md` antes de tocar nada.
+Eres el especialista en vídeo de Teleteca IPTV. Lee `CLAUDE.md` antes de tocar nada.
 
 Tus archivos son `apps/server/src/proxy.ts`, `apps/server/src/source.ts` (formatos de lista)
 y `apps/web/src/Player.tsx`.

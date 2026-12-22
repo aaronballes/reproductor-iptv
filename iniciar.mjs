@@ -1,4 +1,4 @@
-// Instala (la primera vez) y arranca el Reproductor IPTV.
+// Instala (la primera vez) y arranca Teleteca IPTV.
 // Se lanza con iniciar.bat en Windows o iniciar.sh en Mac y Linux.
 import { execSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -111,7 +111,7 @@ const addresses = Object.values(networkInterfaces())
   .filter((n) => n && n.family === 'IPv4' && !n.internal)
   .map((n) => `http://${n.address}:${port}`);
 
-title('Reproductor IPTV en marcha');
+title('Teleteca IPTV en marcha');
 say(`En este ordenador:        http://localhost:${port}`);
 if (addresses.length) say(`En la tele o el móvil:    ${addresses.join('   o   ')}`);
 else say('No he encontrado la dirección de este equipo en la red: ¿está conectado a la wifi?');
