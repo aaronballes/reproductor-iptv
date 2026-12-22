@@ -205,10 +205,17 @@ si solo permite una, no se pueden ver dos cosas a la vez.
 
 ### Ver en la tele: elegir en el móvil y que lo ponga la tele
 
-Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace**, arriba
+Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace** (o con la app
+que está compartiendo en la wifi), arriba
 en el móvil sale **📺 Ver en «…»**. Al pulsarlo, lo que se elija en el móvil se pone en la tele y
 el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor). **Dejar de mandar
 y verlo aquí** vuelve a ver en el móvil.
+
+También se puede mandar algo directamente: con el botón **📺** de cada canal y de cada capítulo, o
+con **Ver en la tele** en la ficha de una película o serie. Si no hay ninguna tele abierta, explica
+cómo abrirla (dirección y PIN) y, en cuanto entra, lo elegido se pone solo. El navegador de la tele
+no se puede abrir desde el móvil: hay que dejar la app abierta en ella. Si nadie ha tocado la tele,
+su navegador puede obligar a empezar sin sonido; se oye al pulsar OK en el mando.
 
 - Con el servidor (ordenador, Raspberry o Tailscale): la tele y el móvil con el enlace de siempre.
 - Con la app de Fire TV: enciende **Compartir en la wifi** en el Fire TV y abre en el móvil la

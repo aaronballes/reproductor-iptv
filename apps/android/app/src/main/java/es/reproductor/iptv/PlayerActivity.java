@@ -760,6 +760,14 @@ public class PlayerActivity extends Activity {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
     }
 
+    /** Lo que se ha elegido lo pone la tele: aquí se deja de ver (la página ya sabe qué viene después). */
+    static void soltar() {
+        PlayerActivity p = activa.get();
+        if (p == null || p.isFinishing()) return;
+        p.reemplazado = true;
+        p.finish();
+    }
+
     /** ¿Se está viendo el vídeo a pantalla completa? Entonces avisa él de los programas. */
     static boolean aPantallaCompleta() {
         PlayerActivity p = activa.get();

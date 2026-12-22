@@ -292,6 +292,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   const [error, setError] = useState('');
   // El navegador puede negarse a reproducir con sonido hasta que se pulse algo.
   const [blocked, setBlocked] = useState(false);
+  // Tele: el navegador no deja empezar con sonido si nadie ha tocado la página («Ver en la tele»).
+  const [sinSonido, setSinSonido] = useState(false);
   // Se ha cortado el directo y se está volviendo a conectar.
   const [reconnecting, setReconnecting] = useState(false);
   // La cuenta del proveedor ya está en uso en otro aparato (texto del aviso, o vacío).
@@ -369,7 +371,25 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     };
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
-      if (p && p.catch) p.catch((e: Error) => e.name === 'NotAllowedError' && setBlocked(true));
+      if (!p || !p.catch) return;
+      p.catch((e: Error) => {
+        if (e.name !== 'NotAllowedError') return;
+        if (!tv || video.muted) {
+          setBlocked(true);
+          return;
+        }
+        // En la tele se pone igualmente, sin sonido, hasta que se pulse algo del mando.
+        video.muted = true;
+        const q = video.play() as Promise<void> | undefined;
+        if (!q || !q.then) return;
+        q.then(
+          () => setSinSonido(true),
+          (e2: Error) => {
+            video.muted = false;
+            if (e2.name === 'NotAllowedError') setBlocked(true);
+          },
+        );
+      });
     };
     let cleanup = () => {};
     // En directo el proveedor a veces corta la conexión o deja de mandar vídeo un momento.
@@ -673,6 +693,25 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     };
   }, [blocked]);
 
+  useEffect(() => {
+    if (!sinSonido) return;
+    const oir = () => {
+      const video = ref.current;
+      setSinSonido(false);
+      if (!video) return;
+      video.muted = false;
+      if (!video.paused) return;
+      const p = video.play() as Promise<void> | undefined;
+      if (p && p.catch) p.catch(() => {});
+    };
+    document.addEventListener('keydown', oir, true);
+    document.addEventListener('click', oir, true);
+    return () => {
+      document.removeEventListener('keydown', oir, true);
+      document.removeEventListener('click', oir, true);
+    };
+  }, [sinSonido]);
+
   // Voces para elegir: las que da el servidor (películas) o las del propio vídeo (directo).
   const voces = vodDep && vodDep.tracks.length > 1 ? vodDep : media && propias.current && propias.current.tracks.length > 1 ? propias.current : null;
   return (
@@ -745,6 +784,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       {media && blocked && !error && (
         <p className="player-msg">{tv ? t('Pulsa OK para reproducir') : t('Pulsa para reproducir')}</p>
       )}
+      {media && sinSonido && !error && <p className="sin-sonido" role="status">{t('🔇 Sin sonido. Pulsa OK en el mando para oírlo.')}</p>}
       {media && busy && !error && (
         <p className="player-msg error busy">
           {busy}

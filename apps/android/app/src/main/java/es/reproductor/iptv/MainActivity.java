@@ -251,7 +251,10 @@ public class MainActivity extends Activity {
         /** Manda a una tele lo que tiene que poner (JSON {media}). false si ya no está abierta. */
         @JavascriptInterface
         public boolean mandoMandar(String tele, String orden) {
-            return Mando.mandar(tele, orden);
+            boolean mandada = Mando.mandar(tele, orden);
+            // El vídeo de este aparato (en la ventanita) se cierra: el proveedor suele dejar una sola conexión.
+            if (mandada && !Mando.ESTA.equals(tele)) runOnUiThread(PlayerActivity::soltar);
+            return mandada;
         }
 
         /**

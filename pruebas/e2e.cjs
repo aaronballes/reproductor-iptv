@@ -1695,7 +1695,114 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('app en el móvil: tocar un canal lo abre en el reproductor de Android con la lista para cambiar de canal',
     Boolean(enMovil && enMovil.live && enMovil.items.length === 3 && enMovil.items[enMovil.start].name === 'Canal Dos'));
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
+
+  // «Ver en la tele» desde la app del móvil que comparte en la wifi: canal, película y capítulo.
+  await appMovil.addInitScript(() => {
+    window.__compartir = { pedido: false, activo: false, direccion: 'http://192.168.1.50:8080', pin: '4821', error: '' };
+    window.__teles = [];
+    window.__mandado = [];
+    Object.assign(window.IPTVNativo, {
+      estadoCompartir: () => JSON.stringify(window.__compartir),
+      compartir: (si) => { Object.assign(window.__compartir, { pedido: si, activo: si }); return JSON.stringify(window.__compartir); },
+      nuevoPin: () => JSON.stringify(window.__compartir),
+      mandoTeles: () => JSON.stringify({ teles: window.__teles }),
+      mandoMandar: (tele, orden) => {
+        if (!window.__teles.some((x) => x.id === tele)) return false;
+        window.__mandado.push({ tele, ...JSON.parse(orden) });
+        return true;
+      },
+      mandoSoyTele: () => {},
+    });
+  });
+  const mandados = () => appMovil.evaluate(() => window.__mandado.map((x) => x.media.name));
+  await appMovil.reload();
+  await appMovil.tap('.home-tile >> text=TV en directo');
+  await appMovil.waitForSelector('.channels li');
+  check('app en el móvil: sin compartir en la wifi, los canales no llevan el botón de la tele',
+    (await appMovil.locator('.channels .a-tele').count()) === 0);
+  await appMovil.tap('header .ver-tele-btn');
+  await appMovil.tap('dialog.ver-tele .compartir-boton');
+  check('app en el móvil: «Ver en la tele» sin ninguna tele deja compartir y explica qué abrir en ella (dirección y PIN)',
+    await appMovil.waitForSelector('dialog.ver-tele .ver-tele-espera', { timeout: 5000 }).then(() => true, () => false)
+    && /192\.168\.1\.50:8080/.test(await appMovil.textContent('dialog.ver-tele')) && /4821/.test(await appMovil.textContent('dialog.ver-tele .ver-tele-pin')));
+  await appMovil.tap('dialog.ver-tele .close');
+  await appMovil.waitForSelector('.channels .a-tele', { timeout: 8000 });
+  await appMovil.tap('.channels li:has-text("Canal Uno HD") .a-tele');
+  await appMovil.waitForSelector('dialog.ver-tele .ver-tele-espera');
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/ver-tele-espera.png` });
+  const antesDeEntrar = await mandados();
+  await appMovil.evaluate(() => window.__teles.push({ id: 'telesalon1', nombre: 'Tele Hisense' }));
+  await appMovil.waitForFunction(() => window.__mandado.length > 0, null, { timeout: 8000 }).catch(() => {});
+  check('app en el móvil: al entrar la tele, el canal elegido se pone solo allí y no en el móvil',
+    antesDeEntrar.length === 0 && (await mandados()).join('|') === 'Canal Uno HD'
+    && (await appMovil.locator('dialog[open]').count()) === 0
+    && (await appMovil.evaluate(() => window.__reproducido.length)) === 0
+    && /Se está viendo en «Tele Hisense»/.test(await appMovil.textContent('.mando-tele')));
+  await appMovil.reload();
+  await appMovil.evaluate(() => { window.__compartir.pedido = window.__compartir.activo = true; window.__teles.push({ id: 'telesalon1', nombre: 'Tele Hisense' }); });
+  await appMovil.tap('.home-tile >> text=TV en directo');
+  await appMovil.waitForSelector('.channels .a-tele');
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/ver-tele-canales.png` });
+  await appMovil.tap('.channels li:has-text("Canal Dos") .a-tele');
+  await appMovil.waitForFunction(() => window.__mandado.length > 0, null, { timeout: 5000 }).catch(() => {});
+  check('app en el móvil: con la tele abierta, el botón de un canal lo pone en ella con un solo toque',
+    (await mandados()).join('|') === 'Canal Dos' && (await appMovil.evaluate(() => window.__reproducido.length)) === 0);
+  await appMovil.tap('.mando-tele >> text=Dejar de mandar y verlo aquí');
+  // Serie: al elegir la tele no se manda lo último que se vio, solo el capítulo que se toca.
+  await appMovil.tap('.sections >> text=Series');
+  await appMovil.tap('.cats button >> nth=0');
+  await appMovil.tap('.channels .channel >> nth=0');
+  await appMovil.tap('dialog.ficha[open] .ficha-tele');
+  await appMovil.waitForSelector('.episodes li');
+  await appMovil.waitForTimeout(300);
+  const alAbrirSerie = await mandados();
+  await appMovil.tap('.episodes .channel >> nth=0');
+  await appMovil.waitForFunction(() => window.__mandado.length > 1, null, { timeout: 5000 }).catch(() => {});
+  const conCapitulo = await appMovil.evaluate(() => window.__mandado.map((x) => x.media.src));
+  check('app en el móvil: en una serie, la tele pone el capítulo que se toca (y nada antes)',
+    alAbrirSerie.length === 1 && conCapitulo.length === 2 && /^\/api\/series\//.test(conCapitulo[1]));
+  // La tele se apaga: lo dice y, al volver a tocar cuando ya está, lo intenta otra vez.
+  await appMovil.evaluate(() => { window.__apagada = window.__teles.splice(0); });
+  await appMovil.tap('.episodes .channel >> nth=0');
+  const avisaApagada = await appMovil.waitForSelector('.mando-tele .error', { timeout: 5000 }).then(() => true, () => false);
+  await appMovil.evaluate(() => window.__teles.push(...window.__apagada));
+  await appMovil.tap('.episodes .channel >> nth=0');
+  await appMovil.waitForFunction(() => window.__mandado.length > 2, null, { timeout: 5000 }).catch(() => {});
+  check('app en el móvil: si la tele no está lo dice, y al volver a tocar lo mismo se manda otra vez',
+    avisaApagada && (await mandados()).length === 3
+    && (await appMovil.waitForSelector('.mando-tele .error', { state: 'detached', timeout: 3000 }).then(() => true, () => false)));
   await appMovil.close();
+
+  // La tele, con un navegador que no deja empezar con sonido si nadie la ha tocado (lo normal).
+  const estricto = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', '--no-proxy-server'] });
+  const quieta = await (await estricto.newContext({ viewport: { width: 1280, height: 720 }, userAgent: VIDAA_UA })).newPage();
+  quieta.on('pageerror', (e) => errors.push(String(e)));
+  // Todo desde fuera de la página: evaluate y waitForSelector cuentan para Chrome como si alguien la hubiera tocado.
+  await quieta.addInitScript(() => {
+    const mirar = setInterval(() => {
+      if (!document.querySelector('.sin-sonido')) return;
+      clearInterval(mirar);
+      console.log('se ve sin sonido');
+    }, 100);
+  });
+  const sinSonido = quieta.waitForEvent('console', { predicate: (m) => m.text() === 'se ve sin sonido', timeout: 20000 }).then(() => true, () => false);
+  const apuntada = quieta.waitForRequest(/\/api\/mando\/espera\?/, { timeout: 15000 });
+  await quieta.goto(M3U);
+  const idQuieta = new URL((await apuntada).url()).searchParams.get('tele');
+  await quieta.waitForTimeout(500);
+  const canalHls = (await (await fetch(`${M3U}/api/channels?section=live`)).json()).items.find((x) => x.name === 'Canal HLS');
+  await fetch(`${M3U}/api/mando?tele=${idQuieta}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ media: { id: canalHls.id, name: canalHls.name, kind: canalHls.kind, src: `/api/stream/${canalHls.id}`, live: true } }),
+  });
+  const solaSinSonido = await sinSonido;
+  const seVe = (await plays(quieta)) && (await quieta.evaluate(() => document.querySelector('video').muted));
+  await quieta.keyboard.press('Enter');
+  await quieta.waitForTimeout(500);
+  check('ver en la tele: si nadie ha tocado la tele, se pone sola sin sonido y con OK se oye',
+    solaSinSonido && seVe && (await quieta.locator('.sin-sonido').count()) === 0
+    && (await quieta.evaluate(() => { const v = document.querySelector('video'); return !v.muted && !v.paused; })));
+  await estricto.close();
 
   // --- La versión de Google Play: la descarga cualquiera, así que no pide usuario y contraseña ---
   const appPlay = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();

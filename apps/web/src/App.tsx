@@ -31,7 +31,8 @@ import { hayIdsViejos, pasarIds } from './migrar';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
 import { activoPremium, conPremium, usePremium, verPremium } from './premium';
-import { mandar, useTeleEscucha, useTeles } from './mando';
+import { mandar, puedeMandar, useTeleEscucha, useTeles } from './mando';
+import { useCompartir, VerEnTele } from './VerEnTele';
 import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
 const FAVS = '★ Favoritos';
@@ -97,6 +98,12 @@ export interface Inicio {
   serie?: SerieRef;
   /** Enseñar la ficha de esta película o serie. */
   ficha?: Channel;
+}
+
+/** Lo que se manda con «Ver en la tele»: un vídeo, los capítulos de una serie o nada (solo se elige la tele). */
+interface ParaTele {
+  media?: Media;
+  serie?: Channel;
 }
 
 /** Temporizador para dormir: cuándo se para y cuántos minutos se eligieron. */
@@ -314,6 +321,9 @@ export function App() {
     // Idioma elegido en la ficha del móvil: se guarda aquí antes de abrir el vídeo.
     if (o.voz) setVoice(o.voz);
     if (o.subtitulos !== undefined) setSubLang(o.subtitulos);
+    // Lo que hubiera abierto encima taparía el vídeo.
+    setShowEnlace(false);
+    setShowAjustes(false);
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: inicioDeMedia(o.media) }));
     setScreen('main');
   });
@@ -856,19 +866,40 @@ function Main({
 
   // «Ver en la tele»: teles con la app abierta (en el mismo servidor o en «Compartir en la wifi»).
   // Con una elegida, lo que se elige aquí se pone allí y aquí no se reproduce nada.
-  const teles = useTeles(!tv);
+  // Lo que se quiere poner mientras se elige la tele o se espera a que se abra una.
+  const [paraTele, setParaTele] = useState<ParaTele | null>(null);
+  const conTele = !tv && puedeMandar();
+  const teles = useTeles(conTele, paraTele ? 1500 : undefined);
+  const [compartiendo] = useCompartir(3000, conTele);
+  // En cada canal y capítulo, solo si hay una tele a la que mandarlo o se está compartiendo.
+  const filaTele = conTele && (teles.length > 0 || compartida || Boolean(compartiendo && compartiendo.pedido));
   const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
   const mandado = useRef('');
   // Idioma que se ha tocado en la ficha abierta: va con lo que se mande a la tele desde ella.
   const idiomaFicha = useRef<{ voz: string; subtitulos: string } | null>(null);
   const idiomaTele = useRef<{ voz: string; subtitulos: string } | null>(null);
-  const verEnTele = (id: string) => {
+  const verEnTele = (id: string, que: ParaTele = {}) => {
     if (!conPremium('tele')) return;
     const tele = teles.find((x) => x.id === id);
     if (!tele) return;
-    mandado.current = '';
+    setParaTele(null);
+    // Al abrir los capítulos de una serie todavía no se manda nada: se manda el que se toque.
+    mandado.current = que.serie && current ? tele.id + current.id + current.src : '';
     setWatching(false);
     setDestino({ id: tele.id, nombre: nombreTeleDe(tele, teles) });
+    if (que.serie) openSeries(que.serie);
+    if (que.media) {
+      // `play` todavía no sabe que hay tele elegida: se apunta sin reproducir aquí y se manda solo.
+      probados.current.clear();
+      setCambio('');
+      setCurrent(que.media);
+    }
+  };
+  /** «Ver en la tele»: con una sola tele abierta se pone ya; si no, se elige o se explica cómo abrirla. */
+  const pedirTele = (que: ParaTele) => {
+    if (!conPremium('tele')) return;
+    if (teles.length === 1) verEnTele(teles[0].id, que);
+    else setParaTele(que);
   };
   useEffect(() => {
     if (!destino || !current) return;
@@ -877,20 +908,28 @@ function Main({
     mandado.current = k;
     const idioma = idiomaTele.current;
     idiomaTele.current = null;
-    mandar(destino.id, current, idioma).catch((e: Error) => setAvisoTele(e.message));
+    setAvisoTele('');
+    mandar(destino.id, current, idioma).catch((e: Error) => {
+      // Al volver a tocarlo se intenta otra vez.
+      mandado.current = '';
+      setAvisoTele(e.message);
+    });
   }, [destino, current]);
 
   /** Botón «Ver» de la ficha; con `tele`, primero se elige esa tele para que lo ponga ella. */
   const verFicha = (f: Channel, desdeElPrincipio: boolean, tele?: string) => {
     if (tele && !conPremium('tele')) return;
     setFicha(null);
-    if (tele) verEnTele(tele);
     // Con la tele elegida, el idioma de la ficha viaja con la orden (la tele lo apunta como suyo).
     if (destino || tele) idiomaTele.current = idiomaFicha.current;
     idiomaFicha.current = null;
     // Serie: se abren sus capítulos (con la tele elegida, el capítulo que se toque va allí).
-    if (f.section === 'series') {
+    if (f.section === 'series' && !tele) {
       openSeries(f);
+      return;
+    }
+    if (tele) {
+      verEnTele(tele, f.section === 'series' ? { serie: f } : { media: channelMedia(f) });
       return;
     }
     if (desdeElPrincipio) {
@@ -898,14 +937,7 @@ function Main({
       // Si ya se estaba viendo (en el mini reproductor), vuelve al principio sin cortar.
       if (current && current.id === f.id) player.current?.seek(0);
     }
-    if (!tele) {
-      play(channelMedia(f));
-      return;
-    }
-    // `play` todavía no sabe que hay tele elegida: se apunta sin reproducir aquí y se manda solo.
-    probados.current.clear();
-    setCambio('');
-    setCurrent(channelMedia(f));
+    play(channelMedia(f));
   };
 
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
@@ -984,7 +1016,8 @@ function Main({
     setCambio('');
     // Mandando a otra tele: aquí solo se apunta (se manda al cambiar lo que se ve).
     if (destino) {
-      setCurrent(m);
+      mandado.current = '';
+      setCurrent({ ...m });
       return;
     }
     // Lo que ya se está viendo (en el mini reproductor, por ejemplo) no se vuelve a abrir.
@@ -1117,6 +1150,8 @@ function Main({
   if (pedido.n !== ultimoPedido) {
     setUltimoPedido(pedido.n);
     setWatching(false);
+    setFicha(null);
+    setShowGuide(false);
     if (pedido.section !== section) {
       setListo(false);
       changeSection(pedido.section);
@@ -1553,12 +1588,16 @@ function Main({
             {t('Enviar a la tele')}
           </button>
         )}
-        {!tv && !destino && teles.length === 1 && (
-          <button className="ghost ver-tele-btn" title={t('Lo que elijas aquí se pondrá en esa tele')} onClick={() => verEnTele(teles[0].id)}>
-            {t('📺 Ver en «{tele}»', { tele: teles[0].nombre })}
+        {conTele && !destino && teles.length < 2 && (
+          <button
+            className="ghost ver-tele-btn"
+            title={teles.length ? t('Lo que elijas aquí se pondrá en esa tele') : t('Elegir aquí y que lo ponga la tele')}
+            onClick={() => pedirTele({})}
+          >
+            {teles.length ? t('📺 Ver en «{tele}»', { tele: teles[0].nombre }) : t('📺 Ver en la tele')}
           </button>
         )}
-        {!tv && !destino && teles.length > 1 && (
+        {conTele && !destino && teles.length > 1 && (
           <select
             className="ver-tele-sel"
             aria-label={t('Ver en la tele')}
@@ -2035,6 +2074,7 @@ function Main({
                         <span className="name">{nombreCapitulo(ep.name)}</span>
                         <Watched p={progressMap[m.id]} />
                       </button>
+                      {filaTele && !destino && <BotonTele que={nombreCapitulo(ep.name)} onClick={() => pedirTele({ media: m })} />}
                     </li>
                   );
                 })}
@@ -2090,6 +2130,9 @@ function Main({
                         />
                       )}
                     </button>
+                    {filaTele && !destino && ch.section === 'live' && (
+                      <BotonTele que={ch.name} onClick={() => pedirTele({ media: channelMedia(ch) })} />
+                    )}
                     <button
                       className={`fav ${favs.includes(ch.id) ? 'on' : ''}`}
                       disabled={tv && ch.section !== 'live'}
@@ -2167,13 +2210,40 @@ function Main({
           }}
         >
           {/* «Ver en la tele» también desde la ficha: se elige la tele y se pone allí. */}
-          {!tv && !destino &&
+          {conTele && !destino && teles.length === 0 && (
+            <button
+              className="ghost ficha-tele"
+              title={t('Elegir aquí y que lo ponga la tele')}
+              onClick={() => {
+                if (!conPremium('tele')) return;
+                idiomaTele.current = idiomaFicha.current;
+                idiomaFicha.current = null;
+                setFicha(null);
+                pedirTele(ficha.section === 'series' ? { serie: ficha } : { media: channelMedia(ficha) });
+              }}
+            >
+              {t('📺 Ver en la tele')}
+            </button>
+          )}
+          {conTele && !destino &&
             teles.map((x) => (
               <button key={x.id} className="ghost ficha-tele" title={t('Lo que elijas aquí se pondrá en esa tele')} onClick={() => verFicha(ficha, false, x.id)}>
                 {t('📺 Ver en «{tele}»', { tele: nombreTeleDe(x, teles) })}
               </button>
             ))}
         </Ficha>
+      )}
+      {paraTele && !mini && (
+        <VerEnTele
+          que={paraTele.media ? paraTele.media.name : paraTele.serie ? paraTele.serie.name : ''}
+          teles={teles.map((x) => ({ id: x.id, nombre: nombreTeleDe(x, teles) }))}
+          compartida={compartida}
+          onTele={(id) => verEnTele(id, paraTele)}
+          onClose={() => {
+            idiomaTele.current = null;
+            setParaTele(null);
+          }}
+        />
       )}
       {showGuide && liveCurrent && (
         <Guide
@@ -2187,6 +2257,15 @@ function Main({
         />
       )}
     </div>
+  );
+}
+
+/** «Ver en la tele» de un canal o un capítulo de la lista. */
+function BotonTele({ que, onClick }: { que: string; onClick: () => void }) {
+  return (
+    <button className="a-tele" title={t('Ver en la tele')} aria-label={t('Ver «{que}» en la tele', { que })} onClick={onClick}>
+      📺
+    </button>
   );
 }
 

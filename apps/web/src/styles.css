@@ -236,6 +236,13 @@ aside > * + * { margin-top: 0.5rem; }
 
 .fav { flex: none; background: none; color: var(--line); padding: 0.5rem 0.65rem; font-size: 1.2rem; }
 .channels li:hover .fav { color: var(--muted); }
+/* «Ver en la tele» de cada canal y capítulo (no sale en el modo tele). */
+.a-tele { flex: none; background: none; padding: 0.5rem 0.55rem; font-size: 1.15rem; line-height: 1; }
+dialog.ver-tele .ver-tele-que { margin: 0 0 1rem; font-size: 1.15rem; font-weight: 700; }
+dialog.ver-tele .ver-tele-opcion { display: block; width: 100%; margin-bottom: 0.6rem; padding: 0.8rem; }
+dialog.ver-tele .ver-tele-pin strong { font-size: 1.6rem; letter-spacing: 0.25em; margin-left: 0.4rem; }
+dialog.ver-tele .ver-tele-espera { margin: 1rem 0; color: #ffd166; }
+.sin-sonido { position: absolute; top: 1.2rem; left: 1.2rem; z-index: 3; margin: 0; padding: 0.6rem 1rem; border-radius: 0.5rem; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 1.1rem; }
 .fav.on, .channels li:hover .fav.on { color: #ffd166; }
 
 .more { background: var(--line); color: var(--text); }
@@ -772,6 +779,7 @@ button.peligro { background: var(--warn); color: #1a1000; }
 @media (pointer: coarse) {
   html:not(.tv) .channel { min-height: 3.4rem; }
   html:not(.tv) .fav { padding: 0.9rem 0.8rem; color: var(--muted); }
+  html:not(.tv) .a-tele { padding: 0.9rem 0.7rem; }
   html:not(.tv) .fav.on { color: #ffd166; }
   html:not(.tv) button.ghost { padding: 0.6rem 0.75rem; }
   html:not(.tv) select { padding: 0.75rem 0.8rem; }
