@@ -91,6 +91,9 @@ async function pedir<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** ¿Se puede mandar desde aquí? En las primeras versiones de la app de Android, no. */
+export const puedeMandar = () => !nativo || Boolean(puente());
+
 /** Teles encendidas a las que se puede mandar algo ahora. */
 export async function teles(): Promise<Tele[]> {
   let lista: unknown;
@@ -171,7 +174,7 @@ export function useTeleEscucha(activo: boolean, fn: (o: Orden) => void) {
 }
 
 /** Móvil u ordenador: teles a las que se puede mandar (se mira cada pocos segundos). */
-export function useTeles(activo: boolean): Tele[] {
+export function useTeles(activo: boolean, cadaMs = LISTA_MS): Tele[] {
   const [lista, setLista] = useState<Tele[]>([]);
   useEffect(() => {
     if (!activo) {
@@ -184,11 +187,11 @@ export function useTeles(activo: boolean): Tele[] {
         .then((l) => !parado && setLista((antes) => (JSON.stringify(antes) === JSON.stringify(l) ? antes : l)))
         .catch(() => !parado && setLista([]));
     mirar();
-    const timer = window.setInterval(mirar, LISTA_MS);
+    const timer = window.setInterval(mirar, cadaMs);
     return () => {
       parado = true;
       window.clearInterval(timer);
     };
-  }, [activo]);
+  }, [activo, cadaMs]);
   return lista;
 }
