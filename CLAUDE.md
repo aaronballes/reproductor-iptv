@@ -18,9 +18,10 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
   normal y `npm test` lo prueba sin Android con `pruebas/PruebaWifi.java` si hay `javac`.
   `TeleCercana.java` (tele) y `BuscarTeles.java` (móvil) mandan de app a app por la wifi, sin servidor;
   también en Java normal, y `Cercanas.java` los une con Android.
-  El APK solo se compila en GitHub Actions. Sale en dos versiones: `src/descarga` (Downloader, con
-  actualizador y todo desbloqueado) y `src/play` (Google Play, con Premium y sin actualizador).
-  Lo que se bloquea sin Premium pasa por `conPremium()` de `apps/web/src/premium.ts`. Guía en `docs/google-play.md`.
+  El APK solo se compila en GitHub Actions. Sale en tres versiones: `src/descarga` (Downloader, con
+  actualizador y todo desbloqueado), `src/play` (Google Play) y `src/amazon` (tienda de Amazon); las dos
+  últimas, con Premium y sin actualizador (`src/tienda`).
+  Lo que se bloquea sin Premium pasa por `conPremium()` de `apps/web/src/premium.ts`. Guías en `docs/google-play.md` y `docs/amazon.md`.
 - `pruebas/` — proveedor IPTV falso y prueba de navegador.
 - `raspberry/` — instalador, servicio systemd y actualización para la Raspberry Pi con Tailscale Funnel
   (guía en `docs/raspberry-tailscale.md`).
