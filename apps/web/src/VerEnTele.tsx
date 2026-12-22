@@ -68,7 +68,8 @@ export function VerEnTele({
         ))
       ) : !compartiendo ? (
         <>
-          <p className="hint-text">{t('Para mandar vídeos a la tele, enciende primero «Compartir en la wifi».')}</p>
+          <p className="hint-text">{t('Si tu tele tiene esta app (Fire TV o Android TV), ábrela en ella y conecta los dos aparatos a la misma wifi: saldrá aquí sola.')}</p>
+          <p className="hint-text">{t('Si tu tele no tiene la app, enciende «Compartir en la wifi» y ábrela en su navegador.')}</p>
           <button className="compartir-boton" disabled={Boolean(estado && estado.pedido && !estado.error)} onClick={() => setEstado(compartir(true))}>
             {estado && estado.pedido && !estado.error ? t('Encendiendo…') : t('Compartir en la wifi')}
           </button>

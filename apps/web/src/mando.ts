@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Media } from './api';
 import { getSubLang, getVoice, t, tError } from './i18n';
-import { nativo } from './nativo';
+import { enMiLista, nativo } from './nativo';
 import { parseJson } from '../../server/src/catalogo';
 
 /** Lo que está poniendo una tele. */
@@ -25,6 +25,10 @@ export interface Tele {
   nombre: string;
   /** null si no tiene nada puesto. */
   estado?: EstadoTele | null;
+  /** App a app: «pedido» (la tele está preguntando si deja mandar) o «no» (ha dicho que no). */
+  permiso?: string;
+  /** Nombre de lo último que se le mandó, si no está en la lista de la tele. */
+  fallo?: string;
 }
 
 /** Lo que se puede hacer desde el móvil: «saltar» suma segundos (o resta) e «ir» va a uno. */
@@ -151,11 +155,24 @@ export async function teles(): Promise<Tele[]> {
   } else {
     lista = (await pedir<{ teles?: unknown }>('/api/mando/teles')).teles;
   }
-  return Array.isArray(lista)
-    ? lista
-        .filter((x) => x && typeof x.id === 'string' && typeof x.nombre === 'string')
-        .map((x): Tele => ({ id: x.id, nombre: x.nombre, estado: leerEstado(x.estado) }))
-    : [];
+  if (!Array.isArray(lista)) return [];
+  return Promise.all(
+    lista
+      .filter((x) => x && typeof x.id === 'string' && typeof x.nombre === 'string')
+      .map(async (x): Promise<Tele> => {
+        const tele: Tele = { id: x.id, nombre: x.nombre, estado: leerEstado(x.estado) };
+        if (!nativo) return tele;
+        if (x.permiso === 'pedido' || x.permiso === 'no') tele.permiso = x.permiso;
+        // De app a app cada aparato tiene su lista: aquí se usa lo mismo, pero de la de aquí.
+        if (tele.estado) {
+          const m = await enMiLista(tele.estado.media).catch(() => null);
+          if (m) tele.estado.media = m;
+        }
+        const f = typeof x.estado === 'string' && x.estado ? (parseJson(x.estado) || {}).fallo : '';
+        if (typeof f === 'string' && f) tele.fallo = f;
+        return tele;
+      }),
+  );
 }
 
 /** Manda a una tele lo que tiene que poner, con la voz y los subtítulos elegidos en este aparato. */
@@ -231,7 +248,24 @@ export function useTeleEscucha(activo: boolean, fn: (o: Orden) => void, accion: 
       // La parte de Android avisa al momento (también con el vídeo abierto a pantalla completa).
       const p = puente();
       if (!p) return;
-      window.iptvOrden = (json) => recibir(parseJson(json));
+      let ultima = 0;
+      window.iptvOrden = (json) => {
+        const o = parseJson(json);
+        const orden = leerOrden(o);
+        if (!orden) {
+          recibir(o);
+          return;
+        }
+        // El móvil puede tener otra lista: se busca lo mismo en la de aquí.
+        const n = ++ultima;
+        enMiLista(orden.media)
+          .catch(() => orden.media)
+          .then((media) => {
+            if (n !== ultima || !window.iptvOrden) return;
+            if (media) ref.current({ ...orden, media });
+            else if (p.mandoFallo) p.mandoFallo(orden.media.name);
+          });
+      };
       p.mandoSoyTele!(nombreTele());
       return () => {
         window.iptvOrden = undefined;
@@ -275,9 +309,12 @@ export function useTeles(activo: boolean, cadaMs = LISTA_MS): Tele[] {
         .then((l) => !parado && setLista((antes) => (JSON.stringify(antes) === JSON.stringify(l) ? antes : l)))
         .catch(() => !parado && setLista([]));
     mirar();
+    // La app busca por detrás y lo cuenta a la siguiente: la segunda vez se mira enseguida.
+    const pronto = nativo ? window.setTimeout(mirar, 1500) : 0;
     const timer = window.setInterval(mirar, cadaMs);
     return () => {
       parado = true;
+      window.clearTimeout(pronto);
       window.clearInterval(timer);
     };
   }, [activo, cadaMs]);

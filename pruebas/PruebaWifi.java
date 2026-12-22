@@ -12,6 +12,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Prueba de «Compartir en la wifi» sin Android: arranca el mismo ServidorWifi de la app con
@@ -41,8 +46,90 @@ public final class PruebaWifi {
         idioma("sr", "Srpski (Latin)", "sr", 0, 0);
     }
 
+    private static TeleCercana.Almacen memoria(Map<String, String> m) {
+        return new TeleCercana.Almacen() {
+            @Override
+            public synchronized String leer(String clave) {
+                return m.get(clave);
+            }
+
+            @Override
+            public synchronized void guardar(String clave, String valor) {
+                m.put(clave, valor);
+            }
+        };
+    }
+
+    /** Lo que ve la página del móvil, repitiendo hasta que cumpla (o se acabe el tiempo). */
+    private static String hasta(BuscarTeles b, String que, boolean si) throws InterruptedException {
+        String r = "";
+        for (int i = 0; i < 60; i++) {
+            r = b.unir("{\"teles\":[]}");
+            if (r.contains(que) == si) return r;
+            Thread.sleep(150);
+        }
+        throw new IllegalStateException("Del móvil a la app de la tele: se esperaba " + (si ? "" : "que no saliera ") + que + " y hay " + r);
+    }
+
+    private static void espero(boolean bien, String que) {
+        if (!bien) throw new IllegalStateException("Del móvil a la app de la tele: " + que);
+    }
+
+    /** La app del móvil encuentra la de la tele, pide permiso una vez, manda y se entera de lo que pone. */
+    private static void appAApp(int puerto) throws Exception {
+        List<String> llegado = Collections.synchronizedList(new ArrayList<>());
+        List<String> preguntas = Collections.synchronizedList(new ArrayList<>());
+        boolean[] acepta = {false};
+        TeleCercana tele = new TeleCercana("Fire TV del salón", memoria(new HashMap<>()), new TeleCercana.Receptor() {
+            @Override
+            public void preguntar(String movil, TeleCercana.Respuesta r) {
+                preguntas.add(movil);
+                r.dar(acepta[0]);
+            }
+
+            @Override
+            public boolean mandar(String orden) {
+                return llegado.add(orden);
+            }
+
+            @Override
+            public String estado() {
+                return "{\"media\":{\"id\":\"c1\"}}";
+            }
+        }, puerto);
+        tele.abrir();
+        // En la prueba no hay más red que este ordenador: se busca aquí, como si ya se conociera.
+        Map<String, String> datos = new HashMap<>();
+        datos.put("ultimas", "127.0.0.1");
+        BuscarTeles movil = new BuscarTeles("Móvil de prueba", memoria(datos), puerto);
+        String lista = hasta(movil, "Fire TV del salón", true);
+        espero(!lista.contains("c1"), "sin permiso no se cuenta lo que se ve");
+        String id = lista.replaceAll("^.*?\"id\":\"([a-f0-9]+)\".*$", "$1");
+        String canal = "{\"media\":{\"id\":\"c1\",\"name\":\"Cañón\"}}";
+        espero(movil.mandar(id, canal), "la tele está y se le puede mandar");
+        hasta(movil, "\"permiso\":\"no\"", true);
+        espero(llegado.isEmpty() && preguntas.size() == 1, "si en la tele dicen que no, no llega nada");
+        // Otro móvil, al que sí se le deja.
+        acepta[0] = true;
+        Map<String, String> datos2 = new HashMap<>();
+        datos2.put("ultimas", "127.0.0.1");
+        BuscarTeles otro = new BuscarTeles("Otro móvil", memoria(datos2), puerto);
+        hasta(otro, "Fire TV del salón", true);
+        espero(otro.mandar(id, canal), "se puede mandar");
+        hasta(otro, "\\\"c1\\\"", true);
+        espero(llegado.size() == 1 && llegado.get(0).equals(canal), "al aceptar llega lo elegido: " + llegado);
+        espero(otro.mandar(id, "{\"accion\":\"pausa\"}") && llegado.size() == 2, "la pausa llega al momento");
+        espero(preguntas.size() == 2 && preguntas.get(1).equals("Otro móvil"), "solo se pregunta la primera vez");
+        // La tele cierra la app.
+        tele.cerrar();
+        espero(!otro.mandar(id, canal), "con la app de la tele cerrada se avisa");
+        hasta(otro, "salón", false);
+    }
+
     public static void main(String[] args) throws Exception {
         idiomas();
+        appAApp(args.length > 4 ? Integer.parseInt(args[4]) : 47931);
+        System.out.println("Del móvil a la app de la tele: bien");
         int puerto = Integer.parseInt(args[0]);
         Path dist = Paths.get(args[1]).toAbsolutePath().normalize();
         String motor = args[2];

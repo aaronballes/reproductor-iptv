@@ -242,29 +242,30 @@ public class MainActivity extends Activity {
             return Compartir.estado(MainActivity.this);
         }
 
-        /** «Ver en la tele»: teles con la app abierta desde «Compartir en la wifi» (JSON {teles}). */
+        /** «Ver en la tele»: teles con la app abierta, por «Compartir en la wifi» o en la misma red (JSON {teles}). */
         @JavascriptInterface
         public String mandoTeles() {
-            return Mando.teles();
+            return Cercanas.teles(MainActivity.this);
         }
 
         /** Manda a una tele lo que tiene que poner (JSON {media}). false si ya no está abierta. */
         @JavascriptInterface
         public boolean mandoMandar(String tele, String orden) {
-            boolean mandada = Mando.mandar(tele, orden);
+            boolean mandada = Cercanas.mandar(MainActivity.this, tele, orden);
             // El vídeo de este aparato (en la ventanita) se cierra: el proveedor suele dejar una sola conexión.
             if (mandada && !Mando.ESTA.equals(tele)) runOnUiThread(PlayerActivity::soltar);
             return mandada;
         }
 
         /**
-         * Este aparato (una tele) recibe lo que le manden desde el móvil por «Compartir en la wifi»,
-         * también con el vídeo a pantalla completa. Con el nombre vacío deja de recibirlo.
+         * Este aparato (una tele) recibe lo que le manden desde el móvil (de app a app o por
+         * «Compartir en la wifi»), también con el vídeo a pantalla completa. Con el nombre vacío deja de recibirlo.
          */
         @JavascriptInterface
         public void mandoSoyTele(String nombre) {
             if (nombre == null || nombre.isEmpty()) {
                 Mando.soyTele("", null);
+                Cercanas.soyTele(MainActivity.this, "");
                 return;
             }
             Mando.soyTele(nombre, orden -> {
@@ -272,6 +273,13 @@ public class MainActivity extends Activity {
                 if (Mando.esAccion(orden)) runOnUiThread(() -> PlayerActivity.accion(orden));
                 else ejecutar("window.iptvOrden && window.iptvOrden(" + JSONObject.quote(orden) + ")");
             });
+            Cercanas.soyTele(MainActivity.this, nombre);
+        }
+
+        /** Tele: lo que ha pedido el móvil no está en la lista de este aparato (para que lo diga el móvil). */
+        @JavascriptInterface
+        public void mandoFallo(String nombre) {
+            Mando.fallo(nombre);
         }
 
         /** Móvil: cierra el vídeo de aquí antes de mandarlo a la tele (dirá por dónde iba). true si había uno. */
@@ -392,6 +400,24 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    /** La pantalla principal, si está abierta. */
+    static Activity pantalla() {
+        MainActivity m = abierta.get();
+        return m == null || m.isFinishing() || m.isDestroyed() ? null : m;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Cercanas.vista(this, true);
+    }
+
+    @Override
+    protected void onStop() {
+        Cercanas.vista(this, false);
+        super.onStop();
+    }
+
     @Override
     protected void onPause() {
         delante = false;
@@ -413,6 +439,7 @@ public class MainActivity extends Activity {
         if (abierta.get() == this) {
             abierta = new WeakReference<>(null);
             Mando.soyTele("", null);
+            Cercanas.soyTele(this, "");
         }
         premium.cerrar();
         web.destroy();

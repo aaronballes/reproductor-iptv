@@ -222,7 +222,12 @@ no se puede abrir desde el móvil: hay que dejar la app abierta en ella. Si nadi
 su navegador puede obligar a empezar sin sonido; se oye al pulsar OK en el mando.
 
 - Con el servidor (ordenador, Raspberry o Tailscale): la tele y el móvil con el enlace de siempre.
-- Con la app de Fire TV: enciende **Compartir en la wifi** en el Fire TV y abre en el móvil la
+- Con la app en la tele (Fire TV o Android TV) y en el móvil, los dos en la misma wifi: abre la app en
+  las dos y la tele sale sola en el móvil, sin direcciones ni PIN. La primera vez la tele pregunta si
+  deja a ese móvil mandar vídeos; se elige **Permitir** con el mando y ya no lo pregunta más. Cada
+  aparato usa su propia lista: la tele busca en la suya lo que se le manda. Si no sale, puede que el
+  router no deje que los aparatos de la wifi se vean entre ellos (pasa en las redes de invitados).
+- Con la app de Fire TV y el navegador del móvil: enciende **Compartir en la wifi** en el Fire TV y abre en el móvil la
   dirección que sale (o escanea el QR). El Fire TV lo pone al momento, aunque esté viendo otra cosa.
 - Con una tele que solo tiene navegador (Hisense VIDAA): ábrela con la dirección de
   «Compartir en la wifi» del Fire TV o del móvil, y elige desde el móvil.

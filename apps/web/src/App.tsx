@@ -919,7 +919,8 @@ function Main({
   useEffect(() => {
     if (!destino || !estadoTele) return;
     const m = estadoTele.media;
-    if (current && current.id === m.id) confirmado.current = true;
+    // (De app a app, el mismo canal puede tener otro número: vale con el nombre.)
+    if (current && (current.id === m.id || (nativo && current.name === m.name))) confirmado.current = true;
     else if (!confirmado.current) return;
     else {
       mandado.current = destino.id + m.id + m.src;
@@ -932,6 +933,13 @@ function Main({
     // Solo cuando la tele cuenta algo nuevo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destino, estadoTele]);
+  // La tele tiene su propia lista (de app a app) y no ha encontrado en ella lo que se le mandó.
+  const falloTele = (teleDestino && teleDestino.fallo) || '';
+  const permisoTele = (teleDestino && teleDestino.permiso) || '';
+  const avisoFallo =
+    falloTele && current && current.name === falloTele
+      ? t('«{nombre}» no está en la lista de la tele. Pon en ella la misma lista que en el móvil o elige otra cosa.', { nombre: falloTele })
+      : '';
   const accionEnTele = (accion: Accion, valor?: number) => {
     if (!destino) return Promise.resolve();
     setAvisoTele('');
@@ -1795,13 +1803,14 @@ function Main({
                 media={current}
                 estado={estadoTele}
                 parada={Boolean(teleDestino) && !estadoTele && (parada || confirmado.current)}
+                permiso={permisoTele}
                 trayendo={trayendo}
                 onAccion={accionEnTele}
                 onCanal={section === 'live' && !open && current && current.live && items.length > 1 && items.some((ch) => ch.id === current.id) ? zap : undefined}
                 onPoner={() => current && play(current)}
                 onAqui={traerAqui}
               />
-              {avisoTele && <p className="error">{avisoTele}</p>}
+              {(avisoTele || avisoFallo) && <p className="error">{avisoTele || avisoFallo}</p>}
             </div>
           </div>
         ) : nativo ? (
