@@ -65,6 +65,7 @@ final class Compartir {
 
     static void activar(Context c, boolean si) {
         Context app = c.getApplicationContext();
+        if (si && !Premium.activo(app)) return;
         prefs(app).edit().putBoolean(ACTIVO, si).apply();
         Intent i = new Intent(app, ServicioCompartir.class);
         if (si) {
@@ -77,7 +78,7 @@ final class Compartir {
 
     /** Si estaba encendido y no funciona (al reiniciar el aparato o actualizar la app), se vuelve a encender. */
     static void recuperar(Context c) {
-        if (pedido(c) && ServicioCompartir.servidor == null) arrancar(c.getApplicationContext(), new Intent(c, ServicioCompartir.class));
+        if (pedido(c) && Premium.activo(c) && ServicioCompartir.servidor == null) arrancar(c.getApplicationContext(), new Intent(c, ServicioCompartir.class));
     }
 
     private static void arrancar(Context app, Intent i) {

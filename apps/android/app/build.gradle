@@ -57,6 +57,8 @@ android {
             // porque llevan firmas distintas: así se pueden tener las dos instaladas.
             applicationId 'es.reproductoriptv.app'
             targetSdk 36
+            // Lo que pide la librería de pagos de Google (Android 6).
+            minSdk 23
             if (clavePlay) signingConfig signingConfigs.play
         }
     }
@@ -99,4 +101,6 @@ dependencies {
     implementation 'com.google.android.gms:play-services-cast-framework:21.5.0'
     implementation 'androidx.mediarouter:mediarouter:1.7.0'
     implementation 'androidx.appcompat:appcompat:1.7.0'
+    // Pago único de Premium, solo en la versión de Google Play.
+    playImplementation 'com.android.billingclient:billing:9.2.1'
 }

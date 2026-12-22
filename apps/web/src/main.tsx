@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { PremiumDialogo } from './Premium';
 import { startInstall } from './instalar';
 import { iniciarAtras, nativo } from './nativo';
 import { aplicarLetra } from './ajustes';
@@ -29,6 +30,8 @@ function arrancar() {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
+      {/* Va antes: si se abre encima de otra ventana, el mando la encuentra a ella. */}
+      <PremiumDialogo />
       <App />
     </StrictMode>,
   );

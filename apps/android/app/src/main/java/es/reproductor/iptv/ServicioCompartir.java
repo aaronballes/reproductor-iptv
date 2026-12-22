@@ -222,6 +222,10 @@ public class ServicioCompartir extends Service {
 
     /** Pasa una ruta de la API a la página y espera su respuesta (se llama desde el servidor, nunca en el hilo principal). */
     private ServidorWifi.Respuesta llamar(String metodo, String ruta, String cuerpo) throws IOException {
+        if (!Premium.activo(this)) {
+            return new ServidorWifi.Respuesta(403, ServidorWifi.error(
+                    "Compartir en la wifi es una función Premium. Actívala en la app del aparato que comparte."));
+        }
         try {
             if (!listo.await(30, TimeUnit.SECONDS)) throw new IOException("La app no ha arrancado");
             String id = String.valueOf(siguiente.incrementAndGet());

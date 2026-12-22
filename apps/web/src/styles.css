@@ -966,3 +966,14 @@ dialog.compartir .error { margin: 0.75rem 0 0; }
   .compartir-datos { display: block; }
   .compartir-qr-caja { margin: 1rem auto 0; }
 }
+
+/* Premium (versión de Google Play) */
+dialog.premium { width: 34rem; }
+.premium-motivo { margin: 0 0 0.5rem; font-weight: 600; }
+dialog.premium .premium-ventajas { max-height: none; }
+dialog.premium .premium-ventajas li { display: block; padding: 0.5rem 0; }
+.premium-comprar { display: block; width: 100%; }
+dialog.premium .premium-nota { margin: 0.5rem 0 0; }
+
+/* El campo para elegir archivo se abre con su botón: no se enseña. */
+input[hidden] { display: none !important; }

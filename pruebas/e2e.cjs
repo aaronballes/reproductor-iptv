@@ -1381,6 +1381,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'error', mensaje: 'No se ha podido descargar la versión nueva.' })));
   check('app Fire TV: si falla la actualización lo explica y deja reintentar',
     await tele.waitForSelector('.update-note button >> text=Reintentar', { timeout: 5000 }).then(() => true, () => false));
+  check('app Fire TV: la de Downloader no enseña nada de Premium', (await tele.locator('.premium-btn').count()) === 0);
   check('app Fire TV: abre en el inicio y en modo tele', await tele.evaluate(() => document.documentElement.classList.contains('tv')));
   await tele.click('.home-tile >> text=TV en directo');
   check('app Fire TV: sin proveedor guardado, explica cómo añadirlo',
@@ -1716,6 +1717,111 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       return document.activeElement.classList.contains('close') && b.bottom <= window.innerHeight + 1 && r.bottom > 0;
     }));
   if (process.env.CAPTURAS) await appPlay.screenshot({ path: `${process.env.CAPTURAS}/play-privacidad.png` });
+
+  // Premium en la versión de Google Play: 7 días de prueba y después un pago único.
+  const abrirPlay = async (premium, tamano) => {
+    const p = await (await browser.newContext({ viewport: tamano || { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.addInitScript((inicial) => {
+      window.__premium = inicial;
+      window.__comprar = 0;
+      window.__reproducido = [];
+      window.IPTVNativo = {
+        reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+        actualizacion: () => '', actualizar: () => {}, esTele: () => true, tienda: () => true,
+        premium: () => JSON.stringify(window.__premium),
+        comprarPremium: () => { window.__comprar++; },
+        guardarCopia: () => { window.__copiado = true; return JSON.stringify({ donde: 'Descargas' }); },
+        leerCopia: () => JSON.stringify({ error: 'no-encontrada' }),
+        estadoCompartir: () => JSON.stringify({ pedido: false, activo: false, direccion: '', pin: '1234', error: '' }),
+        compartir: () => JSON.stringify({ pedido: true, activo: true, direccion: '', pin: '1234', error: '' }),
+        nuevoPin: () => '{}',
+      };
+      localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+    }, { comprado: false, hasta: 0, precio: '', pendiente: false, error: '', ...premium });
+    await p.route('**/nativo/get?**', descargaNativa);
+    await p.goto(M3U);
+    await p.waitForSelector('.home-tile');
+    return p;
+  };
+  const DIA = 86400000;
+  // ¿Ha salido la ventana de Premium explicando esto? (Y la cierra.)
+  const pidePremium = async (p, motivo) => {
+    const ok = await p.waitForSelector('dialog.premium .premium-motivo', { timeout: 5000 })
+      .then(async (e) => motivo.test(await e.textContent()), () => false);
+    if (ok) await p.click('dialog.premium .close');
+    return ok;
+  };
+
+  const enPrueba = await abrirPlay({ hasta: Date.now() + 5.5 * DIA, precio: '4,99 €' });
+  check('Premium: durante la prueba el inicio dice cuántos días quedan', /prueba, 6 d/.test(await enPrueba.textContent('.premium-btn')));
+  await enPrueba.click('.compartir-btn');
+  check('Premium: durante la prueba se puede usar todo',
+    await enPrueba.waitForSelector('dialog.compartir', { timeout: 5000 }).then(() => true, () => false)
+    && (await enPrueba.locator('dialog.premium').count()) === 0);
+  await enPrueba.click('dialog.compartir .close');
+  await enPrueba.click('.premium-btn');
+  await enPrueba.waitForSelector('dialog.premium');
+  check('Premium: explica que la prueba no cobra nada al acabar, con el precio de Google Play y un solo pago',
+    /quedan 6 días. Al acabar no se cobra nada/.test(await enPrueba.textContent('dialog.premium'))
+    && /Comprar por 4,99 €/.test(await enPrueba.textContent('.premium-comprar'))
+    && /sin suscripción/.test(await enPrueba.textContent('dialog.premium')));
+  if (process.env.CAPTURAS) await enPrueba.screenshot({ path: `${process.env.CAPTURAS}/premium-prueba.png` });
+  await enPrueba.close();
+
+  const gratis = await abrirPlay({ hasta: Date.now() - DIA, precio: '4,99 €' });
+  await gratis.click('.compartir-btn');
+  check('Premium: sin pagar, compartir en la wifi lo explica', await pidePremium(gratis, /Ver en la tele/));
+  await gratis.click('.ajustes-btn');
+  await gratis.click('.copia-guardar');
+  check('Premium: sin pagar, guardar la copia lo explica y no guarda nada',
+    await gratis.waitForSelector('dialog.premium .premium-motivo', { timeout: 5000 }).then(() => true, () => false)
+    && !(await gratis.evaluate(() => window.__copiado)));
+  await gratis.keyboard.press('ArrowDown');
+  check('Premium: encima de otra ventana, el mando maneja la de Premium y «atrás» cierra solo esa',
+    await gratis.evaluate(() => Boolean(document.activeElement.closest('dialog.premium')) && window.iptvAtras()
+      && !document.querySelector('dialog.premium[open]') && Boolean(document.querySelector('dialog.ajustes[open]'))));
+  await gratis.click('dialog.ajustes .close');
+  await gratis.click('.perfil-btn');
+  await gratis.click('.perfil-card.nuevo');
+  check('Premium: sin pagar, añadir perfiles lo explica', await pidePremium(gratis, /varios perfiles/));
+  await gratis.click('.perfil-card');
+  await gratis.click('.home-tile >> text=TV en directo');
+  await gratis.waitForSelector('.channels li');
+  await gratis.click('.channels >> text=Canal Uno');
+  check('Premium: sin pagar, los canales se ven igual',
+    await gratis.waitForFunction(() => window.__reproducido.length > 0, null, { timeout: 5000 }).then(() => true, () => false));
+  await gratis.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], premium: 'mini' })));
+  check('Premium: sin pagar, minimizar el reproductor de Android lo explica al volver', await pidePremium(gratis, /mini reproductor/));
+  const ahora = await gratis.waitForFunction(() => /Gran Premio/.test(document.querySelector('.now').textContent), null, { timeout: 10000 }).then(() => true, () => false);
+  check('Premium: sin pagar se ve lo que echan ahora, pero no lo de después',
+    ahora && !/Tertulia deportiva/.test(await gratis.textContent('body')));
+  await gratis.click('header button >> text=/^Guía$/');
+  check('Premium: sin pagar, la guía completa lo explica', await pidePremium(gratis, /guía de programación completa/));
+  await gratis.click('.home-btn');
+  await gratis.click('.home-tile >> text=Películas');
+  await gratis.click('.cat-card, .channels li button');
+  await gratis.waitForSelector('dialog.ficha, .channels li .channel', { timeout: 5000 });
+  if (!(await gratis.locator('dialog.ficha').count())) await gratis.click('.channels li .channel');
+  await gratis.click('.ficha-despues');
+  check('Premium: sin pagar, «Ver más tarde» lo explica y no lo guarda', await pidePremium(gratis, /ver más tarde/)
+    && !/✓/.test(await gratis.textContent('.ficha-despues')));
+  await gratis.click('.ficha-despues');
+  await gratis.click('.premium-comprar');
+  check('Premium: «Comprar» abre el pago de Google Play', (await gratis.evaluate(() => window.__comprar)) === 1);
+  if (process.env.CAPTURAS) await gratis.screenshot({ path: `${process.env.CAPTURAS}/premium-comprar.png` });
+  await gratis.evaluate(() => {
+    window.__premium = { ...window.__premium, comprado: true };
+    window.iptvPremium(JSON.stringify(window.__premium));
+  });
+  check('Premium: al pagar se activa al momento, sin perder el foco del mando',
+    /Ya tienes Premium/.test(await gratis.textContent('dialog.premium'))
+    && await gratis.evaluate(() => document.activeElement.classList.contains('close')));
+  await gratis.click('dialog.premium .close');
+  await gratis.click('.ficha-despues');
+  check('Premium: después de pagar funciona lo que estaba bloqueado',
+    /✓/.test(await gratis.textContent('.ficha-despues')) && (await gratis.locator('dialog.premium').count()) === 0);
+  await gratis.close();
   await appPlay.close();
 
   check('sin errores de JavaScript', errors.length === 0);

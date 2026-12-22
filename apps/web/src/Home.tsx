@@ -8,6 +8,7 @@ import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
+import { activoPremium, conPremium, diasPrueba, usePremium, verPremium } from './premium';
 import { estadoCompartir, puedeCompartir, type EstadoCompartir } from './wifi';
 import { CompartirWifi } from './Compartir';
 
@@ -84,6 +85,8 @@ export function Home({
   // App de Fire TV: aviso de versión nueva.
   const [nueva, setNueva] = useState<Actualizacion | null>(null);
   useEffect(() => alActualizacion(setNueva), []);
+  // Versión de Google Play: días de prueba o botón para comprar Premium.
+  const premium = usePremium();
   // App de Android: «Compartir en la wifi».
   const [compartirAbierto, setCompartirAbierto] = useState(false);
   const [compartiendo, setCompartiendo] = useState<EstadoCompartir | null>(() => (puedeCompartir() ? estadoCompartir() : null));
@@ -170,8 +173,13 @@ export function Home({
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
         </button>
+        {premium && !premium.comprado && (
+          <button className="ghost premium-btn" title={t('Qué da Premium y cuánto cuesta')} onClick={() => verPremium()}>
+            {activoPremium(premium) ? t('Premium: prueba, {n} d', { n: diasPrueba(premium) }) : t('Premium')}
+          </button>
+        )}
         {compartiendo && (
-          <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => setCompartirAbierto(true)}>
+          <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => conPremium('tele') && setCompartirAbierto(true)}>
             {t('Compartir en la wifi')}
           </button>
         )}

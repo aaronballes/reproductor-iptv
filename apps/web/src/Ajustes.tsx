@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ajustes, guardarAjustes, type Ajustes as Datos } from './ajustes';
 import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t } from './i18n';
 import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
+import { conPremium } from './premium';
 import { copiaNativa, nativo, tienda } from './nativo';
 
 /**
@@ -155,6 +156,7 @@ export function CopiaSeguridad() {
   const archivo = useRef<HTMLInputElement>(null);
 
   const guardar = () => {
+    if (!conPremium('copia')) return;
     const { texto, conEnlace } = hacerCopia();
     const nombre = nombreCopia();
     const aviso = conEnlace

@@ -19,6 +19,8 @@ ok 'Downloader: mantiene Android 14 como destino' si "$descarga" "^targetSdkVers
 ok 'Play: identificador propio' si "$play" "^package: name='es\.reproductoriptv\.app'"
 ok 'Play: sin permiso para instalar apps' no "$play" 'REQUEST_INSTALL_PACKAGES'
 ok 'Play: destino Android 16 (API 36)' si "$play" "^targetSdkVersion:'36'"
+ok 'Play: puede cobrar con Google Play' si "$play" 'com\.android\.vending\.BILLING'
+ok 'Downloader: sin cobros' no "$descarga" 'com\.android\.vending\.BILLING'
 ok 'Play: aparece en el inicio de Android TV' si "$play" '^leanback-launchable-activity'
 ok 'Play: lleva banner para la tele' si "$play" "^leanback-launchable-activity.*banner='[^']+'"
 ok 'Play: no exige pantalla táctil, wifi ni otra pieza que falte en teles' no "$play" \

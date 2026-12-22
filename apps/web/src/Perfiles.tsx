@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Clock, useFlechas } from './comun';
 import { t } from './i18n';
+import { activoPremium, conPremium, usePremium } from './premium';
 import { detectTv } from './tv';
 import {
   borrarPerfil,
@@ -34,6 +35,9 @@ export function Perfiles({ actual, onElegir }: { actual: string | null; onElegir
   const [error, setError] = useState('');
   const primero = useRef<HTMLButtonElement>(null);
   const campo = useRef<HTMLInputElement>(null);
+
+  // Sin Premium (versión de Google Play) se usa solo el primero; los demás se guardan por si vuelve.
+  const libre = activoPremium(usePremium());
 
   const cerrarForm = () => {
     setForm(null);
@@ -131,15 +135,18 @@ export function Perfiles({ actual, onElegir }: { actual: string | null; onElegir
                 key={p.id}
                 ref={i === 0 ? primero : undefined}
                 className={`perfil-card${p.id === actual && !editando ? ' actual' : ''}`}
-                onClick={() => (editando ? setForm({ id: p.id, nombre: p.nombre }) : onElegir(p.id))}
+                onClick={() => {
+                  if (editando) setForm({ id: p.id, nombre: p.nombre });
+                  else if (i === 0 || conPremium('perfiles')) onElegir(p.id);
+                }}
               >
                 <Avatar perfil={p} />
                 <span className="perfil-nombre">{p.nombre}</span>
-                {editando && <span className="perfil-sub">{t('Cambiar')}</span>}
+                {editando ? <span className="perfil-sub">{t('Cambiar')}</span> : !libre && i > 0 && <span className="perfil-sub">{t('Premium')}</span>}
               </button>
             ))}
             {!editando && lista.length < MAX_PERFILES && (
-              <button className="perfil-card nuevo" onClick={() => setForm({ id: '', nombre: '' })}>
+              <button className="perfil-card nuevo" onClick={() => conPremium('perfiles') && setForm({ id: '', nombre: '' })}>
                 <span className="avatar">+</span>
                 <span className="perfil-nombre">{t('Añadir perfil')}</span>
               </button>

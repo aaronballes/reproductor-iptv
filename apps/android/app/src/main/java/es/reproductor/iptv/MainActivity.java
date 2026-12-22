@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private WebViewAssetLoader assets;
     private Actualizador actualizador;
+    private Premium premium;
     /** Archivo que está eligiendo la página (copia de seguridad), si hay uno. */
     private ValueCallback<Uri[]> elegirArchivo;
 
@@ -120,6 +121,8 @@ public class MainActivity extends Activity {
         actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
         actualizador.comprobar();
+        premium = new Premium(this, json -> ejecutar(
+                "window.iptvPremium && window.iptvPremium(" + JSONObject.quote(json) + ")"));
         web.addJavascriptInterface(new Puente(), "IPTVNativo");
         // «Compartir en la wifi» encendido pero parado (Android cerró la app): se vuelve a encender.
         Compartir.recuperar(this);
@@ -178,6 +181,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean tienda() {
             return Actualizador.TIENDA;
+        }
+
+        /** Premium (JSON de Premium.estado), o vacío si esta versión lo lleva todo desbloqueado. */
+        @JavascriptInterface
+        public String premium() {
+            return premium.estado();
+        }
+
+        /** Abre el pago de Google Play. */
+        @JavascriptInterface
+        public void comprarPremium() {
+            premium.comprar();
         }
 
         /** La página se pone en modo tele (mando) o en modo táctil (móvil y tableta). */
@@ -302,6 +317,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        // Una compra puede confirmarse con la app en segundo plano.
+        premium.repasar();
     }
 
     @Override
@@ -310,6 +327,7 @@ public class MainActivity extends Activity {
             abierta = new WeakReference<>(null);
             Mando.soyTele("", null);
         }
+        premium.cerrar();
         web.destroy();
         super.onDestroy();
     }
