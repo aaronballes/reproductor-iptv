@@ -71,7 +71,7 @@ final class ServidorWifi {
     /** Host válido: una IP (o localhost), nunca un nombre. Así una web de fuera no puede hacerse pasar por este servidor. */
     private static final Pattern HOST = Pattern.compile(
             "^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+\\]|localhost)(:\\d{1,5})?$");
-    private static final Pattern VIDEO = Pattern.compile("^/api/(stream/[^/]+|series/[^/]+/[^/]+)$");
+    private static final Pattern VIDEO = Pattern.compile("^/api/(stream/[^/]+|archivo/[^/]+|series/[^/]+/[^/]+)$");
     private static final Pattern MANIFIESTO = Pattern.compile("\\.m3u8($|\\?)", Pattern.CASE_INSENSITIVE);
     private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]+)\"");
 
@@ -362,7 +362,7 @@ final class ServidorWifi {
         synchronized (this) {
             long ahora = System.currentTimeMillis();
             if (ahora < bloqueadoHasta) {
-                aviso = "Demasiados intentos. Espera un minuto y vuelve a probar.";
+                aviso = Textos.t("Demasiados intentos. Espera un minuto y vuelve a probar.");
             } else if (MessageDigest.isEqual(escrito.trim().getBytes(), pin.getBytes())) {
                 fallos = 0;
                 aviso = null;
@@ -372,7 +372,7 @@ final class ServidorWifi {
                     fallos = 0;
                     bloqueadoHasta = ahora + 60_000;
                 }
-                aviso = "Ese PIN no es. Míralo en la app, en «Compartir en la wifi».";
+                aviso = Textos.t("Ese PIN no es. Míralo en la app, en «Compartir en la wifi».");
             }
         }
         if (aviso != null) {
@@ -384,22 +384,22 @@ final class ServidorWifi {
     }
 
     private void paginaPin(OutputStream out, int estado, String aviso) throws IOException {
-        String html = "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">"
+        String html = "<!DOCTYPE html><html lang=\"" + Textos.idioma() + "\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + "<title>Teleteca IPTV</title><style>"
-                + "html,body{margin:0;height:100%;background:#0f1220;color:#eef0f8;font-family:sans-serif}"
+                + "html,body{margin:0;height:100%;background:#14100d;color:#f4ede7;font-family:sans-serif}"
                 + "body{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center}"
                 + "form{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.8rem;margin:0 0 1rem}"
-                + "p{font-size:1.1rem;line-height:1.5;color:#c3c8dc;margin:0 0 1.2rem}"
-                + "input{font-size:2.2rem;width:10rem;text-align:center;letter-spacing:.4em;padding:.4rem;border-radius:.5rem;border:.15rem solid #5b6cff;background:#1b2038;color:#fff}"
-                + "button{display:block;margin:1.2rem auto 0;font-size:1.3rem;padding:.7rem 2.4rem;border:0;border-radius:.5rem;background:#5b6cff;color:#fff}"
+                + "p{font-size:1.1rem;line-height:1.5;color:#cbbdb1;margin:0 0 1.2rem}"
+                + "input{font-size:2.2rem;width:10rem;text-align:center;letter-spacing:.4em;padding:.4rem;border-radius:.5rem;border:.15rem solid #ff7a3d;background:#1f1814;color:#fff}"
+                + "button{display:block;margin:1.2rem auto 0;font-size:1.3rem;padding:.7rem 2.4rem;border:0;border-radius:.5rem;background:#ff7a3d;color:#2a1006}"
                 + "input:focus,button:focus{outline:.2rem solid #ffd34d;outline-offset:.15rem}.aviso{color:#ff9d9d}"
                 + "</style></head><body><form method=\"post\" action=\"/entrar\">"
                 + "<h1>Teleteca IPTV</h1>"
-                + "<p>Escribe el PIN que sale en la app, en «Compartir en la wifi».</p>"
+                + "<p>" + Textos.t("Escribe el PIN que sale en la app, en «Compartir en la wifi».") + "</p>"
                 + (aviso == null ? "" : "<p class=\"aviso\" role=\"alert\">" + aviso + "</p>")
                 + "<input name=\"pin\" type=\"tel\" inputmode=\"numeric\" maxlength=\"8\" autocomplete=\"off\" autofocus>"
-                + "<button type=\"submit\">Entrar</button>"
+                + "<button type=\"submit\">" + Textos.t("Entrar") + "</button>"
                 + "</form></body></html>";
         texto(out, estado, "text/html; charset=utf-8", html);
     }
@@ -459,7 +459,9 @@ final class ServidorWifi {
     // ---------- Vídeo ----------
 
     private void video(Peticion p, OutputStream out) throws IOException {
-        Respuesta d = motor.llamar("GET", "/direccion?src=" + URLEncoder.encode(p.ruta, "UTF-8"), null);
+        // Lo ya emitido (/api/archivo) lleva en la consulta de qué hora a qué hora.
+        String src = p.ruta.startsWith("/api/archivo/") ? p.ruta + "?" + p.consulta : p.ruta;
+        Respuesta d = motor.llamar("GET", "/direccion?src=" + URLEncoder.encode(src, "UTF-8"), null);
         String[] partes = d.estado == 200 && d.cuerpo != null ? d.cuerpo.split("\n", -1) : new String[0];
         if (partes.length == 0 || partes[0].isEmpty()) {
             json(out, 404, error("No se ha encontrado este canal, película o capítulo. Vuelve a la lista y elígelo otra vez."));

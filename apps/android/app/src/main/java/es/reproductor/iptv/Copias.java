@@ -36,7 +36,7 @@ final class Copias {
 
     static String guardar(Activity a, String nombre, String texto) {
         if (nombre == null || !nombre.startsWith(PREFIJO) || !nombre.endsWith(".json") || nombre.contains("/")) {
-            return error("Nombre de archivo no válido.");
+            return error(Textos.t("Nombre de archivo no válido."));
         }
         byte[] datos = texto.getBytes(StandardCharsets.UTF_8);
         try {
@@ -47,31 +47,31 @@ final class Copias {
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 ContentResolver cr = a.getContentResolver();
                 Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                if (u == null) return error("No se ha podido crear el archivo en Descargas.");
+                if (u == null) return error(Textos.t("No se ha podido crear el archivo en Descargas."));
                 try (OutputStream out = cr.openOutputStream(u)) {
-                    if (out == null) return error("No se ha podido escribir el archivo en Descargas.");
+                    if (out == null) return error(Textos.t("No se ha podido escribir el archivo en Descargas."));
                     out.write(datos);
                 }
             } else {
                 if (!permiso(a, Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
-                    return error("Acepta el permiso para guardar archivos y vuelve a pulsar «Guardar copia».");
+                    return error(Textos.t("Acepta el permiso para guardar archivos y vuelve a pulsar «Guardar copia»."));
                 }
                 File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (!dir.isDirectory() && !dir.mkdirs()) return error("No se ha encontrado la carpeta Descargas.");
+                if (!dir.isDirectory() && !dir.mkdirs()) return error(Textos.t("No se ha encontrado la carpeta Descargas."));
                 try (OutputStream out = new FileOutputStream(new File(dir, nombre))) {
                     out.write(datos);
                 }
             }
         } catch (Exception e) {
-            return error("No se ha podido guardar la copia en Descargas. Comprueba que queda espacio.");
+            return error(Textos.t("No se ha podido guardar la copia en Descargas. Comprueba que queda espacio."));
         }
-        return json("donde", "la carpeta Descargas (" + nombre + ")");
+        return json("donde", Textos.t("la carpeta Descargas (") + nombre + ")");
     }
 
     /** La copia más reciente de Descargas, o {error: "no-encontrada"} si no hay. */
     static String leer(Activity a) {
         if (Build.VERSION.SDK_INT <= 32 && !permiso(a, Manifest.permission.READ_EXTERNAL_STORAGE)) {
-            return error("Acepta el permiso para leer archivos y vuelve a pulsar «Recuperar copia».");
+            return error(Textos.t("Acepta el permiso para leer archivos y vuelve a pulsar «Recuperar copia»."));
         }
         try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -105,7 +105,7 @@ final class Copias {
                 return json("texto", leerTodo(in));
             }
         } catch (Exception e) {
-            return error("No se ha podido leer la copia de Descargas.");
+            return error(Textos.t("No se ha podido leer la copia de Descargas."));
         }
     }
 

@@ -17,7 +17,7 @@ interface Registro extends Tele {
 }
 
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
-const SRC = /^\/api\/(stream|series)\/[^\s"<>\\]{1,400}$/;
+const SRC = /^\/api\/(stream|archivo|series)\/[^\s"<>\\]{1,400}$/;
 const KINDS = ['hls', 'mpegts', 'file'];
 /** Idioma de voz o subtítulos elegido en la ficha ('es', 'spa', 'sí'…; '' sin subtítulos). */
 const IDIOMA = /^(?:[a-z0-9-]{0,12}|sí)$/;

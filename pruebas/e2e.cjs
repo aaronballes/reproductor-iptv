@@ -10,6 +10,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
 
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--no-proxy-server'] });
+  // Los aparatos de la prueba están en español (la app sale en el idioma del aparato; el inglés, en mejoras.cjs).
+  const contexto = browser.newContext.bind(browser);
+  browser.newContext = (opts) => contexto({ locale: 'es-ES', ...opts });
   const errors = [];
   // opts.serviceWorkers = 'block' cuando la prueba cambia peticiones con page.route: Playwright
   // no ve las que pasan por el service worker de la app instalable.
@@ -198,8 +201,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const letraAntes = await letraRaiz();
   await aj.click('header >> text=Ajustes');
   await aj.waitForSelector('dialog.ajustes');
-  check('ajustes: se abren desde el inicio con letra, voz, subtítulos y qué hacer al abrir',
-    (await aj.locator('dialog.ajustes select').count()) === 4);
+  check('ajustes: se abren desde el inicio con letra, idioma, voz, subtítulos y qué hacer al abrir',
+    (await aj.locator('dialog.ajustes select').count()) === 5);
   await aj.selectOption('dialog.ajustes select[name=letra]', '2');
   await aj.selectOption('dialog.ajustes select[name=voz]', 'en');
   await aj.selectOption('dialog.ajustes select[name=subtitulos]', 'es');
@@ -917,7 +920,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Enter');
   await tv.waitForSelector('.cats');
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-categorias.png` });
-  const toCat = await pressUntil('ArrowDown', 'channel:Cine');
+  // Las categorías van en dos columnas: se baja hasta su fila y se va a la derecha.
+  await pressUntil('ArrowDown', 'channel:⏱');
+  const toCat = await pressUntil('ArrowRight', 'channel:Cine');
   await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Película M3U');
   check('tele: se llega a Películas y a una categoría con las flechas', toMovies && toCat && (await pressUntil('ArrowDown', 'channel:Película M3U')));
@@ -1035,7 +1040,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await pressUntil('ArrowRight', 'tab:Series');
   await press('Enter');
   await tv.waitForSelector('.cats');
-  await pressUntil('ArrowDown', 'channel:Series');
+  await pressUntil('ArrowDown', 'channel:⏱');
+  await pressUntil('ArrowRight', 'channel:Series');
   await press('Enter');
   await tv.waitForFunction(() => document.querySelector('.channels li .name')?.textContent === 'Serie M3U');
   await pressUntil('ArrowDown', 'channel:Serie M3U');

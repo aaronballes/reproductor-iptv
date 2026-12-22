@@ -6,12 +6,16 @@
 import {
   connectionsOf,
   findChannels,
+  guardaPasado,
+  horasArchivo,
   idsNuevos,
+  kindOf,
   fuenteEfectiva,
   loadCatalog,
   parseJson,
   publicSource,
   sectionOf,
+  urlArchivo,
   SourceError,
   xtreamApi,
   xtreamSeries,
@@ -33,6 +37,7 @@ import {
   usarEnListas,
   type Listas,
 } from '../../server/src/listas';
+import { idiomaApp, t } from './i18n';
 import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 
 /** Lo que la app de Android pone a disposición de la página. */
@@ -58,6 +63,11 @@ interface Puente {
   estadoCompartir?(): string;
   compartir?(activar: boolean): string;
   nuevoPin?(): string;
+  /** Idioma de los textos que pone Android (reproductor, avisos): 'es' o 'en'. */
+  idioma?(id: string): void;
+  /** Avisos de programas (avisos.ts): JSON con los pendientes; y el canal del aviso con el que se ha abierto la app. */
+  avisos?(json: string): void;
+  avisoPendiente?(): string;
   /** «Ver en la tele» (mando.ts): teles abiertas (JSON {teles}), mandar a una y apuntarse como tele. */
   mandoTeles?(): string;
   mandoMandar?(tele: string, orden: string): boolean;
@@ -71,6 +81,10 @@ declare global {
     iptvNativoCerrado?: (json: string) => void;
     /** La app pregunta qué hacer con el botón "atrás" del mando: true si lo gestiona la página. */
     iptvAtras?: () => boolean;
+    /** Se ha elegido «Ver ahora» en un aviso de Android: hay que poner ese canal. */
+    iptvAviso?: (id: string) => void;
+    /** Android ha avisado de un programa de ese canal (encima del vídeo): la página ya no avisa. */
+    iptvAvisado?: (id: string) => void;
     /** Móvil: el reproductor de Android pasa a la ventanita (true) o vuelve a pantalla completa. */
     iptvNativoMinimizado?: (enVentana: boolean) => void;
     /** La app avisa de cambios en la actualización (JSON de Actualizacion). */
@@ -245,7 +259,8 @@ async function laGuia(c: Catalog): Promise<Guide | null> {
   if (Date.now() - falloGuia < 10 * 60_000) return guia;
   if (!cargandoGuia) {
     const url = c.epgUrl;
-    cargandoGuia = parseXmltv(trozos(url))
+    // En una tele hay poca memoria: de lo ya emitido, solo los dos últimos días.
+    cargandoGuia = parseXmltv(trozos(url), guardaPasado(c, 2))
       .then(({ byId, byName }) => (guia = { url, byId, byName, loadedAt: Date.now() }))
       .catch(() => {
         falloGuia = Date.now();
@@ -327,10 +342,11 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
     const g = c && (await laGuia(c));
     const out: Record<string, unknown> = {};
     if (!c || !g) return { available: false, guide: out };
-    const limit = Math.min(50, Math.max(1, Number(q.limit) || 2));
+    const limit = Math.min(500, Math.max(1, Number(q.limit) || 2));
+    const desde = Math.min(Date.now(), Number(q.desde) || Date.now());
     for (const id of (q.ids ?? '').split(',').filter(Boolean).slice(0, 500)) {
       const ch = c.byId.get(id);
-      const list = ch && ch.section === 'live' ? upcoming(g, ch, limit) : [];
+      const list = ch && ch.section === 'live' ? upcoming(g, ch, limit, ch.archivo ? desde : undefined) : [];
       if (list.length) out[id] = list;
     }
     return { available: true, guide: out };
@@ -411,10 +427,19 @@ export interface Cierre {
 /** Dirección real de un canal, película o capítulo a partir de su dirección en la app. */
 export async function direccion(src: string): Promise<{ url: string; hls: boolean; alt?: string } | null> {
   const c = await lista();
-  const m = src.match(/^\/api\/(stream|series)\/([^/?]+)(?:\/([^/?]+))?/);
+  const m = src.match(/^\/api\/(stream|archivo|series)\/([^/?]+)(?:\/([^/?]+))?/);
   if (!m) return null;
   const ch = c.byId.get(decodeURIComponent(m[2]));
   if (!ch) return null;
+  if (m[1] === 'archivo') {
+    const q: Record<string, string> = {};
+    new URLSearchParams(src.split('?')[1] || '').forEach((v, k) => (q[k] = v));
+    const h = horasArchivo(ch, q);
+    if (!h) return null;
+    const url = urlArchivo(ch, h.desde, h.hasta);
+    const alt = urlArchivo(ch, h.desde, h.hasta, true);
+    return { url, hls: kindOf(url) === 'hls', ...(alt !== url ? { alt } : {}) };
+  }
   if (m[1] === 'stream') {
     if (ch.section === 'series') return null;
     return ch.kind === 'mpegts' && ch.hlsUrl ? { url: ch.url, hls: false, alt: ch.hlsUrl } : { url: ch.url, hls: ch.kind === 'hls' };
@@ -461,6 +486,12 @@ export function iniciarAtras() {
       dialog.close();
       return true;
     }
+    // El aviso de que empieza un programa se cierra lo primero, también en el inicio.
+    const cerrar = document.querySelector('.aviso-cerrar') as HTMLElement | null;
+    if (cerrar) {
+      cerrar.click();
+      return true;
+    }
     // En el inicio, «atrás» sale de la app.
     if (document.querySelector('[data-salir]')) return false;
     const target = document.activeElement || document.body;
@@ -496,11 +527,37 @@ export function alActualizacion(fn: (a: Actualizacion | null) => void) {
 export function copiaNativa(): { guardar(nombre: string, texto: string): { donde?: string; error?: string }; leer(): { texto?: string; error?: string } } | null {
   const puente = window.IPTVNativo;
   if (!puente || typeof puente.guardarCopia !== 'function' || typeof puente.leerCopia !== 'function') return null;
-  const json = (s: string) => parseJson(s) || { error: 'La app no ha respondido. Vuelve a intentarlo.' };
+  const json = (s: string) => parseJson(s) || { error: t('La app no ha respondido. Vuelve a intentarlo.') };
   return {
     guardar: (nombre, texto) => json(puente.guardarCopia!(nombre, texto)),
     leer: () => json(puente.leerCopia!()),
   };
+}
+
+/** Pasa a Android los avisos de programas pendientes. */
+export function avisosNativos(l: { id: string; canal: string; titulo: string; start: number }[]) {
+  const p = window.IPTVNativo;
+  if (p && typeof p.avisos === 'function') p.avisos(JSON.stringify(l));
+}
+
+/** Llama a «ver» con el canal de un aviso de Android (también si la app se ha abierto desde él) y a «avisado» cuando avisa. */
+export function alAviso(ver: (id: string) => void, avisado: (id: string) => void) {
+  const p = window.IPTVNativo;
+  if (!p || typeof p.avisoPendiente !== 'function') return () => {};
+  window.iptvAviso = ver;
+  window.iptvAvisado = avisado;
+  const id = p.avisoPendiente();
+  if (id) ver(id);
+  return () => {
+    window.iptvAviso = undefined;
+    window.iptvAvisado = undefined;
+  };
+}
+
+/** Le dice a Android en qué idioma poner sus textos. */
+export function avisarIdioma() {
+  const p = window.IPTVNativo;
+  if (p && typeof p.idioma === 'function') p.idioma(idiomaApp());
 }
 
 export function actualizar() {

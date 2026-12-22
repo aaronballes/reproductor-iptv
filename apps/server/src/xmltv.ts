@@ -61,11 +61,25 @@ export function normalizeName(name: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-/** Lee un XMLTV por trozos para no cargar en memoria guías de cientos de megas. */
-export async function parseXmltv(chunks: AsyncIterable<string>, now = Date.now()) {
+/**
+ * Lee un XMLTV por trozos para no cargar en memoria guías de cientos de megas. De los canales que
+ * guardan lo ya emitido (pasado) se conservan también los programas de esos días.
+ */
+export async function parseXmltv(
+  chunks: AsyncIterable<string>,
+  pasado: { dias: number; canales: { epgId?: string; name: string }[] } = { dias: 0, canales: [] },
+  now = Date.now(),
+) {
   const byId = new Map<string, Programme[]>();
   const byName = new Map<string, string>();
   const from = now - KEEP_BEFORE;
+  const fromPasado = Math.min(from, now - pasado.dias * 24 * 3_600_000);
+  const conPasado = new Set<string>();
+  const nombres = new Set<string>();
+  for (const ch of pasado.canales) {
+    if (ch.epgId) conPasado.add(ch.epgId.toLowerCase());
+    nombres.add(normalizeName(ch.name));
+  }
   const to = now + KEEP_AFTER;
   let buf = '';
 
@@ -76,13 +90,14 @@ export async function parseXmltv(chunks: AsyncIterable<string>, now = Date.now()
       for (const d of m[2].matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/g)) {
         const key = normalizeName(text(d[1]));
         if (key && !byName.has(key)) byName.set(key, id);
+        if (key && nombres.has(key)) conPasado.add(id);
       }
     }
     for (const m of part.matchAll(/<programme\b([^>]*)>([\s\S]*?)<\/programme>/g)) {
       const start = parseXmltvTime(attr(m[1], 'start'));
       const stop = parseXmltvTime(attr(m[1], 'stop'));
       const id = attr(m[1], 'channel').toLowerCase();
-      if (!id || !(stop > from) || !(start < to) || !(stop > start)) continue;
+      if (!id || !(stop > (conPasado.has(id) ? fromPasado : from)) || !(start < to) || !(stop > start)) continue;
       const list = byId.get(id) ?? [];
       list.push({ start, stop, title: child(m[2], 'title') || 'Sin título', desc: child(m[2], 'desc') });
       byId.set(id, list);
@@ -107,7 +122,10 @@ export async function parseXmltv(chunks: AsyncIterable<string>, now = Date.now()
   return { byId, byName };
 }
 
-/** Programas que aún no han terminado de un canal, empezando por el que se emite ahora. */
+/**
+ * Programas de un canal que no habían terminado a la hora dada: con la de ahora, el que se emite y
+ * los siguientes; con una anterior, también los ya emitidos.
+ */
 export function upcoming(g: Guide, ch: { epgId?: string; name: string }, limit: number, now = Date.now()): Programme[] {
   const id = (ch.epgId ?? '').toLowerCase();
   const list = (id && g.byId.get(id)) || g.byId.get(g.byName.get(normalizeName(ch.name)) ?? '') || [];

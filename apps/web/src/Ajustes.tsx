@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ajustes, guardarAjustes, type Ajustes as Datos } from './ajustes';
-import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t } from './i18n';
+import { elegirIdioma, getSubLang, getVoice, IDIOMAS, idiomaElegido, setSubLang, setVoice, t } from './i18n';
 import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
 import { conPremium } from './premium';
 import { AjustesParental } from './Parental';
@@ -40,6 +40,15 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
           <option value={0}>{t('Normal')}</option>
           <option value={1}>{t('Grande')}</option>
           <option value={2}>{t('Muy grande')}</option>
+        </select>
+      </label>
+      <label>
+        {t('Idioma de la app')}
+        <select name="idioma" value={idiomaElegido()} onChange={(e) => elegirIdioma(e.target.value as '' | 'es' | 'en')}>
+          <option value="">{t('El de este aparato')}</option>
+          {/* Cada idioma se llama a sí mismo, para encontrarlo aunque no se entienda el resto. */}
+          <option value="es">Español</option>
+          <option value="en">English</option>
         </select>
       </label>
       <label>

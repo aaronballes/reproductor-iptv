@@ -72,10 +72,11 @@ public class ServicioCompartir extends Service {
     public void onCreate() {
         super.onCreate();
         actual = this;
+        MainActivity.cargarIdioma(this);
         principal = new Handler(Looper.getMainLooper());
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel c = new NotificationChannel(CANAL, "Compartir en la wifi", NotificationManager.IMPORTANCE_LOW);
-            c.setDescription("Aviso mientras la app se puede abrir desde otros aparatos de la wifi");
+            NotificationChannel c = new NotificationChannel(CANAL, Textos.t("Compartir en la wifi"), NotificationManager.IMPORTANCE_LOW);
+            c.setDescription(Textos.t("Aviso mientras la app se puede abrir desde otros aparatos de la wifi"));
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
         }
     }
@@ -97,8 +98,8 @@ public class ServicioCompartir extends Service {
                 servidor = s;
                 error = null;
             } catch (IOException e) {
-                error = "No se ha podido encender: otra app de este aparato está usando el puerto "
-                        + ServidorWifi.PUERTO + ". Ciérrala o reinicia el aparato y vuelve a intentarlo.";
+                error = Textos.t("No se ha podido encender: otra app de este aparato está usando el puerto ")
+                        + ServidorWifi.PUERTO + Textos.t(". Ciérrala o reinicia el aparato y vuelve a intentarlo.");
                 Compartir.prefs(this).edit().putBoolean("activo", false).apply();
                 stopSelf();
                 return START_NOT_STICKY;
@@ -149,12 +150,12 @@ public class ServicioCompartir extends Service {
         String dir = Compartir.direccion();
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANAL) : new Notification.Builder(this);
         return b.setSmallIcon(R.drawable.ic_compartir)
-                .setContentTitle("Compartiendo en la wifi")
-                .setContentText(dir.isEmpty() ? "Este aparato no está conectado a ninguna red"
+                .setContentTitle(Textos.t("Compartiendo en la wifi"))
+                .setContentText(dir.isEmpty() ? Textos.t("Este aparato no está conectado a ninguna red")
                         : dir + "  ·  PIN " + Compartir.pin(this))
                 .setContentIntent(abrir)
                 .setOngoing(true)
-                .addAction(0, "Dejar de compartir", parar)
+                .addAction(0, Textos.t("Dejar de compartir"), parar)
                 .build();
     }
 

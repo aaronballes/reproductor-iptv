@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Ficha as Datos } from './api';
 import { Logo, type Progress } from './comun';
-import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
+import { decimal, getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
 
 interface Opcion {
   id: string;
@@ -134,7 +134,7 @@ export function Ficha({
         datos.genre,
       ].filter(Boolean)
     : [];
-  const fondo = datos && datos.backdrop ? { backgroundImage: `linear-gradient(rgba(23, 27, 34, 0.82), #171b22 70%), url("${datos.backdrop.replace(/"/g, '%22')}")` } : undefined;
+  const fondo = datos && datos.backdrop ? { backgroundImage: `linear-gradient(rgba(31, 24, 20, 0.82), #1f1814 70%), url("${datos.backdrop.replace(/"/g, '%22')}")` } : undefined;
   const cerrar = () => dialog.current?.close();
 
   return (
@@ -152,7 +152,7 @@ export function Ficha({
           <h2>{item.name}</h2>
           {(meta.length > 0 || (datos && datos.rating > 0)) && (
             <p className="ficha-meta">
-              {datos && datos.rating > 0 && <span className="ficha-nota">★ {String(datos.rating).replace('.', ',')}</span>}
+              {datos && datos.rating > 0 && <span className="ficha-nota">★ {decimal(datos.rating)}</span>}
               {meta.join(' · ')}
             </p>
           )}

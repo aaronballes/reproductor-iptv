@@ -39,8 +39,8 @@ export const activaDe = (l: Listas): Lista | undefined => l.listas.find((x) => x
 export const listasPublicas = (l: Listas): ListaPublica[] =>
   l.listas.map(({ id, nombre, fuente }) => ({ ...publicSource(fuente), id, nombre, activa: id === l.activa }));
 
-/** Lo que se ve sin ser administrador: qué lista se usa (y su nombre, si hay varias). */
-export const resumenListas = (l: Listas) => ({ listaId: l.activa, lista: l.listas.length > 1 ? activaDe(l)?.nombre ?? '' : '' });
+/** Lo que se ve sin ser administrador: qué lista se usa (y su nombre, si hay varias) o si aún no hay ninguna. */
+export const resumenListas = (l: Listas) => ({ sinLista: !activaDe(l), listaId: l.activa, lista: l.listas.length > 1 ? activaDe(l)?.nombre ?? '' : '' });
 
 /**
  * Cómo quedan las listas con lo que llega del formulario: cambia la que diga input.lista (la que

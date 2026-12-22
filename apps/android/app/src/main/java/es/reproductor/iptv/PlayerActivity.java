@@ -139,11 +139,34 @@ public class PlayerActivity extends Activity {
     private TextView minimizarBtn;
     private LinearLayout botones;
     private AlertDialog idiomas;
+    private AlertDialog avisoPrograma;
+
+    /** Aviso de que empieza un programa marcado en la guía, encima del vídeo. */
+    private final Runnable mirarAvisos = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, 5000);
+            // En la ventanita avisa la página, si está a la vista.
+            if (enVentanita() || (avisoPrograma != null && avisoPrograma.isShowing())) return;
+            Avisos.Aviso a = Avisos.toca(PlayerActivity.this);
+            if (a == null) return;
+            MainActivity.ejecutar("window.iptvAvisado && window.iptvAvisado(" + JSONObject.quote(a.id) + ")");
+            avisoPrograma = new AlertDialog.Builder(PlayerActivity.this)
+                    .setTitle(a.titulo)
+                    .setMessage(a.texto())
+                    // La página pone el canal: abre otro reproductor y este se cierra.
+                    .setPositiveButton(Textos.t("Ver ahora"), (d, w) -> MainActivity.ejecutar(
+                            "window.iptvAviso && window.iptvAviso(" + JSONObject.quote(a.id) + ")"))
+                    .setNegativeButton(Textos.t("Cerrar"), null)
+                    .create();
+            avisoPrograma.show();
+        }
+    };
 
     private final Runnable avisarSueno = () -> {
         avisoSueno = true;
-        mostrarAviso("La reproducción se parará en 1 minuto por el temporizador para dormir.\n"
-                + (tactil ? "Toca la pantalla para seguir viendo." : "Pulsa cualquier botón para seguir viendo."));
+        mostrarAviso(Textos.t("La reproducción se parará en 1 minuto por el temporizador para dormir.\n")
+                + (tactil ? Textos.t("Toca la pantalla para seguir viendo.") : Textos.t("Pulsa cualquier botón para seguir viendo.")));
     };
     private final Runnable apagarSueno = () -> {
         temporizador = "apagado";
@@ -204,6 +227,7 @@ public class PlayerActivity extends Activity {
             finish();
             return;
         }
+        handler.postDelayed(mirarAvisos, 5000);
         elegido = actual;
         tactil = !MainActivity.esTele(this);
         premium = Premium.activo(this);
@@ -265,8 +289,8 @@ public class PlayerActivity extends Activity {
             player.prepare();
             player.setPlayWhenReady(true);
             mostrarRotulo(items.get(actual).name, tactil
-                    ? "Toca la pantalla para pausar, avanzar o elegir voz y subtítulos"
-                    : "OK pausa · ◀▶ 10 s · ▼ idioma y subtítulos · ▲ menú · Atrás volver", 5000);
+                    ? Textos.t("Toca la pantalla para pausar, avanzar o elegir voz y subtítulos")
+                    : Textos.t("OK pausa · ◀▶ 10 s · ▼ idioma y subtítulos · ▲ menú · Atrás volver"), 5000);
         }
     }
 
@@ -318,7 +342,7 @@ public class PlayerActivity extends Activity {
         minimizarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         minimizarBtn.setBackgroundColor(0xCC111827);
         minimizarBtn.setPadding(pad, pad / 2, pad, pad / 2);
-        minimizarBtn.setText(puedeVentanita() ? "Minimizar" : "Volver a la lista");
+        minimizarBtn.setText(puedeVentanita() ? Textos.t("Minimizar") : Textos.t("Volver a la lista"));
         minimizarBtn.setVisibility(tactil ? View.VISIBLE : View.GONE);
         minimizarBtn.setOnClickListener(v -> minimizar());
         botones.addView(minimizarBtn);
@@ -347,7 +371,7 @@ public class PlayerActivity extends Activity {
         teleActual = tele;
         if (enviarBtn != null) {
             enviarBtn.setVisibility(hayTeles || tele != null ? View.VISIBLE : View.GONE);
-            enviarBtn.setText(tele != null ? "Dejar de enviar" : "Enviar a la tele");
+            enviarBtn.setText(tele != null ? Textos.t("Dejar de enviar") : Textos.t("Enviar a la tele"));
         }
         if (player == null) return;
         if (tele != null && !antes) {
@@ -355,7 +379,7 @@ public class PlayerActivity extends Activity {
             apuntar(false);
             handler.removeCallbacks(reintentar);
             player.stop();
-            mostrarAviso("Se está viendo en «" + tele + "».\nToca «Dejar de enviar» para seguir viendo aquí.");
+            mostrarAviso(Textos.t("Se está viendo en «") + tele + Textos.t("».\nToca «Dejar de enviar» para seguir viendo aquí."));
         } else if (tele == null && antes) {
             aviso.setVisibility(View.GONE);
             if (!live && posTele >= 0) player.seekTo(posTele);
@@ -390,8 +414,8 @@ public class PlayerActivity extends Activity {
         if (live) {
             if (!it.alt.isEmpty()) return new Enviar.Video(it.alt, hls, it.name, true, 0);
             if (it.hls) return new Enviar.Video(it.url, hls, it.name, true, 0);
-            mostrarRotulo("Este canal no se puede enviar a la tele",
-                    "Chromecast solo admite canales en HLS y tu proveedor lo da en otro formato.", 6000);
+            mostrarRotulo(Textos.t("Este canal no se puede enviar a la tele"),
+                    Textos.t("Chromecast solo admite canales en HLS y tu proveedor lo da en otro formato."), 6000);
             return null;
         }
         String u = it.url.toLowerCase();
@@ -418,7 +442,7 @@ public class PlayerActivity extends Activity {
             // Se está viendo en la tele: el canal nuevo se pone allí.
             Enviar.Video v = videoParaTele(actual, 0);
             if (v != null) enviar.enviar(v);
-            mostrarRotulo(items.get(actual).name, "En «" + teleActual + "»", 4000);
+            mostrarRotulo(items.get(actual).name, Textos.t("En «") + teleActual + Textos.t("»"), 4000);
             return;
         }
         reintentos = 0;
@@ -432,10 +456,10 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
-                : tactil ? (previo >= 0 ? "Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior"
-                        : "Desliza hacia arriba o abajo para cambiar de canal")
-                : previo >= 0 ? "▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver"
-                : "▲▼ cambiar de canal · OK idioma y opciones · Atrás volver";
+                : tactil ? (previo >= 0 ? Textos.t("Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior")
+                        : Textos.t("Desliza hacia arriba o abajo para cambiar de canal"))
+                : previo >= 0 ? Textos.t("▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver")
+                : Textos.t("▲▼ cambiar de canal · OK idioma y opciones · Atrás volver");
         mostrarRotulo(it.name, ayuda, 4000);
     }
 
@@ -517,11 +541,11 @@ public class PlayerActivity extends Activity {
     private void reconectar(PlaybackException error) {
         int code = codigoHttp(error);
         boolean ocupada = code == 429 || code == 458 || code == 509;
-        String enUso = "Tu cuenta del proveedor ya se está usando en otro aparato.\n"
-                + "Cierra la app en el otro aparato o espera a que terminen.";
+        String enUso = Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n")
+                + Textos.t("Cierra la app en el otro aparato o espera a que terminen.");
         handler.removeCallbacks(reintentar);
         if (!live && ocupada) {
-            mostrarAviso(enUso + " Luego vuelve a intentarlo.");
+            mostrarAviso(enUso + Textos.t(" Luego vuelve a intentarlo."));
             return;
         }
         if (!ocupada) reintentos++;
@@ -529,7 +553,7 @@ public class PlayerActivity extends Activity {
         if (live && !visto && !usandoAlt && reintentos == 3 && !it.alt.isEmpty()) {
             // A la tercera se pide el mismo canal de otra forma (HLS), por si el fallo es ese.
             usandoAlt = true;
-            mostrarAviso("Probando otra forma de conectar con el canal…");
+            mostrarAviso(Textos.t("Probando otra forma de conectar con el canal…"));
             player.setMediaItem(mediaItem(it, true));
             player.prepare();
             player.setPlayWhenReady(true);
@@ -537,23 +561,23 @@ public class PlayerActivity extends Activity {
         }
         if (ocupada || reintentos > MAX_REINTENTOS) {
             if (!live) {
-                mostrarAviso("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.");
+                mostrarAviso(Textos.t("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde."));
                 return;
             }
-            String otro = tactil ? "Desliza para probar otro canal o vuelve atrás."
-                    : "Prueba otro canal con ▲▼ o vuelve con Atrás.";
+            String otro = tactil ? Textos.t("Desliza para probar otro canal o vuelve atrás.")
+                    : Textos.t("Prueba otro canal con ▲▼ o vuelve con Atrás.");
             if (lentos >= MAX_LENTOS) {
-                mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.") + "\n" + otro);
+                mostrarAviso((ocupada ? enUso : Textos.t("No se puede ver este canal ahora mismo.")) + "\n" + otro);
                 return;
             }
             // En vez de rendirse, se vuelve a probar sola dentro de un rato.
             lentos++;
-            mostrarAviso((ocupada ? enUso : "No se puede ver este canal ahora mismo.")
-                    + "\nSe volverá a intentar sola en 20 segundos. " + otro);
+            mostrarAviso((ocupada ? enUso : Textos.t("No se puede ver este canal ahora mismo."))
+                    + Textos.t("\nSe volverá a intentar sola en 20 segundos. ") + otro);
             handler.postDelayed(reintentar, ESPERA_LENTA);
             return;
         }
-        mostrarAviso(live ? "Se ha cortado la señal. Volviendo a conectar…" : "Se ha cortado el vídeo. Volviendo a conectar…");
+        mostrarAviso(live ? Textos.t("Se ha cortado la señal. Volviendo a conectar…") : Textos.t("Se ha cortado el vídeo. Volviendo a conectar…"));
         handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
     }
 
@@ -710,6 +734,7 @@ public class PlayerActivity extends Activity {
         }
         setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
         if (idiomas != null && idiomas.isShowing()) idiomas.dismiss();
+        if (avisoPrograma != null && avisoPrograma.isShowing()) avisoPrograma.dismiss();
         // Se suelta ya la conexión con el proveedor (por si se está abriendo otro vídeo).
         if (player != null) player.stop();
         if (activa.get() == this) activa = new WeakReference<>(null);
@@ -729,6 +754,16 @@ public class PlayerActivity extends Activity {
     private boolean puedeVentanita() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private boolean enVentanita() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+    }
+
+    /** ¿Se está viendo el vídeo a pantalla completa? Entonces avisa él de los programas. */
+    static boolean aPantallaCompleta() {
+        PlayerActivity p = activa.get();
+        return p != null && !p.isFinishing() && !p.enVentanita();
     }
 
     /** Pasa el vídeo a la ventanita. false si el aparato no lo deja. */
@@ -755,8 +790,6 @@ public class PlayerActivity extends Activity {
 
     // ---------- Idioma (voz) y subtítulos ----------
 
-    private static final Locale ES = new Locale("es");
-
     /** ¿Trae varias voces o algún subtítulo para elegir? */
     private boolean hayIdiomas() {
         if (player == null) return false;
@@ -776,9 +809,9 @@ public class PlayerActivity extends Activity {
         String idioma = "";
         String lang = f.language == null ? "" : f.language;
         if (!lang.isEmpty() && !"und".equals(lang)) {
-            idioma = Locale.forLanguageTag(lang).getDisplayLanguage(ES);
+            idioma = Locale.forLanguageTag(lang).getDisplayLanguage(Textos.region());
             if (idioma.equalsIgnoreCase(lang)) idioma = lang;
-            if (!idioma.isEmpty()) idioma = idioma.substring(0, 1).toUpperCase(ES) + idioma.substring(1);
+            if (!idioma.isEmpty()) idioma = idioma.substring(0, 1).toUpperCase(Textos.region()) + idioma.substring(1);
         }
         String label = f.label == null ? "" : f.label.trim();
         if (idioma.isEmpty()) return label.isEmpty() ? sinNombre + " " + n : label;
@@ -812,8 +845,8 @@ public class PlayerActivity extends Activity {
                 if (!g.isTrackSupported(i)) continue;
                 final Format f = g.getTrackFormat(i);
                 final TrackSelectionOverride o = new TrackSelectionOverride(g.getMediaTrackGroup(), i);
-                final String nombre = nombrePista(f, ++voces, "Voz");
-                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + "Voz: " + nombre);
+                final String nombre = nombrePista(f, ++voces, Textos.t("Voz"));
+                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + Textos.t("Voz: ") + nombre);
                 acciones.add(() -> {
                     TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                             .setOverrideForType(o);
@@ -823,7 +856,7 @@ public class PlayerActivity extends Activity {
                         vozElegida = corto;
                     }
                     player.setTrackSelectionParameters(b.build());
-                    mostrarRotulo("Voz: " + nombre, "", 3000);
+                    mostrarRotulo(Textos.t("Voz: ") + nombre, "", 3000);
                 });
             }
         }
@@ -840,8 +873,8 @@ public class PlayerActivity extends Activity {
                 if (g.isTrackSelected(i)) subsPuestos = true;
                 final Format f = g.getTrackFormat(i);
                 final TrackSelectionOverride o = new TrackSelectionOverride(g.getMediaTrackGroup(), i);
-                final String nombre = nombrePista(f, ++subs, "Subtítulos");
-                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + "Subtítulos: " + nombre);
+                final String nombre = nombrePista(f, ++subs, Textos.t("Subtítulos"));
+                nombres.add((g.isTrackSelected(i) ? "● " : "    ") + Textos.t("Subtítulos: ") + nombre);
                 acciones.add(() -> {
                     String corto = idiomaCorto(f);
                     TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
@@ -855,31 +888,31 @@ public class PlayerActivity extends Activity {
                         subsElegidos = corto;
                     }
                     player.setTrackSelectionParameters(b.build());
-                    mostrarRotulo("Subtítulos: " + nombre, "", 3000);
+                    mostrarRotulo(Textos.t("Subtítulos: ") + nombre, "", 3000);
                 });
             }
         }
         if (haySubs) {
-            nombres.add(antesDeSubs, (subsPuestos ? "    " : "● ") + "Sin subtítulos");
+            nombres.add(antesDeSubs, (subsPuestos ? "    " : "● ") + Textos.t("Sin subtítulos"));
             acciones.add(antesDeSubs, () -> {
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build());
                 subsElegidos = "";
-                mostrarRotulo("Sin subtítulos", "", 3000);
+                mostrarRotulo(Textos.t("Sin subtítulos"), "", 3000);
             });
         }
         if (nombres.isEmpty()) {
-            mostrarRotulo("Idioma", "Este vídeo solo trae una voz y no tiene subtítulos.", 4000);
+            mostrarRotulo(Textos.t("Idioma"), Textos.t("Este vídeo solo trae una voz y no tiene subtítulos."), 4000);
             return;
         }
         idiomas = new AlertDialog.Builder(this)
-                .setTitle("Idioma y subtítulos")
+                .setTitle(Textos.t("Idioma y subtítulos"))
                 .setItems(nombres.toArray(new String[0]), (d, which) -> {
                     if (which >= 0 && which < acciones.size()) acciones.get(which).run();
                 })
-                .setNegativeButton("Cerrar", null)
+                .setNegativeButton(Textos.t("Cerrar"), null)
                 .create();
         idiomas.show();
     }

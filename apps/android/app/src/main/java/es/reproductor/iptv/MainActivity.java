@@ -6,6 +6,7 @@ import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -25,12 +26,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
+import java.util.Locale;
 
 /**
  * Pantalla principal: la misma interfaz que la web, guardada dentro de la app.
@@ -41,10 +44,14 @@ public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     private static final int REPRODUCTOR = 1;
     private static final int ARCHIVO = 2;
+    private static final int NOTIFICACIONES = 3;
 
     /** La pantalla principal abierta ahora (el reproductor le avisa al pasar a la ventanita). */
     private static WeakReference<MainActivity> abierta = new WeakReference<>(null);
 
+    /** Canal de la notificación tocada, hasta que la página lo recoge. */
+    private volatile String avisoPendiente = "";
+    private volatile boolean delante;
     private WebView web;
     private WebViewAssetLoader assets;
     private Actualizador actualizador;
@@ -62,6 +69,12 @@ public class MainActivity extends Activity {
                 || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
+    /** Idioma de los textos de Android: el último que dijo la página o, antes de eso, el del aparato. */
+    static void cargarIdioma(Context c) {
+        String delAparato = Locale.getDefault().getLanguage().matches("es|ca|gl|eu") ? "es" : "en";
+        Textos.poner(c.getSharedPreferences("idioma", MODE_PRIVATE).getString("app", delAparato));
+    }
+
     /** La interfaz guardada en la app y las descargas al proveedor que pide (/nativo/get). */
     static WebResourceResponse local(WebViewAssetLoader assets, Uri u) {
         if (!HOST.equals(u.getHost())) return null;
@@ -74,6 +87,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         abierta = new WeakReference<>(this);
+        cargarIdioma(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(conMargenes(web));
@@ -110,7 +124,7 @@ public class MainActivity extends Activity {
                 elegirArchivo = callback;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                 try {
-                    startActivityForResult(Intent.createChooser(i, "Elige la copia de seguridad"), ARCHIVO);
+                    startActivityForResult(Intent.createChooser(i, Textos.t("Elige la copia de seguridad")), ARCHIVO);
                 } catch (ActivityNotFoundException e) {
                     elegirArchivo = null;
                     callback.onReceiveValue(null);
@@ -126,6 +140,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Puente(), "IPTVNativo");
         // «Compartir en la wifi» encendido pero parado (Android cerró la app): se vuelve a encender.
         Compartir.recuperar(this);
+        // Si se vuelve desde la lista de apps recientes, la notificación ya se atendió en su día.
+        if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) abrirAviso(getIntent());
         web.requestFocus();
         if (saved != null) web.restoreState(saved);
         else web.loadUrl("https://" + HOST + "/index.html");
@@ -251,12 +267,64 @@ public class MainActivity extends Activity {
             Mando.soyTele(nombre, orden -> ejecutar("window.iptvOrden && window.iptvOrden(" + JSONObject.quote(orden) + ")"));
         }
 
+        /** Idioma de la app ('es' o 'en'), para los textos que pone Android. */
+        @JavascriptInterface
+        public void idioma(String id) {
+            Textos.poner(id);
+            getSharedPreferences("idioma", MODE_PRIVATE).edit().putString("app", Textos.idioma()).apply();
+        }
+
+        /** Programas de los que hay que avisar (JSON), para hacerlo también con la app cerrada. */
+        @JavascriptInterface
+        public void avisos(String json) {
+            Avisos.guardar(MainActivity.this, json);
+            runOnUiThread(MainActivity.this::permisoDeAvisos);
+        }
+
+        /** Canal del aviso con el que se ha abierto la app (o vacío). Solo lo dice una vez. */
+        @JavascriptInterface
+        public String avisoPendiente() {
+            String id = avisoPendiente;
+            avisoPendiente = "";
+            return id;
+        }
+
         /** PIN nuevo: los aparatos que ya habían entrado tendrán que escribirlo. */
         @JavascriptInterface
         public String nuevoPin() {
             Compartir.nuevoPin(MainActivity.this);
             return Compartir.estado(MainActivity.this);
         }
+    }
+
+    /** Android 13 y siguientes: las notificaciones se piden la primera vez que se pone un aviso. */
+    private void permisoDeAvisos() {
+        if (Build.VERSION.SDK_INT < 33 || esTele(this) || !Avisos.hay(this)) return;
+        if (checkSelfPermission(Avisos.PERMISO) == PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences p = getSharedPreferences("avisos", MODE_PRIVATE);
+        if (p.getBoolean("pedido", false)) return;
+        p.edit().putBoolean("pedido", true).apply();
+        requestPermissions(new String[]{Avisos.PERMISO}, NOTIFICACIONES);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permisos, int[] dados) {
+        super.onRequestPermissionsResult(request, permisos, dados);
+        if (request != NOTIFICACIONES || dados.length == 0 || dados[0] == PackageManager.PERMISSION_GRANTED) return;
+        Toast.makeText(this, Textos.t("Sin permiso para las notificaciones, solo podremos avisarte con la app abierta."),
+                Toast.LENGTH_LONG).show();
+    }
+
+    /** Se ha tocado la notificación de un programa: la página pone su canal (ahora o en cuanto cargue). */
+    private void abrirAviso(Intent i) {
+        String id = Avisos.ACCION_VER.equals(i.getAction()) ? i.getStringExtra(Avisos.CANAL) : null;
+        if (id != null) avisoPendiente = id;
+    }
+
+    /** ¿Se está viendo la pantalla principal? Entonces avisa la página. */
+    static boolean aLaVista() {
+        MainActivity m = abierta.get();
+        return m != null && m.delante;
     }
 
     /** Ejecuta algo en la página de la pantalla principal, si está abierta (desde cualquier hilo). */
@@ -272,6 +340,8 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (Actualizador.ACCION_INSTALADO.equals(intent.getAction())) actualizador.resultado(intent);
+        abrirAviso(intent);
+        ejecutar("window.iptvAviso && (function (id) { if (id) window.iptvAviso(id); })(IPTVNativo.avisoPendiente())");
     }
 
     @Override
@@ -309,6 +379,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        delante = false;
         web.onPause();
         super.onPause();
     }
@@ -316,6 +387,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        delante = true;
         web.onResume();
         // Una compra puede confirmarse con la app en segundo plano.
         premium.repasar();

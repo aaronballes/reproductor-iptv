@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { guardaPasado, type Catalog } from './catalogo.js';
 import { config } from './config.js';
 import { getCatalog } from './source.js';
 import { parseXmltv, type Guide } from './xmltv.js';
@@ -35,20 +36,21 @@ async function* download(url: string): AsyncIterable<string> {
   yield* stream as AsyncIterable<string>;
 }
 
-async function load(url: string): Promise<Guide> {
-  const { byId, byName } = await parseXmltv(download(url));
+async function load(url: string, c: Catalog): Promise<Guide> {
+  const { byId, byName } = await parseXmltv(download(url), guardaPasado(c));
   return { url, byId, byName, loadedAt: Date.now() };
 }
 
 /** Guía cacheada. Devuelve null si no hay guía configurada o no se ha podido descargar. */
 export async function getGuide(force = false): Promise<Guide | null> {
-  const url = (await getCatalog()).epgUrl;
+  const c = await getCatalog();
+  const url = c.epgUrl;
   if (!url) return null;
   const now = Date.now();
   const stale = !guide || guide.url !== url || now - guide.loadedAt > config.refreshHours * 3_600_000;
   if (!force && !stale) return guide;
   if (!force && failed && failed.url === url && now - failed.at < RETRY_MS) return guide;
-  loading ??= load(url)
+  loading ??= load(url, c)
     .then((g) => {
       failed = null;
       return (guide = g);

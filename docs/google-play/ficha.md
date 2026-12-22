@@ -25,6 +25,8 @@ PREMIUM (un solo pago, sin suscripción)
 • Varios perfiles, cada uno con sus favoritos
 • Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi
 • Guía de programación completa
+• Avisos cuando empieza un programa y ver los ya emitidos, si tu proveedor los guarda
+• Varias listas y control parental con PIN
 • Mini reproductor, ver más tarde y copia de seguridad
 
 Los primeros 7 días tienes todo Premium sin pagar, y al acabar no se cobra nada.

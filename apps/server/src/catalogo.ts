@@ -66,10 +66,14 @@ export interface Channel {
   added?: number;
   /** Películas y series de Xtream: valoración sobre 10, si la dan. */
   rating?: number;
+  /** Directos cuyo proveedor guarda lo ya emitido: durante cuántos días. */
+  archivo?: number;
+  /** Dirección de lo ya emitido, con huecos para la hora (ver urlArchivo). Lleva credenciales. */
+  plantilla?: string;
 }
 
 /** Lo que se enseña de un canal: sin direcciones ni datos internos. */
-export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind' | 'added' | 'rating'>;
+export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind' | 'added' | 'rating' | 'archivo'>;
 
 /** clave: cómo reconoce el proveedor ese canal, película o serie (sale de ahí su id). */
 type Item = Omit<Channel, 'id'> & { clave?: string };
@@ -79,10 +83,20 @@ export interface Buscador {
   get(id: string): Channel | undefined;
 }
 
+/** Una categoría del proveedor. logos: algunas carátulas de lo que tiene (solo películas y series). */
+export interface Categoria {
+  name: string;
+  count: number;
+  logos?: string[];
+}
+
+/** Se dan de sobra porque muchas direcciones de imagen ya no existen. */
+const LOGOS_POR_CATEGORIA = 8;
+
 export interface Catalog {
   channels: Channel[];
   byId: Buscador;
-  categories: Record<Section, { name: string; count: number }[]>;
+  categories: Record<Section, Categoria[]>;
   totals: Record<Section, number>;
   /** Dirección de la guía XMLTV. Puede llevar credenciales: nunca se envía al navegador. */
   epgUrl: string;
@@ -174,11 +188,15 @@ export function parseM3u(text: string): Item[] {
   const out: Item[] = [];
   const series = new Map<string, Item>();
   let pending: { name: string; logo: string; category: string; epgId: string } | null = null;
+  let archivo: (url: string) => ReturnType<typeof archivoM3u> = () => undefined;
+  // Lo que dice la cabecera vale para los canales que no digan otra cosa.
+  const cabecera = text.slice(0, 4096).split(/\r?\n/).find((l) => l.trim().startsWith('#EXTM3U')) ?? '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('#EXTINF')) {
       const attr = (k: string) => line.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? '';
       const comma = line.lastIndexOf(',');
+      archivo = (url) => archivoM3u(url, (k) => attr(k) || (/^catchup/.test(k) ? cabecera.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? '' : ''));
       pending = {
         name: (comma >= 0 ? line.slice(comma + 1).trim() : '') || attr('tvg-name') || 'Sin nombre',
         logo: attr('tvg-logo'),
@@ -211,7 +229,7 @@ export function parseM3u(text: string): Item[] {
       } else {
         const section: Section = /\/movie\//i.test(line) || kind === 'file' ? 'movie' : 'live';
         const { epgId, ...rest } = pending;
-        out.push(section === 'live' ? { ...pending, section, url: line, kind } : { ...rest, section, url: line, kind });
+        out.push(section === 'live' ? { ...pending, section, url: line, kind, ...archivo(line) } : { ...rest, section, url: line, kind });
       }
       pending = null;
     }
@@ -270,11 +288,18 @@ async function xtreamList(src: Source, get: GetText, catAction: string, listActi
  * Formato de los directos de Xtream. Se prefiere MPEG-TS: es una sola conexión continua, como
  * en VLC. Con HLS el reproductor vuelve a pedir la lista cada pocos segundos y muchos
  * proveedores con límite de una conexión lo toman como una conexión nueva y la rechazan.
+ * De la misma respuesta sale la zona horaria del servidor (desfase, en ms), para lo ya emitido.
  */
-async function xtreamLiveExt(src: Source, get: GetText): Promise<'ts' | 'm3u8'> {
+async function xtreamCuenta(src: Source, get: GetText): Promise<{ ext: 'ts' | 'm3u8'; desfase: number }> {
   const info = await get(xtreamApi(src, '')).then(parseJson).catch(() => null);
   const formats = info?.user_info?.allowed_output_formats;
-  return !Array.isArray(formats) || formats.map(String).includes('ts') ? 'ts' : 'm3u8';
+  // Qué hora es para el servidor («2026-12-22 18:05:00») y qué hora es de verdad: su zona horaria.
+  const s = info?.server_info;
+  const m = String(s?.time_now ?? '').match(/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/);
+  const real = Number(s?.timestamp_now) * 1000;
+  const cuarto = 15 * 60_000;
+  const desfase = m && real > 0 ? Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - real) / cuarto) * cuarto : 0;
+  return { ext: !Array.isArray(formats) || formats.map(String).includes('ts') ? 'ts' : 'm3u8', desfase };
 }
 
 /** Conexiones abiertas y permitidas según la respuesta de player_api.php sin acción. */
@@ -299,11 +324,11 @@ const nota = (s: any) => {
 };
 
 async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
-  const [live, movies, series, ext] = await Promise.all([
+  const [live, movies, series, { ext, desfase }] = await Promise.all([
     xtreamList(src, get, 'get_live_categories', 'get_live_streams', true),
     xtreamList(src, get, 'get_vod_categories', 'get_vod_streams', false),
     xtreamList(src, get, 'get_series_categories', 'get_series', false),
-    xtreamLiveExt(src, get),
+    xtreamCuenta(src, get),
   ]);
   return [
     ...live.map(({ s, category }) => ({
@@ -316,6 +341,16 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
       url: xtreamFile(src, 'live', s.stream_id, ext),
       epgId: String(s.epg_channel_id ?? ''),
       hlsUrl: xtreamFile(src, 'live', s.stream_id, 'm3u8'),
+      ...(Number(s.tv_archive) === 1
+        ? {
+            archivo: diasArchivo(s.tv_archive_duration),
+            plantilla: plantillaXtream(
+              `${src.host}/timeshift/${encodeURIComponent(src.user)}/${encodeURIComponent(src.pass)}`,
+              encodeURIComponent(String(s.stream_id)),
+              desfase,
+            ),
+          }
+        : {}),
     })),
     ...movies.map(({ s, category }) => {
       const url = xtreamFile(src, 'movie', s.stream_id, extOf(s.container_extension));
@@ -416,6 +451,102 @@ export function idsNuevos(c: Catalog, viejos: string): Record<string, { id: stri
   return out;
 }
 
+/** Hasta cuántos días atrás se ofrece lo ya emitido, aunque el proveedor guarde más. */
+export const MAX_ARCHIVO = 7;
+
+const diasArchivo = (v: unknown) => {
+  const n = Number(v);
+  return n > 0 ? Math.min(MAX_ARCHIVO, Math.max(1, Math.floor(n))) : 1;
+};
+
+/** Dirección de lo ya emitido en un panel Xtream. El servidor quiere la hora en su zona ({xc:…}). */
+const plantillaXtream = (base: string, id: string, desfase: number) =>
+  `${base}/{minutos}/{xc:${desfase}}/${id}.ts`;
+
+/**
+ * Lo ya emitido en una lista M3U: catchup="default|append|shift|flussonic|xc" con catchup-source y
+ * catchup-days en cada canal (o en la cabecera, para todos). undefined si no lo hay o no se entiende.
+ */
+export function archivoM3u(url: string, attr: (k: string) => string): { archivo: number; plantilla: string } | undefined {
+  const modo = (attr('catchup') || attr('catchup-type')).toLowerCase();
+  const fuente = attr('catchup-source');
+  const dias = attr('catchup-days') || attr('tvg-rec') || attr('timeshift');
+  if (dias === '0' || (!modo && !fuente && !attr('tvg-rec'))) return undefined;
+  const archivo = diasArchivo(dias);
+  const con = (extra: string) => `${url}${url.indexOf('?') >= 0 ? '&' : '?'}${extra}`;
+  if (modo === 'append' && fuente) return { archivo, plantilla: /^[?&]/.test(fuente) && url.indexOf('?') >= 0 ? con(fuente.slice(1)) : url + fuente };
+  if (fuente) return { archivo, plantilla: /^https?:/i.test(fuente) ? fuente : url + fuente };
+  if (/^(flussonic|fs)/.test(modo)) {
+    // …/canal/index.m3u8 → …/canal/index-HORA-DURACIÓN.m3u8 · …/canal/mpegts → …/canal/timeshift_abs-HORA.ts
+    const hls = url.match(/^(.*)\.m3u8(\?.*)?$/i);
+    const ts = url.match(/^(.*\/)mpegts(\?.*)?$/i);
+    if (hls) return { archivo, plantilla: `${hls[1]}-{utc}-{duration}.m3u8${hls[2] || ''}` };
+    if (ts) return { archivo, plantilla: `${ts[1]}timeshift_abs-{utc}.ts${ts[2] || ''}` };
+    return undefined;
+  }
+  if (/^(xc|xtream|xstream)/.test(modo)) {
+    const m = url.match(/^(https?:\/\/[^/]+)\/(?:live\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.\w+)?$/i);
+    return m ? { archivo, plantilla: plantillaXtream(`${m[1]}/timeshift/${m[2]}/${m[3]}`, m[4], 0) } : undefined;
+  }
+  return { archivo, plantilla: con('utc={utc}&lutc={lutc}') };
+}
+
+/**
+ * Dirección de lo que un canal emitió entre dos horas (ms), o '' si el canal no lo guarda. hls: la
+ * misma en HLS, para los navegadores que no pueden con MPEG-TS (solo en paneles Xtream).
+ */
+export function urlArchivo(ch: Channel, desde: number, hasta: number, hls = false): string {
+  if (!ch.plantilla) return '';
+  const dos = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const s = (ms: number) => String(Math.floor(ms / 1000));
+  const dura = Math.max(60, Math.ceil((hasta - desde) / 1000));
+  const d = new Date(desde);
+  const valores: Record<string, string> = {
+    utc: s(desde),
+    start: s(desde),
+    timestamp: s(desde),
+    utcend: s(hasta),
+    end: s(hasta),
+    lutc: s(Date.now()),
+    now: s(Date.now()),
+    offset: s(Date.now() - desde),
+    duration: String(dura),
+    minutos: String(Math.ceil(dura / 60)),
+    Y: String(d.getUTCFullYear()),
+    m: dos(d.getUTCMonth() + 1),
+    d: dos(d.getUTCDate()),
+    H: dos(d.getUTCHours()),
+    M: dos(d.getUTCMinutes()),
+    S: dos(d.getUTCSeconds()),
+  };
+  const url = ch.plantilla.replace(/\$?\{(\w+)(?::([^}]*))?\}/g, (todo, k: string, extra?: string) => {
+    if (k === 'xc') {
+      const z = new Date(desde + Number(extra));
+      return `${z.getUTCFullYear()}-${dos(z.getUTCMonth() + 1)}-${dos(z.getUTCDate())}:${dos(z.getUTCHours())}-${dos(z.getUTCMinutes())}`;
+    }
+    // {duration:60}: en minutos.
+    if (k === 'duration' && Number(extra) > 0) return String(Math.ceil(dura / Number(extra)));
+    return k in valores ? valores[k] : todo;
+  });
+  return hls && ch.plantilla.indexOf('{xc:') >= 0 ? url.replace(/\.ts$/, '.m3u8') : url;
+}
+
+/** Comprueba las horas pedidas: algo ya emitido (o a medias) de los días que guarda el canal. */
+export function horasArchivo(ch: Channel | undefined, q: { desde?: string; hasta?: string; t?: string }): { desde: number; hasta: number } | null {
+  if (!ch || !ch.archivo) return null;
+  const desde = Number(q.desde) + (Number(q.t) || 0) * 1000;
+  const hasta = Number(q.hasta);
+  const ahora = Date.now();
+  if (!(desde < hasta) || desde >= ahora || desde < ahora - (ch.archivo + 1) * 86_400_000 || hasta - desde > 86_400_000) return null;
+  return { desde, hasta };
+}
+
+/** Canales con archivo: de ellos la guía guarda también lo ya emitido (xmltv.ts). */
+export function guardaPasado(c: Catalog, maxDias = MAX_ARCHIVO): { dias: number; canales: { epgId?: string; name: string }[] } {
+  const canales = c.channels.filter((ch) => ch.archivo);
+  return { dias: Math.min(maxDias, canales.reduce((n, ch) => Math.max(n, ch.archivo!), 0)), canales };
+}
+
 /** Descarga y ordena la lista completa del proveedor. */
 export async function loadCatalog(source: Source, get: GetText, lista = ''): Promise<Catalog> {
   if (!isConfigured(source)) throw new Error(NO_SOURCE);
@@ -443,17 +574,18 @@ export async function loadCatalog(source: Source, get: GetText, lista = ''): Pro
   const channels = ponerIds(items, lista);
   const categories = { live: [], movie: [], series: [] } as Catalog['categories'];
   const totals = { live: 0, movie: 0, series: 0 };
-  const counts = new Map<string, { name: string; count: number }>();
+  const counts = new Map<string, Categoria>();
   for (const c of channels) {
     totals[c.section]++;
     const key = `${c.section}\n${c.category}`;
     let cat = counts.get(key);
     if (!cat) {
-      cat = { name: c.category, count: 0 };
+      cat = c.section === 'live' ? { name: c.category, count: 0 } : { name: c.category, count: 0, logos: [] };
       counts.set(key, cat);
       categories[c.section].push(cat);
     }
     cat.count++;
+    if (cat.logos && c.logo && cat.logos.length < LOGOS_POR_CATEGORIA) cat.logos.push(c.logo);
   }
   return {
     channels,
@@ -633,8 +765,8 @@ export function findChannels(c: Catalog, query: ChannelQuery): { total: number; 
     // La URL real no se enseña.
     items: list
       .slice(offset, offset + limit)
-      .map(({ id, name, logo, category: cat, section: sec, kind, added, rating }) => ({
-        id, name, logo, category: cat, section: sec, kind, ...(added ? { added } : {}), ...(rating ? { rating } : {}),
+      .map(({ id, name, logo, category: cat, section: sec, kind, added, rating, archivo }) => ({
+        id, name, logo, category: cat, section: sec, kind, ...(added ? { added } : {}), ...(rating ? { rating } : {}), ...(archivo ? { archivo } : {}),
       })),
   };
 }

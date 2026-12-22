@@ -13,7 +13,8 @@ import { gzipSync } from 'node:zlib';
 
 const port = Number(process.env.FAKE_PORT || 4010);
 const base = `http://127.0.0.1:${port}`;
-const root = join(tmpdir(), 'iptv-proveedor-falso');
+// Con otro puerto, otra carpeta: así pueden funcionar dos a la vez.
+const root = join(tmpdir(), port === 4010 ? 'iptv-proveedor-falso' : `iptv-proveedor-falso-${port}`);
 const live = join(root, 'live', 'u', 'p');
 mkdirSync(live, { recursive: true });
 
@@ -117,11 +118,22 @@ function xmltv() {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <tv generator-info-name="proveedor falso">
 ${GUIA.map((c) => `  <channel id="${c.id}"><display-name lang="es">${c.nombre}</display-name></channel>`).join('\n')}
-${GUIA.map((c) => `  <programme start="${t(ini - h)}" stop="${t(ini)}" channel="${c.id}"><title>Ya terminado</title></programme>
+${GUIA.map((c) => `  <programme start="${t(ini - 26 * h)}" stop="${t(ini - 25 * h)}" channel="${c.id}"><title>Lo de ayer</title></programme>
+  <programme start="${t(ini - h)}" stop="${t(ini)}" channel="${c.id}"><title>Ya terminado</title></programme>
   <programme start="${t(ini)}" stop="${t(ini + h)}" channel="${c.id}"><title lang="es">${esc(c.ahora)}</title><desc lang="es">Descripción de ${esc(c.ahora)}.</desc></programme>
   <programme start="${t1(ini + h)}" stop="${t1(ini + 2 * h)}" channel="${c.id}"><title lang="es"><![CDATA[${c.despues}]]></title></programme>`).join('\n')}
 </tv>
 `;
+}
+
+// El proveedor está en otra zona horaria (+2 h) y en ella quiere las horas de lo ya emitido.
+const horaServidor = (ms) => new Date(ms + 2 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+// Lo ya emitido que se ha pedido: «minutos hora».
+const emitidos = [];
+function grabado() {
+  const f = join(root, 'grabado.ts');
+  if (!existsSync(f)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', movie, '-map', '0:v', '-map', '0:a:0', '-c', 'copy', '-f', 'mpegts', f]);
+  return f;
 }
 
 // Como en Xtream Codes, pedir la lista HLS abre una sesión nueva: redirige a una dirección
@@ -166,7 +178,8 @@ const server = http.createServer((req, res) => {
     }
     if (!action) {
       // Datos de la cuenta: con qué formatos se pueden ver los directos.
-      return res.end(JSON.stringify({ user_info: { auth: 1, active_cons: ocupada ? '1' : '0', max_connections: '1', allowed_output_formats: ['m3u8', 'ts'] } }));
+      return res.end(JSON.stringify({ user_info: { auth: 1, active_cons: ocupada ? '1' : '0', max_connections: '1', allowed_output_formats: ['m3u8', 'ts'] },
+        server_info: { timestamp_now: Math.floor(Date.now() / 1000), time_now: horaServidor(Date.now()) } }));
     }
     if (action === 'get_live_categories') {
       return res.end(JSON.stringify([
@@ -176,7 +189,7 @@ const server = http.createServer((req, res) => {
     }
     if (action === 'get_live_streams') {
       return res.end(JSON.stringify((crecida ? [{ stream_id: 50, name: 'Canal Recién Llegado', stream_icon: '', category_id: '1' }] : []).concat([
-        { stream_id: 101, name: 'Canal Uno HD', stream_icon: '', category_id: '1', epg_channel_id: 'uno.es' },
+        { stream_id: 101, name: 'Canal Uno HD', stream_icon: '', category_id: '1', epg_channel_id: 'uno.es', tv_archive: 1, tv_archive_duration: '2' },
         { stream_id: 101, name: 'Canal Dos', stream_icon: '', category_id: '2' },
         { stream_id: 999, name: 'Canal Roto', stream_icon: '', category_id: '2' },
       ]).concat(alternativa ? [{ stream_id: 101, name: 'Canal Roto FHD', stream_icon: '', category_id: '2' }] : [])));
@@ -253,6 +266,14 @@ ${base}/series/u/p/301.mp4
     return res.end(gzipSync(xmltv()));
   }
   if (/^\/(movie|series)\/u\/p\/\d+\.mp4$/.test(u.pathname)) return sendMp4(req, res);
+  // Lo ya emitido (catch-up): /timeshift/u/p/MINUTOS/AAAA-MM-DD:HH-MM/101.ts, en la hora del servidor.
+  const emitido = u.pathname.match(/^\/timeshift\/u\/p\/(\d+)\/(\d{4}-\d\d-\d\d:\d\d-\d\d)\/101\.ts$/);
+  if (emitido) {
+    emitidos.push(`${emitido[1]} ${emitido[2]}`);
+    res.setHeader('content-type', 'video/mp2t');
+    return createReadStream(grabado()).pipe(res);
+  }
+  if (u.pathname === '/emitidos') return res.end(JSON.stringify(emitidos));
   // Para la prueba: cuántas sesiones HLS se han abierto.
   if (u.pathname === '/sesiones') return res.end(String(sesiones));
   if (u.pathname === '/raw.ts') return liveTs(res, 20);

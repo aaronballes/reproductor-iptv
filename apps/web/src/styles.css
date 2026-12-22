@@ -1,13 +1,13 @@
 /* Sin grid, gap, min() ni aspect-ratio: los navegadores de las Smart TV antiguas no los admiten. */
 :root {
-  --bg: #0e1116;
-  --panel: #171b22;
-  --line: #262c36;
-  --text: #e6e9ee;
-  --muted: #8b94a3;
-  --accent: #4f9cff;
-  --on-accent: #06101f;
-  --warn: #ffb454;
+  --bg: #14100d;
+  --panel: #1f1814;
+  --line: #372b24;
+  --text: #f4ede7;
+  --muted: #ab9d92;
+  --accent: #ff7a3d;
+  --on-accent: #2a1006;
+  --warn: #ffcf5c;
   color-scheme: dark;
 }
 
@@ -201,7 +201,7 @@ aside > * + * { margin-top: 0.5rem; }
 }
 .channels li { display: flex; align-items: center; border-radius: 0.5rem; }
 .channels li:hover { background: var(--line); }
-.channels li.active { background: #1d2a40; }
+.channels li.active { background: #43230f; }
 
 .channel {
   flex: 1;
@@ -289,7 +289,7 @@ dialog.guide li + li { margin-top: 0.25rem; }
   text-align: left;
 }
 .prog-row:hover { background: var(--line); }
-.prog-row.live { background: #1d2a40; }
+.prog-row.live { background: #43230f; }
 .prog-row .time { display: block; color: var(--muted); font-size: 0.8rem; }
 .prog-row .title { display: block; font-weight: 600; }
 .prog-row em { font-style: normal; color: var(--accent); }
@@ -332,7 +332,7 @@ html.tv button.ghost:focus,
 html.tv .more:focus { outline: none; background: var(--accent); color: var(--on-accent); }
 html.tv .fav.on:focus { color: #7a4b00; }
 html.tv .channels li:hover { background: none; }
-html.tv .channels li.active:hover { background: #1d2a40; }
+html.tv .channels li.active:hover { background: #43230f; }
 
 .app.watching header,
 .app.watching aside { display: none; }
@@ -389,7 +389,7 @@ html.tv .channels li.active:hover { background: #1d2a40; }
   text-overflow: ellipsis;
 }
 .sections .tab + .tab { margin-left: 0.35rem; }
-.sections .tab.on { background: #1d2a40; color: var(--text); border-color: var(--accent); }
+.sections .tab.on { background: #43230f; color: var(--text); border-color: var(--accent); }
 html.tv .sections .tab:focus { outline: none; background: var(--accent); color: var(--on-accent); }
 
 .series-head { display: flex; align-items: center; }
@@ -498,7 +498,7 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
 
 /* Entrada a la app de Fire TV */
 .acceso { display: flex; align-items: center; justify-content: center; min-height: 100%; padding: 2rem;
-  background: radial-gradient(ellipse at top, #1d2a44 0%, var(--bg) 70%); }
+  background: radial-gradient(ellipse at top, #43230f 0%, var(--bg) 70%); }
 .acceso-caja { width: 26rem; max-width: 100%; padding: 2.5rem 2.5rem 2rem; text-align: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5); }
 .acceso-logo { display: inline-block; width: 5rem; height: 5rem; vertical-align: top; }
@@ -521,7 +521,7 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
 .brand-nombre { display: block; flex: none; height: 1.15rem; width: auto; }
 .acceso h1 .brand-nombre { height: 1.7rem; margin: 0 auto; }
 .clock { flex: none; margin-left: 1rem; font-size: 1.15rem; font-weight: 600; color: var(--text); }
-.home { background: radial-gradient(ellipse at top, #182339 0%, var(--bg) 65%); }
+.home { background: radial-gradient(ellipse at top, #3d1d0c 0%, var(--bg) 65%); }
 .home h1 { margin-top: 3rem; font-size: 1.8rem; letter-spacing: 0.01em; }
 .home-tile {
   position: relative;
@@ -533,13 +533,13 @@ html.tv .channel:focus .watched span { background: var(--on-accent); }
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 .home-tile-live,
-html.tv .home-tile-live:focus { background: linear-gradient(145deg, #2563eb 0%, #1e3a8a 100%); }
+html.tv .home-tile-live:focus { background: linear-gradient(145deg, #dd5216 0%, #8a2f0a 100%); }
 .home-tile-series,
-html.tv .home-tile-series:focus { background: linear-gradient(145deg, #9333ea 0%, #4c1d95 100%); }
+html.tv .home-tile-series:focus { background: linear-gradient(145deg, #1c8a7c 0%, #0c4640 100%); }
 .home-tile-movie,
-html.tv .home-tile-movie:focus { background: linear-gradient(145deg, #e11d48 0%, #7f1d1d 100%); }
+html.tv .home-tile-movie:focus { background: linear-gradient(145deg, #cf3a6b 0%, #74183a 100%); }
 .home-tile-enlace,
-html.tv .home-tile-enlace:focus { background: linear-gradient(145deg, #334155 0%, #1e293b 100%); }
+html.tv .home-tile-enlace:focus { background: linear-gradient(145deg, #5a463a 0%, #2f241d 100%); }
 .home-tile .home-text { color: rgba(255, 255, 255, 0.78); }
 .home-tile .home-label { color: #fff; }
 .home-icon { position: absolute; top: 1.1rem; left: 1.1rem; width: 3.2rem; height: 3.2rem; opacity: 0.95; }
@@ -567,14 +567,14 @@ html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
   text-align: center;
   font-size: 0.8rem;
   font-weight: 700;
-  color: #cbd5e1;
-  background: linear-gradient(145deg, #334155 0%, #1e293b 100%);
+  color: #eadcd0;
+  background: linear-gradient(145deg, #5a463a 0%, #2f241d 100%);
 }
 .nologo::before { content: attr(data-i); }
 
 /* App de Fire TV: en vez del vídeo, lo último que se vio y qué echan */
 .nativo-info { display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at top left, #182339 0%, #000 75%); }
+  background: radial-gradient(ellipse at top left, #3d1d0c 0%, #000 75%); }
 .nativo-card { width: 80%; max-width: 34rem; }
 .nativo-label { display: block; color: var(--accent); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
 .nativo-name { display: block; margin-top: 0.4rem; font-size: 2rem; line-height: 1.2; }
@@ -779,7 +779,7 @@ button.peligro { background: var(--warn); color: #1a1000; }
   html:not(.tv) .home-row-items { -webkit-overflow-scrolling: touch; }
   /* Sin ratón no hay "pasar por encima": no se queda marcado lo último que se tocó. */
   html:not(.tv) .channels li:hover { background: none; }
-  html:not(.tv) .channels li.active:hover { background: #1d2a40; }
+  html:not(.tv) .channels li.active:hover { background: #43230f; }
 }
 
 @media (max-width: 800px) {
@@ -936,9 +936,9 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
   .ficha-botones button { display: block; width: 100%; margin-right: 0; }
   .ficha-fila-nombre { display: block; margin-bottom: 0.3rem; }
 }
-.ficha-botones button.ghost { border: 1px solid var(--line); color: var(--text); padding: 0.6rem 0.9rem; background: rgba(23, 27, 34, 0.6); }
+.ficha-botones button.ghost { border: 1px solid var(--line); color: var(--text); padding: 0.6rem 0.9rem; background: rgba(31, 24, 20, 0.6); }
 /* «Idioma» de la ficha: una fila de voces y otra de subtítulos, la elegida marcada. */
-.ficha-pistas { margin: 0 0 0.5rem; padding: 0.6rem 0.75rem 0.1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: rgba(23, 27, 34, 0.75); }
+.ficha-pistas { margin: 0 0 0.5rem; padding: 0.6rem 0.75rem 0.1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: rgba(31, 24, 20, 0.75); }
 .ficha-fila { margin: 0 0 0.25rem; }
 .ficha-fila-nombre { display: inline-block; min-width: 6rem; margin-right: 0.5rem; color: var(--muted); font-size: 0.9rem; }
 .ficha-botones .ficha-fila button.ghost { display: inline-block; width: auto; margin: 0 0.4rem 0.5rem 0; padding: 0.4rem 0.75rem; }
@@ -947,7 +947,7 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
 
 /* Enviando a la tele (Chromecast): en vez del vídeo, qué se ve allí y cómo volver. */
 .player.en-tele { display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at top left, #182339 0%, #000 75%); }
+  background: radial-gradient(ellipse at top left, #3d1d0c 0%, #000 75%); }
 .en-tele-botones { margin-top: 1.2rem; }
 .en-tele-botones button { margin: 0 0.5rem 0.5rem 0; }
 .en-tele-botones button.ghost { border: 1px solid var(--line); color: var(--text); }
@@ -987,7 +987,7 @@ input[hidden] { display: none !important; }
 .cartel-img { position: relative; display: block; flex: none; width: 100%; overflow: hidden; border-radius: 0.5rem; background: var(--line); }
 .cartel-img img,
 .cartel-img .nologo { display: block; width: 100%; height: 13.2rem; margin: 0; border-radius: 0; object-fit: cover; }
-.cartel-img .nologo { padding: 0; font-size: 2.4rem; line-height: 13.2rem; color: #94a3b8; }
+.cartel-img .nologo { padding: 0; font-size: 2.4rem; line-height: 13.2rem; color: #b8a89b; }
 .cartel-nota {
   position: absolute;
   top: 0.35rem;
@@ -1153,7 +1153,7 @@ html.tv .home-guia:focus { background: var(--accent); border-color: #fff; color:
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pa-prog.ahora { background: #1d2a40; }
+.pa-prog.ahora { background: #43230f; }
 .pa-prog:hover { background: var(--line); }
 .pa-canal:hover { background: var(--line); }
 .parrilla .pa-prog:focus,
@@ -1187,3 +1187,73 @@ html.tv dialog.users form .parental-cat:focus { background: var(--accent); color
 html.tv dialog.users form .parental-cat:focus .name { color: var(--on-accent); }
 dialog.pin { width: 24rem; }
 dialog.users input[name^=pin] { font-size: 1.6rem; letter-spacing: 0.4em; text-align: center; }
+
+/* ---- Categorías de películas y series, con carátulas de lo que hay dentro ---- */
+.cats { display: flex; flex-wrap: wrap; align-content: flex-start; }
+.cats li,
+.app.anchas .cats li { width: 50%; padding: 0.3rem; }
+.app.anchas .cats li { width: 25%; }
+.cats .channel,
+.app.anchas .cats .channel { flex-wrap: wrap; width: 100%; min-height: 0; padding: 0.4rem 0.4rem 0.6rem; border-radius: 0.7rem; background: var(--panel); }
+.cats .channel .name { min-width: 0; margin-top: 0.5rem; padding-left: 0.3rem; }
+.cats .count { margin: 0.5rem 0.3rem 0 0.5rem; }
+.cat-img { display: flex; flex: none; width: 100%; height: 6rem; overflow: hidden; border-radius: 0.45rem; background: linear-gradient(135deg, #5a3a28, #2f1d13); }
+.cat-img img { display: block; flex: 1 1 0; width: 0; min-width: 0; height: 100%; margin: 0; border-radius: 0; object-fit: cover; background: none; }
+.cat-img img + img { border-left: 2px solid var(--panel); }
+.cat-img[data-i]::before { content: attr(data-i); width: 100%; color: #ffb38f; font-size: 2.2rem; font-weight: 700; line-height: 6rem; text-align: center; }
+.app.anchas .cat-img { height: 8.4rem; }
+.app.anchas .cat-img[data-i]::before { line-height: 8.4rem; }
+@media (max-width: 40rem) {
+  html:not(.tv) .cat-img,
+  html:not(.tv) .app.anchas .cat-img { height: 22vw; }
+  html:not(.tv) .cat-img[data-i]::before,
+  html:not(.tv) .app.anchas .cat-img[data-i]::before { line-height: 22vw; }
+}
+
+/* ---- Primera vez: todavía no hay lista ---- */
+.bienvenida { max-width: 36rem; margin: 2rem auto 1rem; padding: 0 1.2rem; text-align: center; }
+.bienvenida-logo { width: 6rem; height: 6rem; }
+.home .bienvenida h1 { margin: 1rem 0 0.6rem; }
+.bienvenida p { margin: 0 0 1rem; color: var(--muted); font-size: 1.05rem; line-height: 1.5; }
+.bienvenida ol { margin: 0 0 1.6rem; padding: 1rem 1.2rem 1rem 2.4rem; border-radius: 0.8rem; background: var(--panel); text-align: left; }
+.bienvenida li { padding: 0.35rem 0 0.35rem 0.3rem; line-height: 1.4; }
+.bienvenida-boton { padding: 0.9rem 2rem; border-radius: 0.8rem; font-size: 1.15rem; }
+.nativo-seguir { margin-top: 1.2rem; }
+
+/* ---- Avisos de programas y lo ya emitido ---- */
+.aviso-programa {
+  position: fixed;
+  z-index: 60;
+  top: 1rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  width: 42rem;
+  max-width: 94%;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.8rem;
+  background: var(--panel);
+  box-shadow: 0 0.6rem 2rem rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+}
+.aviso-texto { flex: 1; min-width: 0; }
+.aviso-texto strong,
+.aviso-texto span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aviso-texto span { color: var(--muted); font-size: 0.9rem; white-space: normal; }
+.aviso-programa button { flex: none; margin-left: 0.6rem; }
+html.tv .aviso-programa button:focus { outline: 0.2rem solid #fff; }
+.prog-aviso,
+.prog-emitido { margin: 0.4rem 0 0.6rem 0.6rem; }
+.pa-detalle .prog-aviso,
+.pa-detalle .prog-emitido { display: block; width: 100%; margin: 0.6rem 0 0; }
+.prog-aviso.ghost { border: 1px solid var(--line); }
+.prog-dicho { margin: 0.4rem 0 0.6rem 0.6rem; font-size: 0.9rem; }
+.guide-pasados,
+dialog.guide .prog-emitido,
+dialog.guide .prog-aviso { border: 1px solid var(--line); background: transparent; color: var(--text); }
+.guide-pasados { margin-bottom: 0.6rem; }
+html.tv .guide-pasados:focus,
+html.tv dialog.guide .prog-emitido:focus,
+html.tv dialog.guide .prog-aviso:focus { background: var(--accent); color: var(--on-accent); }
+.pa-prog.emitido { color: var(--muted); }

@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import type { Media } from './api';
+import { t } from './i18n';
 import { nativo } from './nativo';
 
 const SDK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
@@ -117,7 +118,7 @@ export function paraLaTele(m: Media): { url: string; tipo: string } {
  * Lanza un error con un mensaje para el usuario si no se puede.
  */
 export async function enviarALaTele(m: Media, desde = 0): Promise<void> {
-  if (!window.cast || !window.chrome || !window.chrome.cast) throw new Error('Este navegador no puede enviar a la tele. Usa Google Chrome.');
+  if (!window.cast || !window.chrome || !window.chrome.cast) throw new Error(t('Este navegador no puede enviar a la tele. Usa Google Chrome.'));
   const ctx = contexto();
   if (!ctx.getCurrentSession()) {
     try {
@@ -142,7 +143,7 @@ export async function enviarALaTele(m: Media, desde = 0): Promise<void> {
   try {
     await s.loadMedia(pedido);
   } catch {
-    throw new Error('La tele no ha podido abrir este vídeo. Prueba con otro o vuelve a verlo aquí.');
+    throw new Error(t('La tele no ha podido abrir este vídeo. Prueba con otro o vuelve a verlo aquí.'));
   }
   cambiar({ tele: nombreTele(), pausa: false });
 }
