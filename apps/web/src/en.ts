@@ -495,6 +495,8 @@ export const EN: Record<string, string> = {
 
   // Idiomas
   'Español': 'Spanish',
+  'Español castellano': 'Spanish (Spain)',
+  'Español latino': 'Spanish (Latin America)',
   'Inglés': 'English',
   'Francés': 'French',
   'Italiano': 'Italian',

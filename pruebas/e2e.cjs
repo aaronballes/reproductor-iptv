@@ -1582,22 +1582,56 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     check('compartir en la wifi: desde el otro aparato no se pueden cambiar los datos del proveedor',
       (await api('/api/settings/source', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"host":"http://otro"}' })).estado === 403
       && (await api('/api/settings/source')).estado === 403);
-    // La tele con el navegador (Hisense) por la wifi: no hay ffmpeg, pero se sabe qué idiomas trae
-    // la película leyendo el principio del archivo, y se dice cómo elegirlos.
+    // La tele con el navegador (Hisense) por la wifi: no hay ffmpeg, pero la app del móvil tapa las
+    // otras voces en la cabecera del vídeo. Cada voz es un tono (330 y 660 Hz): se mira cuál suena.
     const teleWifi = await otro.context().newPage();
     teleWifi.on('pageerror', (e) => errors.push(String(e)));
     await teleWifi.addInitScript(() => localStorage.setItem('iptv.tv', '1'));
+    const suena = (hz) => teleWifi.waitForFunction((quiere) => {
+      const v = document.querySelector('video');
+      if (!v || v.paused || v.currentTime < 1) return false;
+      if (!v.__oido) {
+        const c = new AudioContext();
+        v.__oido = c.createAnalyser();
+        v.__oido.fftSize = 8192;
+        c.createMediaElementSource(v).connect(v.__oido);
+        v.__oido.connect(c.destination);
+        return false;
+      }
+      const d = new Uint8Array(v.__oido.frequencyBinCount);
+      v.__oido.getByteFrequencyData(d);
+      let m = 0;
+      d.forEach((x, i) => { if (x > d[m]) m = i; });
+      return d[m] > 50 && Math.abs((m * v.__oido.context.sampleRate) / 8192 - quiere) < 40;
+    }, hz, { timeout: 15000 }).then(() => true, () => false);
     await teleWifi.goto(WIFI);
     await teleWifi.click('.home-novedades .home-card >> text=Película de Prueba', { timeout: 10000 });
+    await teleWifi.click('dialog.ficha .ficha-idioma');
+    const paraElegir = await teleWifi.locator('dialog.ficha .ficha-voz').allTextContents();
+    check('idioma: castellano y latino se eligen por separado',
+      paraElegir[0] === 'Español castellano' && paraElegir[1] === 'Español latino' && paraElegir[2] === 'Inglés');
     await teleWifi.click('dialog.ficha .ficha-ver');
-    await plays(teleWifi);
+    const enEspanol = await suena(330);
     await teleWifi.mouse.move(600, 300);
     await teleWifi.mouse.move(640, 340);
     await teleWifi.click('.vod-panel .vp-voz', { timeout: 5000 }).catch(() => {});
-    const avisoVoz = await teleWifi.textContent('.vod-panel .vp-aviso', { timeout: 3000 }).catch(() => '');
-    check('compartir en la wifi: «Idioma» dice qué idiomas trae la película y cómo elegirlos',
-      /Español, Inglés/.test(avisoVoz) && /Fire TV/.test(avisoVoz));
-    if (!/Fire TV/.test(avisoVoz)) console.log('  aviso:', avisoVoz);
+    const vocesWifi = await teleWifi.locator('.vod-panel .vp-opcion').allTextContents();
+    await teleWifi.click('.vod-panel .vp-opcion >> text=Inglés', { timeout: 3000 }).catch(() => {});
+    check('compartir en la wifi: en el navegador de la tele se puede cambiar la voz de la película',
+      enEspanol && vocesWifi.join('|') === 'Español|Inglés' && (await suena(660)));
+    // Otra película: la latina va la primera y la castellana la segunda, las dos marcadas como «spa».
+    await fetch('http://127.0.0.1:4010/latino?si=1');
+    await teleWifi.evaluate(() => { localStorage.removeItem('iptv.voz'); localStorage.setItem('iptv.progress', '{}'); });
+    await teleWifi.goto(WIFI);
+    await teleWifi.click('.home-novedades .home-card >> text=Película de Prueba', { timeout: 10000 });
+    await teleWifi.click('dialog.ficha .ficha-ver');
+    check('idioma: con las dos voces en español se pone la castellana, aunque la latina sea la primera', await suena(660));
+    // Desde el móvil se manda la misma película en latino: la tele la vuelve a abrir con esa voz.
+    const idTele = await teleWifi.evaluate(() => localStorage.getItem('iptv.tele'));
+    const enLatino = await api(`/api/mando?tele=${idTele}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ media: { id: peli.id, name: peli.name, kind: peli.kind, src: `/api/stream/${encodeURIComponent(peli.id)}`, live: false }, voz: 'es-419', subtitulos: '' }) });
+    check('ver en la tele: al mandar la misma película en latino, la tele cambia a esa voz', enLatino.estado === 200 && (await suena(330)));
+    await fetch('http://127.0.0.1:4010/latino?si=0');
     await teleWifi.close();
     // «Ver en la tele» por la wifi: la tele (navegador) se apunta y el móvil le manda un canal.
     const espera = await api('/api/mando/espera?tele=teleprueba1&nombre=Tele%20Hisense');
@@ -1738,6 +1772,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await appMovil.locator('dialog[open]').count()) === 0
     && (await appMovil.evaluate(() => window.__reproducido.length)) === 0
     && /Se está viendo en «Tele Hisense»/.test(await appMovil.textContent('.mando-tele')));
+  await appMovil.evaluate(() => localStorage.setItem('iptv.voz', 'es-419'));
   await appMovil.reload();
   await appMovil.evaluate(() => { window.__compartir.pedido = window.__compartir.activo = true; window.__teles.push({ id: 'telesalon1', nombre: 'Tele Hisense' }); });
   await appMovil.tap('.home-tile >> text=TV en directo');
@@ -1745,8 +1780,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/ver-tele-canales.png` });
   await appMovil.tap('.channels li:has-text("Canal Dos") .a-tele');
   await appMovil.waitForFunction(() => window.__mandado.length > 0, null, { timeout: 5000 }).catch(() => {});
-  check('app en el móvil: con la tele abierta, el botón de un canal lo pone en ella con un solo toque',
-    (await mandados()).join('|') === 'Canal Dos' && (await appMovil.evaluate(() => window.__reproducido.length)) === 0);
+  check('app en el móvil: con la tele abierta, el botón de un canal lo pone en ella con un solo toque, en el idioma del móvil',
+    (await mandados()).join('|') === 'Canal Dos' && (await appMovil.evaluate(() => window.__mandado[0].voz)) === 'es-419' && (await appMovil.evaluate(() => window.__reproducido.length)) === 0);
   await appMovil.tap('.mando-tele >> text=Dejar de mandar y verlo aquí');
   // Serie: al elegir la tele no se manda lo último que se vio, solo el capítulo que se toca.
   await appMovil.tap('.sections >> text=Series');

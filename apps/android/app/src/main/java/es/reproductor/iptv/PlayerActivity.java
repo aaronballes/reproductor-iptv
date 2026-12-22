@@ -131,6 +131,11 @@ public class PlayerActivity extends Activity {
     private boolean reemplazado;
     /** Voz y subtítulos elegidos aquí (null si no se han tocado), para recordarlos en la página. */
     private String vozElegida;
+    /** Los que se quieren al abrir, y si en este vídeo se ha elegido a mano una pista concreta. */
+    private String vozPedida = "es";
+    private String subsPedidos = "";
+    private boolean vozAMano;
+    private boolean subsAMano;
     private String subsElegidos;
     /** Lo de Premium (minimizar y enviar a la tele) se puede usar. */
     private boolean premium;
@@ -267,6 +272,8 @@ public class PlayerActivity extends Activity {
                 .build();
         // Voz y subtítulos elegidos en Ajustes (español y sin subtítulos si no se ha elegido nada),
         // si el vídeo los trae. «sí» son unos subtítulos cualquiera.
+        vozPedida = voz;
+        subsPedidos = subtitulos;
         TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
                 .setPreferredAudioLanguage(voz);
         if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
@@ -519,7 +526,15 @@ public class PlayerActivity extends Activity {
         }
 
         @Override
+        public void onTracksChanged(@NonNull Tracks tracks) {
+            if (!vozAMano) afinarEspanol(tracks, C.TRACK_TYPE_AUDIO, vozElegida != null ? vozElegida : vozPedida);
+            if (!subsAMano) afinarEspanol(tracks, C.TRACK_TYPE_TEXT, subsElegidos != null ? subsElegidos : subsPedidos);
+        }
+
+        @Override
         public void onMediaItemTransition(MediaItem item, int reason) {
+            vozAMano = false;
+            subsAMano = false;
             if (live || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return;
             // Ha terminado un capítulo y empieza el siguiente solo.
             int i = player.getCurrentMediaItemIndex();
@@ -827,11 +842,29 @@ public class PlayerActivity extends Activity {
         return idioma + " (" + label + ")";
     }
 
-    /** Idioma corto ('es', 'en'…) para recordarlo en la página. */
-    private static String idiomaCorto(Format f) {
-        String lang = f.language == null ? "" : f.language.toLowerCase(Locale.ROOT);
-        int guion = lang.indexOf('-');
-        return guion > 0 ? lang.substring(0, guion) : lang;
+    /**
+     * Castellano o latino: ExoPlayer elige por el código de idioma, que muchas veces es el mismo en
+     * las dos voces. Si otra pista va mejor con lo elegido (por su nombre), se pone esa.
+     */
+    private void afinarEspanol(Tracks tracks, int tipo, String quiere) {
+        if (player == null || quiere == null || quiere.isEmpty()) return;
+        TrackSelectionOverride mejor = null;
+        int puntos = 0;
+        int puesta = 0;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != tipo) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                Format f = g.getTrackFormat(i);
+                int p = Idiomas.puntos(f.language, f.label, quiere);
+                if (g.isTrackSelected(i)) puesta = Math.max(puesta, p);
+                if (p <= puntos) continue;
+                puntos = p;
+                mejor = new TrackSelectionOverride(g.getMediaTrackGroup(), i);
+            }
+        }
+        if (mejor == null || puntos <= puesta) return;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(mejor).build());
     }
 
     /**
@@ -856,9 +889,10 @@ public class PlayerActivity extends Activity {
                 final String nombre = nombrePista(f, ++voces, Textos.t("Voz"));
                 nombres.add((g.isTrackSelected(i) ? "● " : "    ") + Textos.t("Voz: ") + nombre);
                 acciones.add(() -> {
+                    vozAMano = true;
                     TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                             .setOverrideForType(o);
-                    String corto = idiomaCorto(f);
+                    String corto = Idiomas.de(f.language, f.label);
                     if (!corto.isEmpty()) {
                         b.setPreferredAudioLanguage(corto);
                         vozElegida = corto;
@@ -884,7 +918,8 @@ public class PlayerActivity extends Activity {
                 final String nombre = nombrePista(f, ++subs, Textos.t("Subtítulos"));
                 nombres.add((g.isTrackSelected(i) ? "● " : "    ") + Textos.t("Subtítulos: ") + nombre);
                 acciones.add(() -> {
-                    String corto = idiomaCorto(f);
+                    subsAMano = true;
+                    String corto = Idiomas.de(f.language, f.label);
                     TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(o);
@@ -907,6 +942,7 @@ public class PlayerActivity extends Activity {
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build());
+                subsAMano = true;
                 subsElegidos = "";
                 mostrarRotulo(Textos.t("Sin subtítulos"), "", 3000);
             });

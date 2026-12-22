@@ -47,8 +47,8 @@ let cortes = 0;
 
 // Con dos voces, como muchas películas de verdad: español (la primera) e inglés.
 // Y subtítulos en los dos idiomas a los 1, 12 y 25 segundos.
-const movie = join(root, 'pelicula-2voces-subtitulos.mp4');
-if (!existsSync(movie)) {
+const peli = join(root, 'pelicula-2voces-subtitulos.mp4');
+if (!existsSync(peli)) {
   const srt = (hola) => `1\n00:00:01,000 --> 00:00:03,000\n${hola} uno\n\n2\n00:00:12,000 --> 00:00:14,000\n${hola} doce\n\n` +
     `3\n00:00:25,000 --> 00:00:28,000\n${hola} veinticinco\n`;
   writeFileSync(join(root, 'es.srt'), srt('Hola'));
@@ -60,7 +60,7 @@ if (!existsSync(movie)) {
     '-g', '25', '-c:a', 'aac', '-c:s', 'mov_text', '-disposition:s', '0',
     '-metadata:s:a:0', 'language=spa', '-metadata:s:a:1', 'language=eng',
     '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=eng',
-    '-movflags', '+faststart', movie]);
+    '-movflags', '+faststart', peli]);
 }
 
 // Vídeo HLS con el audio en dos idiomas (inglés, el de por defecto, y español) para comprobar
@@ -84,8 +84,9 @@ if (!existsSync(portada)) {
 
 // Película y capítulos: todos son el mismo mp4, servido con rangos como un proveedor real.
 function sendMp4(req, res) {
+  const movie = latino ? peliLatino() : peli;
   const size = statSync(movie).size;
-  res.setHeader('content-type', 'video/mp4');
+  res.setHeader('content-type', latino ? 'video/x-matroska' : 'video/mp4');
   res.setHeader('accept-ranges', 'bytes');
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (!m) {
@@ -132,7 +133,7 @@ const horaServidor = (ms) => new Date(ms + 2 * 3_600_000).toISOString().slice(0,
 const emitidos = [];
 function grabado() {
   const f = join(root, 'grabado.ts');
-  if (!existsSync(f)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', movie, '-map', '0:v', '-map', '0:a:0', '-c', 'copy', '-f', 'mpegts', f]);
+  if (!existsSync(f)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', peli, '-map', '0:v', '-map', '0:a:0', '-c', 'copy', '-f', 'mpegts', f]);
   return f;
 }
 
@@ -140,6 +141,18 @@ function grabado() {
 // con un "token" y solo se sirve lo que se pida con un token válido.
 const tokens = new Set();
 let sesiones = 0;
+// Con /latino?si=1 las películas traen la voz latina la primera y la castellana la segunda, las dos
+// marcadas solo como español y con el nombre puesto, como hacen muchos proveedores.
+let latino = false;
+function peliLatino() {
+  const f = join(root, 'pelicula-latino-castellano.mkv');
+  if (!existsSync(f)) {
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', peli, '-map', '0:v', '-map', '0:a', '-c', 'copy',
+      '-metadata:s:a:0', 'language=spa', '-metadata:s:a:0', 'title=Latino', '-metadata:s:a:1', 'language=spa', '-metadata:s:a:1', 'title=Castellano', f]);
+  }
+  return f;
+}
+
 // La cuenta se está usando en otro sitio: todas las conexiones ocupadas.
 let ocupada = false;
 // El canal roto tiene una copia en otra calidad que sí funciona.
@@ -156,6 +169,10 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/crecida') {
     crecida = u.searchParams.get('si') === '1';
     return res.end(String(crecida));
+  }
+  if (u.pathname === '/latino') {
+    latino = u.searchParams.get('si') === '1';
+    return res.end(String(latino));
   }
   if (u.pathname === '/ocupada') {
     ocupada = u.searchParams.get('si') === '1';
