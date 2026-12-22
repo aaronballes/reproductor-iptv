@@ -16,7 +16,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.13' }
       - run: cd apps/android && gradle --no-daemon --console=plain assembleDescargaRelease 2>&1 | tail -40 && cp app/build/outputs/apk/descarga/release/app-descarga-release.apk /tmp/nuevo.apk
-      - run: curl -sSfL -o /tmp/viejo.apk https://github.com/aaronballes/reproductor-iptv/releases/download/app-v61/reproductor-iptv.apk
       - run: |
           sudo apt-get update -q >/dev/null; sudo apt-get install -yq ffmpeg >/dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
