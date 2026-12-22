@@ -55,7 +55,7 @@ android {
             dimension 'canal'
             // Una vez publicado en Google Play ya no se puede cambiar. Es distinto del de Downloader
             // porque llevan firmas distintas: así se pueden tener las dos instaladas.
-            applicationId 'es.reproductoriptv.app'
+            applicationId 'es.teleteca.app'
             targetSdk 36
             // Lo que pide la librería de pagos de Google (Android 6).
             minSdk 23

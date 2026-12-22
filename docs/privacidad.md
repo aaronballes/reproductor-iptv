@@ -1,8 +1,8 @@
-# Política de privacidad de Reproductor IPTV
+# Política de privacidad de Teleteca IPTV
 
 Última actualización: 22 de diciembre de 2026.
 
-Esta política es de la app **Reproductor IPTV** para Android y Android TV, publicada en Google Play.
+Esta política es de la app **Teleteca IPTV** para Android y Android TV, publicada en Google Play.
 
 ## En pocas palabras
 

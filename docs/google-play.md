@@ -4,7 +4,7 @@ La app de Android sale en dos versiones del mismo código:
 
 | | Downloader (Fire TV) | Google Play |
 |---|---|---|
-| Identificador | `es.reproductor.iptv` | `es.reproductoriptv.app` |
+| Identificador | `es.reproductor.iptv` | `es.teleteca.app` |
 | Se actualiza | Sola, desde GitHub | Desde la tienda |
 | Al abrirla | Pide usuario y contraseña | Entra directamente |
 | Premium | Todo desbloqueado | 7 días de prueba y un pago único |
