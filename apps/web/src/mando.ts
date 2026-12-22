@@ -11,9 +11,27 @@ import { getSubLang, getVoice, t, tError } from './i18n';
 import { nativo } from './nativo';
 import { parseJson } from '../../server/src/catalogo';
 
+/** Lo que está poniendo una tele. */
+export interface EstadoTele {
+  media: Media;
+  /** Segundo por el que va y duración (0 si no se sabe). */
+  t: number;
+  d: number;
+  pausa: boolean;
+}
+
 export interface Tele {
   id: string;
   nombre: string;
+  /** null si no tiene nada puesto. */
+  estado?: EstadoTele | null;
+}
+
+/** Lo que se puede hacer desde el móvil: «saltar» suma segundos (o resta) e «ir» va a uno. */
+export type Accion = 'pausa' | 'seguir' | 'saltar' | 'ir' | 'parar';
+export interface OrdenAccion {
+  accion: Accion;
+  valor: number;
 }
 
 export interface Orden {
@@ -21,6 +39,9 @@ export interface Orden {
   /** Idioma elegido en el móvil: voz ('es', 'en'…) y subtítulos ('' sin subtítulos). */
   voz?: string;
   subtitulos?: string;
+  /** Segundo por el que iba en el móvil y cuántos segundos hace que se apuntó. */
+  desde?: number;
+  hace?: number;
 }
 
 /** Idioma de voz o de subtítulos tal como se guarda ('es', 'spa', 'sí'…; '' sin subtítulos). */
@@ -34,22 +55,48 @@ declare global {
 }
 
 const ESPERA_MS = 2500;
+/** La tele deja la pregunta abierta este tiempo: lo que se mande le llega al momento. */
+const ESCUCHA_MS = 8000;
 const LISTA_MS = 8000;
 const SRC = /^\/api\/(stream|archivo|series)\/[^\s"<>\\]{1,400}$/;
 
-/** Lo que llega a la tele, comprobado: solo cosas de la propia app. */
-export function leerOrden(o: unknown): Orden | null {
+const numero = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0);
+
+function leerMedia(o: unknown): Media | null {
   const m = o && typeof o === 'object' ? (o as { media?: Record<string, unknown> }).media : null;
   if (!m || typeof m !== 'object') return null;
   if (typeof m.id !== 'string' || !m.id || typeof m.name !== 'string' || typeof m.src !== 'string' || !SRC.test(m.src)) return null;
   if (m.kind !== 'hls' && m.kind !== 'mpegts' && m.kind !== 'file') return null;
   const media: Media = { id: m.id, name: m.name, kind: m.kind, src: m.src, live: Boolean(m.live) };
   if (typeof m.logo === 'string') media.logo = m.logo;
+  return media;
+}
+
+/** Lo que llega a la tele, comprobado: solo cosas de la propia app. */
+export function leerOrden(o: unknown): Orden | null {
+  const media = leerMedia(o);
+  if (!media) return null;
   const orden: Orden = { media };
+  const p = o as { desde?: unknown; hace?: unknown };
+  if (typeof p.desde === 'number' && p.desde >= 0) orden.desde = p.desde;
+  if (typeof p.hace === 'number' && p.hace >= 0) orden.hace = p.hace;
   const x = o as { voz?: unknown; subtitulos?: unknown };
   if (typeof x.voz === 'string' && x.voz && IDIOMA.test(x.voz)) orden.voz = x.voz;
   if (typeof x.subtitulos === 'string' && IDIOMA.test(x.subtitulos)) orden.subtitulos = x.subtitulos;
   return orden;
+}
+
+function leerAccion(o: unknown): OrdenAccion | null {
+  const x = (o && typeof o === 'object' ? o : {}) as { accion?: unknown; valor?: unknown };
+  return x.accion === 'pausa' || x.accion === 'seguir' || x.accion === 'saltar' || x.accion === 'ir' || x.accion === 'parar'
+    ? { accion: x.accion, valor: numero(x.valor) }
+    : null;
+}
+
+function leerEstado(texto: unknown): EstadoTele | null {
+  const o = typeof texto === 'string' && texto ? parseJson(texto) : null;
+  const media = leerMedia(o);
+  return media ? { media, t: numero(o!.t), d: numero(o!.d), pausa: Boolean(o!.pausa) } : null;
 }
 
 /** Número de esta tele: se inventa la primera vez y se guarda en el aparato. */
@@ -105,17 +152,41 @@ export async function teles(): Promise<Tele[]> {
     lista = (await pedir<{ teles?: unknown }>('/api/mando/teles')).teles;
   }
   return Array.isArray(lista)
-    ? lista.filter((x): x is Tele => x && typeof x.id === 'string' && typeof x.nombre === 'string')
+    ? lista
+        .filter((x) => x && typeof x.id === 'string' && typeof x.nombre === 'string')
+        .map((x): Tele => ({ id: x.id, nombre: x.nombre, estado: leerEstado(x.estado) }))
     : [];
 }
 
 /** Manda a una tele lo que tiene que poner, con la voz y los subtítulos elegidos en este aparato. */
-export async function mandar(tele: string, media: Media): Promise<void> {
+export async function mandar(tele: string, media: Media, por?: { t: number; at?: number }): Promise<void> {
   // media va primero: la parte de Android comprueba que la orden empieza por él.
   const orden: Orden = { media: { id: media.id, name: media.name, kind: media.kind, src: media.src, live: media.live } };
   if (media.logo) orden.media.logo = media.logo;
   orden.voz = getVoice();
   orden.subtitulos = getSubLang();
+  if (por && !media.live) {
+    orden.desde = Math.floor(por.t);
+    if (por.at) orden.hace = Math.max(0, Math.round((Date.now() - por.at) / 1000));
+  }
+  await enviar(tele, orden);
+}
+
+/** Pausa, adelanta, para… lo que está puesto en la tele. */
+export const mandarAccion = (tele: string, accion: Accion, valor?: number) =>
+  enviar(tele, valor === undefined ? { accion } : { accion, valor: Math.round(valor) });
+
+/**
+ * App de Android: cierra el vídeo que se estuviera viendo en la ventanita y espera un momento a que
+ * diga por dónde iba (y a que suelte la conexión con el proveedor).
+ */
+export function soltarVideo(): Promise<void> {
+  const p = window.IPTVNativo;
+  if (!p || typeof p.mandoSoltar !== 'function' || !p.mandoSoltar()) return Promise.resolve();
+  return new Promise((ok) => window.setTimeout(ok, 700));
+}
+
+async function enviar(tele: string, orden: Orden | { accion: Accion; valor?: number }): Promise<void> {
   if (nativo) {
     const p = puente();
     if (!p || !p.mandoMandar!(tele, JSON.stringify(orden))) {
@@ -130,15 +201,31 @@ export async function mandar(tele: string, media: Media): Promise<void> {
   });
 }
 
-/** Tele: mientras esté activo, lo que manden desde el móvil llega a fn. */
-export function useTeleEscucha(activo: boolean, fn: (o: Orden) => void) {
+/** Tele en el navegador: cuenta qué está poniendo, para el móvil (null: nada). */
+export function informar(estado: EstadoTele | null) {
+  pedir(`/api/mando/estado?tele=${encodeURIComponent(idTele())}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(estado || {}),
+  }).catch(() => {});
+}
+
+/**
+ * Tele: mientras esté activo, lo que manden desde el móvil llega a fn (algo que poner) o a accion
+ * (pausar, adelantar…). En la app de Fire TV las acciones van directas a su reproductor.
+ */
+export function useTeleEscucha(activo: boolean, fn: (o: Orden) => void, accion: (a: OrdenAccion) => void) {
   const ref = useRef(fn);
   ref.current = fn;
+  const refAccion = useRef(accion);
+  refAccion.current = accion;
   useEffect(() => {
     if (!activo) return;
     const recibir = (o: unknown) => {
       const orden = leerOrden(o);
       if (orden) ref.current(orden);
+      const a = orden ? null : leerAccion(o);
+      if (a) refAccion.current(a);
     };
     if (nativo) {
       // La parte de Android avisa al momento (también con el vídeo abierto a pantalla completa).
@@ -156,11 +243,14 @@ export function useTeleEscucha(activo: boolean, fn: (o: Orden) => void) {
     let parado = false;
     let timer = 0;
     const preguntar = () => {
-      pedir<{ orden?: unknown }>(`/api/mando/espera?tele=${encodeURIComponent(id)}&nombre=${encodeURIComponent(nombre)}`)
-        .then((r) => !parado && r.orden && recibir(r.orden))
-        .catch(() => {})
-        .then(() => {
-          if (!parado) timer = window.setTimeout(preguntar, ESPERA_MS);
+      pedir<{ orden?: unknown }>(`/api/mando/espera?tele=${encodeURIComponent(id)}&nombre=${encodeURIComponent(nombre)}&ms=${ESCUCHA_MS}`)
+        .then((r) => {
+          if (!parado && r.orden) recibir(r.orden);
+          return 100;
+        })
+        .catch(() => ESPERA_MS)
+        .then((ms) => {
+          if (!parado) timer = window.setTimeout(preguntar, ms);
         });
     };
     preguntar();

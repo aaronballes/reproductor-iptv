@@ -21,7 +21,7 @@ import {
 import { findChannels, horasArchivo, idsNuevos, sectionOf, urlArchivo, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
-import { Buzon, idValido, nombreValido, ordenValida } from './mando.js';
+import { accionValida, Buzon, estadoValido, idValido, nombreValido, ordenValida } from './mando.js';
 import { probeAudio, readSubs, sendWithAudio, validSubKey } from './audio.js';
 import {
   authenticate,
@@ -365,15 +365,22 @@ app.get('/api/mando/teles', async (_req, reply) => {
   return { teles: buzon.lista() };
 });
 
-app.get<{ Querystring: { tele?: string; nombre?: string } }>('/api/mando/espera', async (req, reply) => {
+app.get<{ Querystring: { tele?: string; nombre?: string; ms?: string } }>('/api/mando/espera', async (req, reply) => {
   reply.header('cache-control', 'no-store');
   if (!idValido(req.query.tele)) return reply.code(400).send({ error: 'Tele no válida' });
-  const orden = buzon.esperar(req.query.tele, nombreValido(req.query.nombre));
+  const ms = Math.min(10_000, Math.max(0, Number(req.query.ms) || 0));
+  const orden = await buzon.escuchar(req.query.tele, nombreValido(req.query.nombre), ms, (fn) => reply.raw.on('close', fn));
   return { orden: orden ? JSON.parse(orden) : null };
 });
 
+app.post<{ Querystring: { tele?: string } }>('/api/mando/estado', async (req, reply) => {
+  if (!idValido(req.query.tele)) return reply.code(400).send({ error: 'Tele no válida' });
+  buzon.informar(req.query.tele, estadoValido(req.body));
+  return { ok: true };
+});
+
 app.post<{ Querystring: { tele?: string } }>('/api/mando', async (req, reply) => {
-  const orden = ordenValida(req.body);
+  const orden = ordenValida(req.body) ?? accionValida(req.body);
   if (!idValido(req.query.tele) || !orden) return reply.code(400).send({ error: 'No se ha podido mandar a la tele. Vuelve a elegirlo.' });
   if (!buzon.mandar(req.query.tele, JSON.stringify(orden))) return reply.code(404).send({ error: OTRA_VEZ });
   return { ok: true };

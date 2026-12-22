@@ -208,8 +208,11 @@ si solo permite una, no se pueden ver dos cosas a la vez.
 Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace** (o con la app
 que está compartiendo en la wifi), arriba
 en el móvil sale **📺 Ver en «…»**. Al pulsarlo, lo que se elija en el móvil se pone en la tele y
-el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor). **Dejar de mandar
-y verlo aquí** vuelve a ver en el móvil.
+el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor).
+
+Mientras tanto el móvil hace de mando: pausa, adelanta o retrocede, cambia de canal y para la tele. La
+película sigue en la tele por donde iba en el móvil, y con **Verlo aquí** la tele para y se sigue en el
+móvil por donde iba ella.
 
 También se puede mandar algo directamente: con el botón **📺** de cada canal y de cada capítulo, o
 con **Ver en la tele** en la ficha de una película o serie. La tele lo pone con la voz y los subtítulos

@@ -79,6 +79,9 @@ public class PlayerActivity extends Activity {
         final boolean hls;
         /** El mismo canal pedido de otra forma (HLS), por si así no arranca. Vacío si no hay. */
         final String alt;
+        /** Dirección en la app y tipo, para contarle al móvil qué se está viendo. */
+        final String src;
+        final String kind;
 
         Item(JSONObject o) {
             id = o.optString("id");
@@ -86,6 +89,8 @@ public class PlayerActivity extends Activity {
             url = o.optString("url");
             hls = o.optBoolean("hls");
             alt = o.optString("alt");
+            src = o.optString("src");
+            kind = o.optString("kind");
         }
     }
 
@@ -168,6 +173,30 @@ public class PlayerActivity extends Activity {
         }
     };
 
+    /** Tele: cada segundo se apunta qué se ve y por dónde va, para el móvil que la maneja (Mando). */
+    private final Runnable contar = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, 1000);
+            if (player == null) return;
+            int i = live ? actual : player.getCurrentMediaItemIndex();
+            if (i < 0 || i >= items.size() || items.get(i).src.isEmpty()) return;
+            Item it = items.get(i);
+            long d = player.getDuration();
+            try {
+                Mando.estadoLocal(new JSONObject()
+                        .put("media", new JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind)
+                                .put("src", it.src).put("live", live))
+                        .put("t", live ? 0 : player.getCurrentPosition() / 1000)
+                        .put("d", live || d == C.TIME_UNSET ? 0 : d / 1000)
+                        .put("pausa", !player.getPlayWhenReady())
+                        .toString());
+            } catch (JSONException ignored) {
+                // No se cuenta esta vez.
+            }
+        }
+    };
+
     private final Runnable avisarSueno = () -> {
         avisoSueno = true;
         mostrarAviso(Textos.t("La reproducción se parará en 1 minuto por el temporizador para dormir.\n")
@@ -235,6 +264,7 @@ public class PlayerActivity extends Activity {
         handler.postDelayed(mirarAvisos, 5000);
         elegido = actual;
         tactil = !MainActivity.esTele(this);
+        if (!tactil) handler.postDelayed(contar, 1000);
         premium = Premium.activo(this);
         montarPantalla();
         if (tactil) {
@@ -752,6 +782,8 @@ public class PlayerActivity extends Activity {
         if (avisoPrograma != null && avisoPrograma.isShowing()) avisoPrograma.dismiss();
         // Se suelta ya la conexión con el proveedor (por si se está abriendo otro vídeo).
         if (player != null) player.stop();
+        handler.removeCallbacks(contar);
+        if (!tactil) Mando.estadoLocal("");
         if (activa.get() == this) activa = new WeakReference<>(null);
         super.finish();
     }
@@ -773,6 +805,40 @@ public class PlayerActivity extends Activity {
 
     private boolean enVentanita() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+    }
+
+    /** ¿Hay un vídeo abierto (a pantalla completa o en la ventanita)? */
+    static boolean abierto() {
+        PlayerActivity p = activa.get();
+        return p != null && !p.isFinishing();
+    }
+
+    /** Lo que se toca en el móvil que hace de mando (JSON {accion, valor}, ver Mando). */
+    static void accion(String json) {
+        PlayerActivity p = activa.get();
+        if (p == null || p.isFinishing() || p.player == null) return;
+        try {
+            JSONObject o = new JSONObject(json);
+            long ms = o.optLong("valor") * 1000;
+            switch (o.optString("accion")) {
+                case "pausa":
+                    p.player.setPlayWhenReady(false);
+                    break;
+                case "seguir":
+                    p.player.setPlayWhenReady(true);
+                    break;
+                case "parar":
+                    p.finish();
+                    break;
+                default:
+                    if (p.live) return;
+                    long a = "ir".equals(o.optString("accion")) ? ms : p.player.getCurrentPosition() + ms;
+                    long d = p.player.getDuration();
+                    p.player.seekTo(Math.max(0, d == C.TIME_UNSET ? a : Math.min(a, d - 1000)));
+            }
+        } catch (JSONException ignored) {
+            // No vale: no se hace nada.
+        }
     }
 
     /** Lo que se ha elegido lo pone la tele: aquí se deja de ver (la página ya sabe qué viene después). */

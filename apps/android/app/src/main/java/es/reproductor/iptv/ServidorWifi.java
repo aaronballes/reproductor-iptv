@@ -339,7 +339,17 @@ final class ServidorWifi {
             json(out, 200, Mando.teles());
         } else if (p.ruta.equals("/api/mando/espera") && "GET".equals(p.metodo)) {
             if (!Mando.idValido(tele)) json(out, 400, error("Tele no válida"));
-            else json(out, 200, Mando.esperar(tele, p.param("nombre")));
+            else {
+                String ms = p.param("ms");
+                try {
+                    json(out, 200, Mando.escuchar(tele, p.param("nombre"), ms != null && ms.matches("\\d{1,4}") ? Long.parseLong(ms) : 0));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        } else if (p.ruta.equals("/api/mando/estado") && "POST".equals(p.metodo)) {
+            if (Mando.idValido(tele) && p.cuerpo != null) Mando.informar(tele, p.cuerpo);
+            json(out, 200, "{\"ok\":true}");
         } else if (p.ruta.equals("/api/mando") && "POST".equals(p.metodo)) {
             if (!Mando.idValido(tele) || p.cuerpo == null) {
                 json(out, 400, error("No se ha podido mandar a la tele. Vuelve a elegirlo."));

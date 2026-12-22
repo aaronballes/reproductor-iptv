@@ -958,6 +958,16 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
   background: radial-gradient(ellipse at top left, #3d1d0c 0%, #000 75%); }
 .en-tele-botones { margin-top: 1.2rem; }
 .en-tele-botones button { margin: 0 0.5rem 0.5rem 0; }
+.mando-barra { display: flex; align-items: center; margin-top: 1rem; font-size: 0.9rem; color: var(--muted); }
+.mando-barra input { flex: 1; min-width: 0; margin: 0 0.7rem; accent-color: var(--accent); }
+.mando-botones { display: flex; margin-top: 1rem; }
+.mando-botones button { flex: 1; margin-right: 0.5rem; padding: 0.8rem 0.4rem; white-space: nowrap; }
+.mando-botones button:last-child { margin-right: 0; }
+.mando-botones button.ghost { border: 1px solid var(--line); color: var(--text); }
+.mando-tele .nativo-card { width: 100%; max-width: 34rem; padding: 0 1rem; }
+@media (max-width: 800px) {
+  html:not(.tv) .player.mando-tele { height: auto; min-height: 9rem; padding: 1rem 0 0.5rem; }
+}
 .en-tele-botones button.ghost { border: 1px solid var(--line); color: var(--text); }
 
 /* ---- Compartir en la wifi (app de Android) ---- */

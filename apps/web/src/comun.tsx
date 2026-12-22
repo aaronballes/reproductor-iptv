@@ -118,6 +118,8 @@ export interface Progress {
   t: number;
   d: number;
   done?: boolean;
+  /** Cuándo se apuntó (ms), para saber si se ha visto más en este aparato o en la tele. */
+  at?: number;
 }
 
 export const watchedPct = (p?: Progress) =>
