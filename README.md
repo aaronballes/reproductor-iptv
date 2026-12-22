@@ -115,7 +115,7 @@ con Caddy o un túnel, igual que para usarla fuera de casa).
 - **Móvil y tableta.** La misma app se adapta a la pantalla: en el móvil el vídeo va arriba y la
   lista debajo, con botones grandes para el dedo. La app para Android (la del Fire TV) también
   se instala en móviles y tabletas Android: ahí se maneja con el dedo, el vídeo se ve en
-  horizontal y, en directo, se cambia de canal deslizando hacia arriba o abajo.
+  horizontal y, en directo, se cambia de canal con los botones ⏮ ⏭ que salen al tocar la pantalla.
 
 ### Varias listas
 

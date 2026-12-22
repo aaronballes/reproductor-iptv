@@ -688,6 +688,20 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await movil.fill('.buscar input[type=search]', 'prueba');
   await movil.waitForSelector('.buscar-grupo');
   check('móvil: el buscador también cabe a lo ancho', await sinDesbordar());
+  const mini = await movil.evaluate(() => {
+    const caja = document.querySelector('.app.mini').getBoundingClientRect();
+    return {
+      nombre: document.querySelector('.mini-name').getBoundingClientRect().width,
+      botones: [...document.querySelectorAll('.mini-bar button')].map((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width >= 40 && r.height >= 40 && r.right <= caja.right + 1 && !!b.getAttribute('aria-label')
+          && b.querySelector('svg').getBoundingClientRect().width > 0 && b.querySelector('span').offsetWidth === 0;
+      }),
+    };
+  });
+  check('móvil: el mini reproductor lleva iconos que se tocan bien y deja sitio al nombre del canal',
+    mini.nombre >= 70 && mini.botones.length === 2 && mini.botones.every(Boolean));
+  if (process.env.CAPTURAS) await movil.screenshot({ path: `${process.env.CAPTURAS}/movil-mini.png` });
   await movilCtx.close();
   const tableta = await open(XTREAM, { width: 1024, height: 768 }, { hasTouch: true, isMobile: true });
   await entrar(tableta);
