@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo en la versión de Downloader (la de Google Play no puede llevarlo). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Para instalar las versiones nuevas desde la propia app (Android pide confirmarlo). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

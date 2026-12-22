@@ -15,7 +15,7 @@ import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
-import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
+import { alCerrar, direccion, nativo, reproducir, tienda, type Cierre, type Reproduccion } from './nativo';
 import { Clock, leer, Logo, Marca, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
@@ -249,8 +249,8 @@ export function App() {
   const [showAjustes, setShowAjustes] = useState(false);
   // Al cambiar de proveedor la pantalla se vuelve a montar con la lista nueva.
   const [generation, setGeneration] = useState(0);
-  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato.
-  const [dentro, setDentro] = useState(() => !nativo || accesoGuardado());
+  // App de Fire TV: pide usuario y contraseña la primera vez en cada aparato (la de Google Play, no).
+  const [dentro, setDentro] = useState(() => !nativo || tienda || accesoGuardado());
   // Perfil de quien está viendo (null: hay varios y hay que preguntar).
   const [perfil, setPerfil] = useState<string | null>(perfilInicial);
 
@@ -312,7 +312,7 @@ export function App() {
       }
     : () => api.logout().then(() => setAdmin(false), () => setAdmin(false));
   // El botón «Salir»: en la web cierra la sesión de administrador; en la app, la entrada.
-  const canLogout = nativo || session.admin;
+  const canLogout = nativo ? !tienda : session.admin;
   const enlace = showEnlace && (
     <Enlace
       admin={session.admin}

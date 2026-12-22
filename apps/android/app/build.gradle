@@ -5,15 +5,17 @@ plugins {
 // Número de versión: el de la compilación en GitHub (cada APK nuevo es mayor que el anterior).
 def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 
+// Clave con la que se suben las versiones a Google Play. No está en el repositorio: GitHub la
+// saca de sus secretos (ver docs/google-play.md). Sin ella, el paquete de Play sale sin firmar.
+def clavePlay = System.getenv('PLAY_JKS')
+
 android {
     namespace 'es.reproductor.iptv'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
-        applicationId 'es.reproductor.iptv'
         // Fire OS 5 (los Fire TV más antiguos) es Android 5.1.
         minSdk 22
-        targetSdk 34
         versionCode build
         versionName "1.${build}"
     }
@@ -27,12 +29,41 @@ android {
             keyAlias 'iptv'
             keyPassword 'reproductor-iptv'
         }
+        if (clavePlay) {
+            play {
+                storeFile file(clavePlay)
+                storePassword System.getenv('PLAY_JKS_CLAVE')
+                keyAlias System.getenv('PLAY_JKS_ALIAS')
+                keyPassword System.getenv('PLAY_JKS_CLAVE')
+            }
+        }
+    }
+
+    // Dos versiones de la misma app:
+    // - descarga: la que se instala con Downloader (Fire TV). Se actualiza sola desde GitHub.
+    // - play: la de Google Play (móvil, tableta y Android TV). La actualiza la tienda, que no
+    //   permite otra cosa: no lleva el actualizador ni su permiso (src/play y src/descarga).
+    flavorDimensions 'canal'
+    productFlavors {
+        descarga {
+            dimension 'canal'
+            applicationId 'es.reproductor.iptv'
+            targetSdk 34
+            signingConfig signingConfigs.firma
+        }
+        play {
+            dimension 'canal'
+            // Una vez publicado en Google Play ya no se puede cambiar. Es distinto del de Downloader
+            // porque llevan firmas distintas: así se pueden tener las dos instaladas.
+            applicationId 'es.reproductoriptv.app'
+            targetSdk 36
+            if (clavePlay) signingConfig signingConfigs.play
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.firma
         }
         debug {
             signingConfig signingConfigs.firma
@@ -46,7 +77,7 @@ android {
         }
     }
 
-    // Las comprobaciones de Google Play no aplican: la app se instala a mano con Downloader.
+    // Lo que exige Google Play se comprueba en GitHub Actions sobre el APK ya hecho.
     lint {
         checkReleaseBuilds false
         abortOnError false

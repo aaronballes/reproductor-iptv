@@ -1687,6 +1687,37 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
   await appMovil.close();
 
+  // --- La versión de Google Play: la descarga cualquiera, así que no pide usuario y contraseña ---
+  const appPlay = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
+  appPlay.on('pageerror', (e) => errors.push(String(e)));
+  await appPlay.addInitScript(() => {
+    window.IPTVNativo = { reproducir: () => {}, actualizacion: () => '', actualizar: () => {}, esTele: () => true, tienda: () => true };
+  });
+  await appPlay.route('**/nativo/get?**', descargaNativa);
+  await appPlay.goto(M3U);
+  check('app de Google Play: abre directamente en el inicio, sin usuario ni contraseña ni botón «Salir»',
+    await appPlay.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false)
+    && (await appPlay.locator('.acceso').count()) === 0
+    && (await appPlay.locator('header button >> text=/^Salir$/').count()) === 0);
+  await appPlay.click('.home-tile >> text=Enlace');
+  check('app de Google Play: al poner el enlace avisa de que la app no incluye canales',
+    await appPlay.waitForSelector('dialog .sin-contenido', { timeout: 5000 })
+      .then(async (e) => /no incluye canales/.test(await e.textContent()), () => false));
+  await appPlay.click('dialog .close');
+  await appPlay.click('.ajustes-btn');
+  check('app de Google Play: la privacidad se puede leer en Ajustes',
+    await appPlay.waitForSelector('dialog .privacidad', { timeout: 5000 })
+      .then(async (e) => /solo en este aparato/.test(await e.textContent()), () => false));
+  for (let i = 0; i < 12; i++) await appPlay.keyboard.press('ArrowDown');
+  check('app de Google Play: con el mando se baja hasta leer la privacidad entera',
+    await appPlay.evaluate(() => {
+      const r = document.querySelector('dialog .privacidad').getBoundingClientRect();
+      const b = document.querySelector('dialog .close').getBoundingClientRect();
+      return document.activeElement.classList.contains('close') && b.bottom <= window.innerHeight + 1 && r.bottom > 0;
+    }));
+  if (process.env.CAPTURAS) await appPlay.screenshot({ path: `${process.env.CAPTURAS}/play-privacidad.png` });
+  await appPlay.close();
+
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);
   await browser.close();

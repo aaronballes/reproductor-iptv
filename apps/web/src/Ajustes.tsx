@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ajustes, guardarAjustes, type Ajustes as Datos } from './ajustes';
 import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t } from './i18n';
 import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
-import { copiaNativa, nativo } from './nativo';
+import { copiaNativa, nativo, tienda } from './nativo';
 
 /**
  * Ajustes de la app en este aparato: tamaño de letra, voz y subtítulos preferidos y qué hacer al
@@ -91,10 +91,26 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
       </p>
       {!nativo && document.documentElement.classList.contains('tv') && <PruebaMando />}
       {children}
+      {tienda && <Privacidad />}
       <button className="ghost close" onClick={() => dialog.current?.close()}>
         {t('Cerrar')}
       </button>
     </dialog>
+  );
+}
+
+/** Google Play pide que la política de privacidad se pueda leer dentro de la app. */
+function Privacidad() {
+  return (
+    <section className="privacidad">
+      <h3>{t('Privacidad')}</h3>
+      <p className="hint-text">
+        {t('El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.')}
+      </p>
+      <p className="hint-text">
+        {t('Política completa: {url}', { url: 'github.com/aaronballes/reproductor-iptv/blob/main/docs/privacidad.md' })}
+      </p>
+    </section>
   );
 }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El dibujo va entero en el fondo (scripts/iconos.cjs): Android solo recorta el borde. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_completo" />
+    <foreground android:drawable="@android:color/transparent" />
+</adaptive-icon>

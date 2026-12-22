@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
 const raiz = path.join(__dirname, '..');
 const svg = fs.readFileSync(path.join(raiz, 'apps/web/public/iconos/logo.svg'), 'utf8');
 const web = (f) => path.join(raiz, 'apps/web/public/iconos', f);
+const play = (f) => path.join(raiz, 'apps/android/app/src/play/res', f);
 const res = (f) => path.join(raiz, 'apps/android/app/src/main/res', f);
 
 // Variante del SVG: sin esquinas redondeadas y con el dibujo reducido a `escala`.
@@ -30,6 +31,8 @@ const iconos = [
   [web('apple-touch-icon.png'), 180, aSangre(0.86)],
   [res('mipmap-xhdpi/ic_launcher.png'), 96, svg],
   [res('mipmap-xxhdpi/ic_launcher.png'), 144, svg],
+  // Versión de Google Play: icono adaptable (Android enseña solo los dos tercios del centro).
+  [play('drawable-xxxhdpi/ic_launcher_completo.png'), 432, aSangre(0.6)],
 ];
 
 (async () => {
@@ -45,7 +48,7 @@ const iconos = [
   await pagina.setContent(`<body style="margin:0;width:320px;height:180px;display:flex;align-items:center;justify-content:center;
     background:linear-gradient(135deg,#17233f,#2a1d5c);color:#fff;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
     <img src="${uri(svg)}" width="88" height="88"><div style="margin-left:14px;font-size:25px;font-weight:700;line-height:1.1">Reproductor<br>IPTV</div></body>`);
-  await pagina.screenshot({ path: res('drawable/banner.png') });
+  await pagina.screenshot({ path: res('drawable-xhdpi/banner.png') });
   await navegador.close();
   console.log('Iconos generados.');
 })();

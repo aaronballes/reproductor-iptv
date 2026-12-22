@@ -9,9 +9,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -20,6 +24,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -70,7 +75,7 @@ public class MainActivity extends Activity {
         abierta = new WeakReference<>(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
-        setContentView(web);
+        setContentView(conMargenes(web));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -123,6 +128,24 @@ public class MainActivity extends Activity {
         else web.loadUrl("https://" + HOST + "/index.html");
     }
 
+    /**
+     * Desde Android 15 la app ocupa toda la pantalla, también debajo de las barras, la cámara y el
+     * teclado: se deja ese hueco para que no tapen nada. (Solo si la app se hizo para esos Android.)
+     */
+    private View conMargenes(View contenido) {
+        if (Build.VERSION.SDK_INT < 35 || getApplicationInfo().targetSdkVersion < 35) return contenido;
+        FrameLayout caja = new FrameLayout(this);
+        caja.setBackgroundColor(Color.BLACK);
+        caja.addView(contenido, new FrameLayout.LayoutParams(-1, -1));
+        caja.setOnApplyWindowInsetsListener((v, huecos) -> {
+            Insets i = huecos.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        return caja;
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -149,6 +172,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void actualizar() {
             actualizador.actualizar();
+        }
+
+        /** ¿Es la versión de Google Play? (No pide usuario y contraseña y la actualiza la tienda.) */
+        @JavascriptInterface
+        public boolean tienda() {
+            return Actualizador.TIENDA;
         }
 
         /** La página se pone en modo tele (mando) o en modo táctil (móvil y tableta). */
