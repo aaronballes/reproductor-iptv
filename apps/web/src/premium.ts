@@ -16,7 +16,7 @@ export interface EstadoPremium {
 }
 
 /** Lo que se ha tocado sin tener Premium, para explicarlo ('' si solo se quiere ver qué es). */
-export type Motivo = '' | 'perfiles' | 'tele' | 'guia' | 'mini' | 'despues' | 'copia';
+export type Motivo = '' | 'perfiles' | 'tele' | 'guia' | 'mini' | 'despues' | 'copia' | 'listas' | 'parental';
 
 declare global {
   interface Window {

@@ -1,6 +1,9 @@
 import { llamadaLocal, nativo } from './nativo';
+import { ocultas } from './parental';
 
 export type Section = 'live' | 'movie' | 'series';
+/** Orden de películas y series ('' es el del proveedor). */
+export type Orden = '' | 'fecha' | 'nombre' | 'nota';
 export type Kind = 'hls' | 'mpegts' | 'file';
 
 export interface Channel {
@@ -12,6 +15,8 @@ export interface Channel {
   kind: Kind;
   /** Películas y series: cuándo las añadió el proveedor (segundos desde 1970), si lo dice. */
   added?: number;
+  /** Valoración sobre 10, si la da el proveedor. */
+  rating?: number;
 }
 
 export interface Episode {
@@ -80,7 +85,22 @@ export interface SourceInfo {
   hasM3u: boolean;
 }
 
+/** Una de las listas guardadas (sin contraseña). */
+export interface Lista extends SourceInfo {
+  id: string;
+  nombre: string;
+  activa: boolean;
+}
+
+export interface Fuentes {
+  source: SourceInfo;
+  listas: Lista[];
+}
+
 export interface SourceInput {
+  /** Qué lista se cambia, o «nueva». */
+  lista?: string;
+  nombre?: string;
   kind: 'xtream' | 'm3u';
   host: string;
   user: string;
@@ -127,7 +147,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   /** compartida: abierta desde otro aparato con «Compartir en la wifi» de la app de Android. */
-  session: () => call<{ authRequired: boolean; admin: boolean; compartida?: boolean }>('/api/session'),
+  session: () => call<{ authRequired: boolean; admin: boolean; compartida?: boolean; listaId?: string; lista?: string }>('/api/session'),
   /** Entrada del administrador: solo con su contraseña. */
   login: (password: string) => call<{ ok: true; user: User }>('/api/login', json('POST', { password })),
   users: () => call<{ users: Account[] }>('/api/users'),
@@ -137,9 +157,11 @@ export const api = {
     call<{ users: Account[] }>(`/api/users/${encodeURIComponent(name)}/password`, json('PUT', { password })),
   deleteUser: (name: string) =>
     call<{ users: Account[] }>(`/api/users/${encodeURIComponent(name)}`, { method: 'DELETE' }),
-  source: () => call<{ source: SourceInfo }>('/api/settings/source'),
+  source: () => call<Fuentes>('/api/settings/source'),
   setSource: (s: SourceInput) =>
-    call<{ source: SourceInfo; total: number }>('/api/settings/source', json('PUT', s)),
+    call<Fuentes & { total: number }>('/api/settings/source', json('PUT', s)),
+  usarLista: (id: string) => call<Fuentes & { total: number }>('/api/settings/lista', json('PUT', { id })),
+  quitarLista: (id: string) => call<Fuentes>(`/api/settings/lista?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   logout: () => call<{ ok: true }>('/api/logout', { method: 'POST' }),
   refresh: () => call<{ total: number }>('/api/refresh', { method: 'POST' }),
   categories: (section: Section) =>
@@ -150,6 +172,9 @@ export const api = {
     call<{ available: boolean; guide: Record<string, Programme[]> }>(
       `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
     ),
+  /** Qué es ahora cada id antiguo (solo cifras) de lo guardado en este aparato (migrar.ts). */
+  ids: (viejos: string[]) =>
+    call<{ ids: Record<string, { id: string; name: string }> }>(`/api/ids?viejos=${viejos.join(',')}`),
   /** Voces y subtítulos de una película o capítulo (src es su dirección de reproducción). */
   audio: (src: string) =>
     call<{ available: boolean; tracks: AudioTrack[]; subs?: SubTrack[]; duration: number }>(`${src}/audio`),
@@ -166,8 +191,8 @@ export const api = {
     ids?: string[];
     offset?: number;
     limit?: number;
-    /** «nuevos»: lo último que ha añadido el proveedor. */
-    orden?: 'nuevos';
+    /** «nuevos»: solo lo que tiene fecha, lo último primero. Los demás ordenan todo. */
+    orden?: 'nuevos' | Orden;
   }) => {
     const qs = new URLSearchParams();
     qs.set('section', p.section);
@@ -177,6 +202,9 @@ export const api = {
     if (p.offset) qs.set('offset', String(p.offset));
     if (p.limit) qs.set('limit', String(p.limit));
     if (p.orden) qs.set('orden', p.orden);
+    // Lo bloqueado con el control parental no sale en ninguna lista.
+    const sin = ocultas(p.section);
+    if (sin.length) qs.set('sin', JSON.stringify(sin));
     return call<{ total: number; items: Channel[] }>(`/api/channels?${qs}`);
   },
 };

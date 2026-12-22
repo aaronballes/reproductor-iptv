@@ -3,6 +3,7 @@ import { ajustes, guardarAjustes, type Ajustes as Datos } from './ajustes';
 import { getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t } from './i18n';
 import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
 import { conPremium } from './premium';
+import { AjustesParental } from './Parental';
 import { copiaNativa, nativo, tienda } from './nativo';
 
 /**
@@ -91,6 +92,7 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
         {t('Se guardan en este aparato y valen para todos los perfiles. La voz y los subtítulos se usan cuando la película o el capítulo los trae.')}
       </p>
       {!nativo && document.documentElement.classList.contains('tv') && <PruebaMando />}
+      <AjustesParental />
       {children}
       {tienda && <Privacidad />}
       <button className="ghost close" onClick={() => dialog.current?.close()}>

@@ -7,7 +7,6 @@ import {
   loadCatalog,
   parseJson,
   publicSource as toPublic,
-  readSourceInput,
   SourceError,
   xtreamApi,
   xtreamSeries,
@@ -21,6 +20,17 @@ import {
   type Source,
 } from './catalogo.js';
 
+import {
+  activaDe,
+  guardarEnListas,
+  listasDe,
+  listasPublicas,
+  quitarDeListas,
+  resumenListas,
+  usarEnListas,
+  type Listas,
+} from './listas.js';
+
 export { SECTIONS, SourceError, type Channel, type Episode, type Section } from './catalogo.js';
 
 let catalog: Catalog | null = null;
@@ -30,8 +40,10 @@ let generation = 0;
 
 // ---------- Fuente: la guardada desde la app manda sobre la de .env ----------
 
+// La que se usa va también en fuente.json, como siempre; listas.json las lleva todas.
 const sourceFile = join(config.dataDir, 'fuente.json');
-let saved: Source | null = null;
+const listasFile = join(config.dataDir, 'listas.json');
+let guardadas: Listas | null = null;
 
 const fromEnv = (): Source => {
   const { host, user, pass } = config.xtream;
@@ -40,40 +52,64 @@ const fromEnv = (): Source => {
     : { kind: 'm3u', host: '', user: '', pass: '', m3u: config.m3uUrl };
 };
 
-export const currentSource = (): Source => saved ?? fromEnv();
+const listas = (): Listas => guardadas ?? listasDe(null, fromEnv());
+
+export const currentSource = (): Source => activaDe(listas())?.fuente ?? fromEnv();
 
 export async function loadSourceSettings() {
-  try {
-    saved = JSON.parse(await readFile(sourceFile, 'utf8'));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
+  const leer = async (f: string) => {
+    try {
+      return JSON.parse(await readFile(f, 'utf8'));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      return null;
+    }
+  };
+  const fuente: Source | null = await leer(sourceFile);
+  const todas = await leer(listasFile);
+  if (fuente || todas) guardadas = listasDe(todas, fuente ?? fromEnv());
 }
 
 export const publicSource = (): PublicSource => toPublic(currentSource());
+export const publicListas = () => listasPublicas(listas());
+export const listaEnUso = () => resumenListas(listas());
 
-/**
- * Cambia la fuente desde la app. Antes de guardarla se prueba a descargar la lista:
- * si falla, se queda la anterior y se explica por qué.
- */
-export async function setSource(input: Record<string, unknown>): Promise<{ total: number }> {
-  const next = readSourceInput(input, currentSource());
+async function escribir(l: Listas) {
+  await mkdir(config.dataDir, { recursive: true });
+  const poner = async (f: string, v: unknown) => {
+    await writeFile(`${f}.tmp`, JSON.stringify(v, null, 2), { mode: 0o600 });
+    await rename(`${f}.tmp`, f);
+  };
+  await poner(listasFile, l);
+  await poner(sourceFile, activaDe(l)!.fuente);
+  guardadas = l;
+}
+
+/** Pasa a usar esas listas. Antes prueba a descargar la activa: si falla, no cambia nada. */
+async function cambiarA(l: Listas, fallo: string): Promise<{ total: number }> {
   let fresh: Catalog;
   try {
-    fresh = await load(next);
+    fresh = await load(activaDe(l)!.fuente, l.activa);
   } catch (err) {
-    throw new SourceError(`No se han guardado los cambios: ${(err as Error).message}`);
+    throw new SourceError(`${fallo}: ${(err as Error).message}`);
   }
-  await mkdir(config.dataDir, { recursive: true });
-  const tmp = `${sourceFile}.tmp`;
-  await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  await rename(tmp, sourceFile);
-  saved = next;
+  await escribir(l);
   generation++;
   loading = null;
   catalog = fresh;
   return { total: fresh.channels.length };
 }
+
+export const usarLista = (id: string) => cambiarA(usarEnListas(listas(), id), 'No se ha cambiado de lista');
+
+export const quitarLista = (id: string) => escribir(quitarDeListas(listas(), id));
+
+/**
+ * Cambia la fuente desde la app. Antes de guardarla se prueba a descargar la lista:
+ * si falla, se queda la anterior y se explica por qué.
+ */
+export const setSource = (input: Record<string, unknown>) =>
+  cambiarA(guardarEnListas(listas(), input), 'No se han guardado los cambios');
 
 async function getText(url: string): Promise<string> {
   let res: Response;
@@ -101,8 +137,8 @@ export async function accountConnections(): Promise<{ active: number; max: numbe
   }
 }
 
-async function load(source: Source): Promise<Catalog> {
-  const c = await loadCatalog(source, getText);
+async function load(source: Source, lista: string): Promise<Catalog> {
+  const c = await loadCatalog(source, getText, lista);
   episodeCache.clear();
   fichaCache.clear();
   return { ...c, epgUrl: config.epgUrl || c.epgUrl };
@@ -113,7 +149,7 @@ export async function getCatalog(force = false): Promise<Catalog> {
   if (!force && !stale) return catalog!;
   if (!loading) {
     const gen = generation;
-    const p: Promise<Catalog> = load(currentSource())
+    const p: Promise<Catalog> = load(currentSource(), listas().activa)
       .then((c) => (gen === generation ? (catalog = c) : catalog ?? c))
       .finally(() => {
         if (loading === p) loading = null;

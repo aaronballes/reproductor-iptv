@@ -10,6 +10,9 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
   - `users.ts` cuentas y sesiones · `index.ts` rutas de la API · `config.ts` variables de entorno
 - `apps/web` — React + Vite + TypeScript. `App.tsx` pantalla principal, `Player.tsx` vídeo, `Guide.tsx` guía,
   `Home.tsx` inicio (TV en directo, Series, Películas, Enlace) y contraseña de administrador, `Source.tsx` datos del proveedor, `tv.ts` modo tele y mando, `api.ts` llamadas al servidor.
+  `Parrilla.tsx` guía de todos los canales, `Parental.tsx` y `parental.ts` control parental, `migrar.ts` ids antiguos.
+  - Los ids de canales, películas y series no dependen de su posición (`ponerIds` de `catalogo.ts`): de ellos
+    cuelgan los favoritos y lo visto. Con varias listas (`listas.ts`) llevan detrás `~lista`.
 - `apps/android` — app para Fire TV y Android (la web dentro de un WebView + ExoPlayer, sin servidor).
   `ServidorWifi.java` es «Compartir en la wifi» (servidor web en la red de casa); solo usa Java
   normal y `npm test` lo prueba sin Android con `pruebas/PruebaWifi.java` si hay `javac`.

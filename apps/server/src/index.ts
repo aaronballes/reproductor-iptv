@@ -8,13 +8,17 @@ import {
   getCatalog,
   getEpisodes,
   getFicha,
+  listaEnUso,
   loadSourceSettings,
+  publicListas,
   publicSource,
+  quitarLista,
   setSource,
   SourceError,
   accountConnections,
+  usarLista,
 } from './source.js';
-import { findChannels, sectionOf, type ChannelQuery } from './catalogo.js';
+import { findChannels, idsNuevos, sectionOf, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
 import { Buzon, idValido, nombreValido, ordenValida } from './mando.js';
@@ -79,7 +83,7 @@ app.addHook('onSend', async (req, reply, payload) => {
 
 app.get('/api/session', async (req) => {
   const user = currentUser(req.cookies[COOKIE]);
-  return { authRequired, admin: Boolean(user?.admin) };
+  return { authRequired, admin: Boolean(user?.admin), ...listaEnUso() };
 });
 
 // Freno a los intentos de adivinar contraseñas: 5 fallos por IP y se bloquea 10 minutos.
@@ -147,12 +151,34 @@ app.delete<{ Params: { name: string } }>('/api/users/:name', (req, reply) =>
 );
 
 // Datos del proveedor: la contraseña nunca se devuelve, solo si está puesta.
-app.get('/api/settings/source', async () => ({ source: publicSource() }));
+const fuentes = () => ({ source: publicSource(), listas: publicListas() });
+app.get('/api/settings/source', async () => fuentes());
 
 app.put<{ Body: Record<string, unknown> }>('/api/settings/source', async (req, reply) => {
   try {
     const { total } = await setSource(req.body ?? {});
-    return { source: publicSource(), total };
+    return { ...fuentes(), total };
+  } catch (err) {
+    if (err instanceof SourceError) return reply.code(400).send({ error: err.message });
+    throw err;
+  }
+});
+
+// Varias listas guardadas: usar otra o quitar una.
+app.put<{ Body: { id?: string } }>('/api/settings/lista', async (req, reply) => {
+  try {
+    const { total } = await usarLista(String(req.body?.id ?? ''));
+    return { ...fuentes(), total };
+  } catch (err) {
+    if (err instanceof SourceError) return reply.code(400).send({ error: err.message });
+    throw err;
+  }
+});
+
+app.delete<{ Querystring: { id?: string } }>('/api/settings/lista', async (req, reply) => {
+  try {
+    await quitarLista(String(req.query.id ?? ''));
+    return fuentes();
   } catch (err) {
     if (err instanceof SourceError) return reply.code(400).send({ error: err.message });
     throw err;
@@ -183,6 +209,15 @@ app.post('/api/refresh', async (_req, reply) => {
 app.get<{ Querystring: ChannelQuery }>('/api/channels', async (req, reply) => {
   try {
     return findChannels(await getCatalog(), req.query);
+  } catch (err) {
+    return reply.code(502).send({ error: (err as Error).message });
+  }
+});
+
+// Lo guardado en un aparato con los ids antiguos (la posición en la lista): qué es ahora cada uno.
+app.get<{ Querystring: { viejos?: string } }>('/api/ids', async (req, reply) => {
+  try {
+    return { ids: idsNuevos(await getCatalog(), req.query.viejos ?? '') };
   } catch (err) {
     return reply.code(502).send({ error: (err as Error).message });
   }

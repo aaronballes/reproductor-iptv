@@ -6,11 +6,11 @@
 import {
   connectionsOf,
   findChannels,
+  idsNuevos,
   fuenteEfectiva,
   loadCatalog,
   parseJson,
   publicSource,
-  readSourceInput,
   sectionOf,
   SourceError,
   xtreamApi,
@@ -23,6 +23,16 @@ import {
   type Episode,
   type Source,
 } from '../../server/src/catalogo';
+import {
+  activaDe,
+  guardarEnListas,
+  listasDe,
+  listasPublicas,
+  quitarDeListas,
+  resumenListas,
+  usarEnListas,
+  type Listas,
+} from '../../server/src/listas';
 import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 
 /** Lo que la app de Android pone a disposición de la página. */
@@ -132,6 +142,8 @@ async function* trozos(url: string): AsyncIterable<string> {
 // ---------- Proveedor guardado en este aparato ----------
 
 const FUENTE = 'iptv.fuente';
+/** Todas las listas guardadas; la que se usa va además en FUENTE, como siempre. */
+const LISTAS = 'iptv.listas';
 const REFRESCO = 12 * 3_600_000;
 
 const vacia: Source = { kind: 'm3u', host: '', user: '', pass: '', m3u: '' };
@@ -152,6 +164,39 @@ function fuente(): Source {
   }
   return vacia;
 }
+
+function listas(): Listas {
+  let g: unknown = null;
+  try {
+    g = JSON.parse(localStorage.getItem(LISTAS) || 'null');
+  } catch {
+    // Como si no hubiera.
+  }
+  return listasDe(g, fuente());
+}
+
+function guardarListas(l: Listas) {
+  localStorage.setItem(LISTAS, JSON.stringify(l));
+  localStorage.setItem(FUENTE, JSON.stringify(activaDe(l)!.fuente));
+}
+
+/** Pasa a usar esas listas. Antes prueba a descargar la activa: si falla, no cambia nada. */
+async function cambiarA(l: Listas, fallo: string) {
+  const activa = activaDe(l)!;
+  let fresca: Catalog;
+  try {
+    fresca = await loadCatalog(activa.fuente, getText, activa.id);
+  } catch (err) {
+    throw new SourceError(`${fallo}: ${(err as Error).message}`);
+  }
+  guardarListas(l);
+  olvidar();
+  usada = localStorage.getItem(FUENTE);
+  catalogo = fresca;
+  return { ...fuentes(), total: fresca.channels.length };
+}
+
+const fuentes = () => ({ source: publicSource(fuente()), listas: listasPublicas(listas()) });
 
 let catalogo: Catalog | null = null;
 let cargando: Promise<Catalog> | null = null;
@@ -175,7 +220,7 @@ async function lista(force = false): Promise<Catalog> {
   fuente(); // Por si otra página de la app ha cambiado el proveedor.
   if (!force && catalogo && Date.now() - catalogo.loadedAt < REFRESCO) return catalogo;
   if (!cargando) {
-    const p = loadCatalog(fuente(), getText)
+    const p = loadCatalog(fuente(), getText, listas().activa)
       .then((c) => {
         capitulos.clear();
         return (catalogo = c);
@@ -246,24 +291,18 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
   const parts = p.split('/').slice(2).map(decodeURIComponent); // ['channels'] o ['series', '5']
 
   // En la app no hay cuentas: el aparato es de quien lo tiene en casa.
-  if (parts[0] === 'session') return { authRequired: false, admin: true };
+  if (parts[0] === 'session') return { authRequired: false, admin: true, ...resumenListas(listas()) };
   if (parts[0] === 'login' || parts[0] === 'logout') return { ok: true };
   if (parts[0] === 'users') throw new Fallo('En la app de la tele no hay cuentas de usuario.');
 
   if (parts[0] === 'settings' && parts[1] === 'source') {
-    if (method === 'GET') return { source: publicSource(fuente()) };
-    const next = readSourceInput(body ?? {}, fuente());
-    let fresca: Catalog;
-    try {
-      fresca = await loadCatalog(next, getText);
-    } catch (err) {
-      throw new SourceError(`No se han guardado los cambios: ${(err as Error).message}`);
-    }
-    localStorage.setItem(FUENTE, JSON.stringify(next));
-    olvidar();
-    usada = localStorage.getItem(FUENTE);
-    catalogo = fresca;
-    return { source: publicSource(next), total: fresca.channels.length };
+    if (method === 'GET') return fuentes();
+    return cambiarA(guardarEnListas(listas(), body ?? {}), 'No se han guardado los cambios');
+  }
+  if (parts[0] === 'settings' && parts[1] === 'lista') {
+    if (method !== 'DELETE') return cambiarA(usarEnListas(listas(), String((body && body.id) ?? '')), 'No se ha cambiado de lista');
+    guardarListas(quitarDeListas(listas(), q.id ?? ''));
+    return fuentes();
   }
 
   if (parts[0] === 'refresh') {
@@ -280,6 +319,8 @@ async function ruta(method: string, path: string, body: any): Promise<unknown> {
   }
 
   if (parts[0] === 'channels') return findChannels(await lista(), q);
+
+  if (parts[0] === 'ids') return { ids: idsNuevos(await lista(), q.viejos ?? '') };
 
   if (parts[0] === 'epg') {
     const c = await lista().catch(() => null);
@@ -413,7 +454,9 @@ export function alCerrar(fn: (c: Cierre) => void) {
  */
 export function iniciarAtras() {
   window.iptvAtras = () => {
-    const dialog = document.querySelector('dialog[open]') as HTMLDialogElement | null;
+    // La de encima, que es la que tiene el foco (tv.ts, dialogoAbierto).
+    const a = document.activeElement;
+    const dialog = ((a && a.closest('dialog[open]')) || document.querySelector('dialog[open]')) as HTMLDialogElement | null;
     if (dialog) {
       dialog.close();
       return true;

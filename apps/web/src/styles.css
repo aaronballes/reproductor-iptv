@@ -977,3 +977,208 @@ dialog.premium .premium-nota { margin: 0.5rem 0 0; }
 
 /* El campo para elegir archivo se abre con su botón: no se enseña. */
 input[hidden] { display: none !important; }
+
+/* ---- Películas y series con su carátula (filas de carteles, sin grid) ---- */
+.cartel-img { position: relative; display: block; flex: none; width: 100%; overflow: hidden; border-radius: 0.5rem; background: var(--line); }
+.cartel-img img,
+.cartel-img .nologo { display: block; width: 100%; height: 13.2rem; margin: 0; border-radius: 0; object-fit: cover; }
+.cartel-img .nologo { padding: 0; font-size: 2.4rem; line-height: 13.2rem; color: #94a3b8; }
+.cartel-nota {
+  position: absolute;
+  top: 0.35rem;
+  left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.3rem;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffd166;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.cartel-img .watched { left: 0; right: 0; bottom: 0; height: 0.3rem; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+.cartel-sub { display: block; width: 100%; color: var(--muted); font-size: 0.8rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.carteles { display: flex; flex-wrap: wrap; align-content: flex-start; }
+.carteles li { position: relative; display: block; width: 9.6rem; }
+.carteles .channel { display: block; width: 100%; min-height: 0; padding: 0.4rem; border: 2px solid transparent; border-radius: 0.7rem; }
+/* Dos líneas de título siempre, para que las filas queden a la misma altura. */
+.carteles .channel .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  height: 2.5rem;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.25rem;
+  white-space: normal;
+}
+.carteles .fav {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1.05rem;
+  line-height: 2.1rem;
+  text-align: center;
+}
+/* Al lado del vídeo solo hay sitio para tres. */
+aside .carteles li { width: 33.33%; }
+aside .carteles .cartel-img img,
+aside .carteles .cartel-img .nologo { height: 9.6rem; }
+aside .carteles .cartel-img .nologo { line-height: 9.6rem; }
+
+/* Sin vídeo a la vista, la lista ocupa toda la pantalla. */
+.app.anchas:not(.watching):not(.mini) .player { display: none; }
+.app.anchas:not(.mini) aside { width: 100%; border-left: 0; }
+.app.anchas aside .carteles li { width: 9.6rem; }
+.app.anchas aside .carteles .cartel-img img,
+.app.anchas aside .carteles .cartel-img .nologo { height: 13.2rem; }
+.app.anchas aside .carteles .cartel-img .nologo { line-height: 13.2rem; }
+.app.anchas .cats { display: flex; flex-wrap: wrap; align-content: flex-start; }
+.app.anchas .cats li { width: 25%; padding: 0.3rem; }
+.app.anchas .cats .channel { min-height: 3.6rem; padding: 0.7rem 0.9rem; border-radius: 0.6rem; background: var(--bg); }
+.app.anchas .sections { width: 34rem; max-width: 100%; }
+
+.series-head select.orden { flex: none; width: auto; margin-left: 0.5rem; }
+
+/* En la tele el favorito se marca en la ficha: así las flechas van de carátula en carátula. */
+html.tv .carteles .fav:not(.on) { display: none; }
+html.tv .carteles .channel:focus,
+html.tv .home-card.cartel:focus { outline: none; background: var(--line); border-color: #fff; color: #fff; box-shadow: 0 0 0 0.15rem var(--accent); }
+html.tv .carteles .channel:focus .watched span { background: var(--accent); }
+
+.home-card.cartel { width: 9.6rem; padding: 0.4rem; background: transparent; border-color: transparent; }
+.home-card.cartel .name { display: block; width: 100%; margin-top: 0.4rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-card.cartel .cartel-img img,
+.home-card.cartel .cartel-img .nologo { width: 100%; height: 13.2rem; margin: 0; border-radius: 0; object-fit: cover; }
+.home-card.cartel .cartel-img .nologo { line-height: 13.2rem; }
+.home-card.cartel .watched { left: 0; right: 0; bottom: 0; }
+.home-card.cartel:hover { border-color: var(--accent); }
+html.tv .home-card.cartel:focus .cartel-sub { color: #fff; }
+
+.app.anchas .cats .channel:hover { background: var(--line); }
+html.tv .app.anchas .cats .channel:focus { background: var(--accent); }
+.buscar .carteles .channel .name { height: 1.25rem; -webkit-line-clamp: 1; }
+/* Pestañas y buscador en la misma línea: queda más sitio para las carátulas. */
+@media (min-width: 60rem) {
+  .app.anchas .sections .tab,
+  .app.anchas .sections + input { height: 2.8rem; }
+  .app.anchas .sections + input { width: auto; margin: -2.8rem 0 0 35rem; }
+}
+/* El dedo no necesita un botón más grande que el círculo. */
+html:not(.tv) .carteles .fav { padding: 0; color: #fff; }
+html:not(.tv) .carteles .fav.on { color: #ffd166; }
+
+@media (max-width: 40rem) {
+  html:not(.tv) .carteles li,
+  html:not(.tv) .app.anchas aside .carteles li { width: 33.33%; }
+  html:not(.tv) .carteles .channel { padding: 0.3rem; }
+  html:not(.tv) .carteles .cartel-img img,
+  html:not(.tv) .carteles .cartel-img .nologo,
+  html:not(.tv) .app.anchas aside .carteles .cartel-img img,
+  html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { height: 42vw; }
+  html:not(.tv) .carteles .cartel-img .nologo,
+  html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { line-height: 42vw; }
+  html:not(.tv) .app.anchas .cats li { width: 50%; }
+  html:not(.tv) .series-head select.orden { width: 9.5rem; padding: 0.5rem; }
+  html:not(.tv) .home-card.cartel { width: 7.6rem; padding: 0.25rem; }
+  html:not(.tv) .home-card.cartel .cartel-img img,
+  html:not(.tv) .home-card.cartel .cartel-img .nologo { height: 10.6rem; }
+  html:not(.tv) .home-card.cartel .cartel-img .nologo { line-height: 10.6rem; }
+}
+/* «TV en directo» entero: cada pestaña ocupa lo que necesita. */
+.sections .tab { flex: 1 1 auto; }
+html.tv .sections .tab { font-size: 0.92rem; padding-left: 0.3rem; padding-right: 0.3rem; }
+
+/* Al abrir una versión nueva: se ponen al día los favoritos guardados. */
+.preparando { margin: 0; padding-top: 40vh; color: var(--muted); text-align: center; }
+
+/* ---- Listas guardadas (Enlace) ---- */
+dialog.source .listas li { flex-wrap: wrap; padding: 0.4rem 0; }
+dialog.source .listas .name { font-weight: 600; }
+dialog.source .listas .activa .name { color: var(--accent); }
+dialog.source .listas small { display: block; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+dialog.source .listas button { flex: none; margin-left: 0.4rem; padding: 0.4rem 0.7rem; }
+dialog.source h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+dialog.users form button.ver-pass { width: auto; padding: 0.3rem 0; }
+.lista-nueva { display: block; margin-top: 0.5rem; }
+
+/* ---- Guía de todos los canales ---- */
+.home-guia { margin: 0.25rem 0.5rem; padding: 0.75rem 1.3rem; border: 2px solid var(--line); border-radius: 2rem; background: var(--panel); color: var(--text); }
+.home-guia:hover,
+.home-guia:focus { outline: none; border-color: var(--accent); }
+html.tv .home-guia:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
+.cat-fila { display: flex; }
+.cat-fila select { flex: 1; min-width: 0; }
+.guia-todos { flex: none; margin-left: 0.4rem; border: 1px solid var(--line); }
+.parrilla { height: 100%; }
+.pa-barra { display: flex; align-items: center; flex: none; padding: 0.6rem 1rem; }
+.pa-barra select { width: 16rem; min-width: 0; }
+.pa-barra button { flex: none; border: 1px solid var(--line); margin-left: 0.5rem; }
+.pa-barra button[disabled] { opacity: 0.4; }
+.pa-dia { flex: 1; margin-left: 1rem; color: var(--muted); }
+.pa-info { flex: none; height: 3.4rem; margin: 0; padding: 0 1rem; color: var(--muted); overflow: hidden; }
+.pa-info strong { color: var(--text); }
+.pa-info span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pa-tabla { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 1rem 1rem; }
+.pa-tabla ul { list-style: none; margin: 0; padding: 0; }
+.pa-horas { position: -webkit-sticky; position: sticky; top: 0; z-index: 3; height: 1.8rem; margin-left: 13rem; background: var(--bg); }
+.pa-horas span { position: absolute; top: 0.3rem; padding-left: 0.3rem; border-left: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+.pa-fila { display: flex; height: 3.4rem; margin-bottom: 0.3rem; }
+.pa-canal { display: flex; align-items: center; flex: none; width: 12.6rem; margin-right: 0.4rem; padding: 0 0.5rem; background: var(--panel); color: var(--text); font-weight: 600; text-align: left; }
+.pa-canal img,
+.pa-canal .nologo { flex: none; width: 2.6rem; height: 1.9rem; margin-right: 0.5rem; object-fit: contain; border-radius: 0.25rem; }
+.pa-canal .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-pista { position: relative; flex: 1; min-width: 0; overflow: hidden; border-radius: 0.5rem; background: rgba(255, 255, 255, 0.03); }
+.pa-prog {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0 0.6rem;
+  border: 1px solid var(--bg);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pa-prog.ahora { background: #1d2a40; }
+.pa-prog:hover { background: var(--line); }
+.pa-canal:hover { background: var(--line); }
+.parrilla .pa-prog:focus,
+.parrilla .pa-canal:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+.pa-nada { display: block; padding: 0 0.6rem; line-height: 3.4rem; color: var(--muted); font-size: 0.85rem; }
+.pa-linea { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; pointer-events: none; }
+.parrilla > .empty,
+.parrilla > .error { padding: 0.5rem 1rem; }
+.pa-ver { display: block; width: 100%; }
+@media (max-width: 40rem) {
+  html:not(.tv) .pa-barra { flex-wrap: wrap; padding: 0.6rem 0.75rem; }
+  html:not(.tv) .pa-barra select { width: 100%; margin-bottom: 0.4rem; }
+  html:not(.tv) .pa-dia { margin-left: 0; }
+  html:not(.tv) .pa-tabla { padding: 0 0.75rem 1rem; }
+  html:not(.tv) .pa-horas { margin-left: 5.4rem; }
+  html:not(.tv) .pa-canal { display: block; width: 5rem; padding: 0.3rem; text-align: center; font-size: 0.7rem; }
+  html:not(.tv) .pa-canal img,
+  html:not(.tv) .pa-canal .nologo { margin: 0; }
+  html:not(.tv) .pa-canal .name { display: block; }
+}
+
+/* ---- Control parental ---- */
+dialog.parental-config .sections { margin-top: 0.75rem; }
+dialog.parental-config .sections button { width: auto; }
+dialog.users .parental-cats { max-height: 34vh; margin: 0.5rem 0; }
+dialog.users .parental-cats li { padding: 0; border-bottom: 0; }
+dialog.users form .parental-cat { display: flex; align-items: center; width: 100%; margin-bottom: 0.25rem; background: var(--bg); color: var(--muted); font-weight: 500; text-align: left; }
+dialog.users form .parental-cat .name { color: var(--text); }
+dialog.users form .parental-cat.on { background: #3a2410; color: var(--warn); }
+html.tv dialog.users form .parental-cat:focus { background: var(--accent); color: var(--on-accent); }
+html.tv dialog.users form .parental-cat:focus .name { color: var(--on-accent); }
+dialog.pin { width: 24rem; }
+dialog.users input[name^=pin] { font-size: 1.6rem; letter-spacing: 0.4em; text-align: center; }

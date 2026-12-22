@@ -117,6 +117,17 @@ con Caddy o un túnel, igual que para usarla fuera de casa).
   se instala en móviles y tabletas Android: ahí se maneja con el dedo, el vídeo se ve en
   horizontal y, en directo, se cambia de canal deslizando hacia arriba o abajo.
 
+### Varias listas
+
+En **Enlace** se pueden guardar varias listas, cada una con su nombre, y cambiar de una a otra. Se usa
+una cada vez. Los favoritos y «Seguir viendo» de cada lista se conservan. En «Servidor» se puede pegar
+el enlace completo del proveedor: el usuario y la contraseña se rellenan solos.
+
+### Control parental
+
+En **Ajustes** se pone un PIN de cuatro cifras y se eligen las categorías que lo piden. Lo bloqueado no
+sale en el inicio, el buscador ni la guía. Vale para ese aparato: hay que ponerlo en cada uno.
+
 ### Guía de programación
 
 Si el proveedor ofrece guía (formato XMLTV), la app la descarga sola: la de la cabecera de la

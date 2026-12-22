@@ -83,7 +83,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('guía: se consulta sin tener que entrar con usuario', anon.status() === 200);
   const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
   check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
-  const pideHls = admin.waitForRequest((r) => /\/api\/stream\/3\?f=hls$/.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
+  const pideHls = admin.waitForRequest((r) => /\/api\/stream\/c999\?f=hls$/.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
   check('cuenta en uso: un canal que falla sin más no dice que la cuenta esté en uso', (await admin.locator('.player-msg.busy').count()) === 0);
@@ -212,7 +212,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('ajustes: el tamaño de letra se mantiene al volver a abrir', (await letraRaiz()) > letraAntes * 1.2);
 
   // Copia de seguridad: de un aparato a otro.
-  await aj.evaluate(() => localStorage.setItem('iptv.favs', JSON.stringify(['2'])));
+  const favGuardado = JSON.stringify([(await (await aj.request.get(`${XTREAM}/api/channels?q=Canal+Dos`)).json()).items[0].id]);
+  await aj.evaluate((v) => localStorage.setItem('iptv.favs', v), favGuardado);
   await aj.click('header >> text=← Inicio');
   await aj.click('.mini-bar >> text=Cerrar');
   await aj.click('header >> text=Ajustes');
@@ -221,7 +222,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const copia = JSON.parse(copiaTexto);
   check('copia: «Guardar copia» descarga un archivo con perfiles, favoritos, lo visto y ajustes, sin datos del proveedor',
     /^reproductor-iptv-copia-\d{4}-\d\d-\d\d\.json$/.test(descarga.suggestedFilename())
-    && copia.app === 'reproductor-iptv' && copia.datos['iptv.favs'] === '["2"]' && Boolean(copia.datos['iptv.ajustes'])
+    && copia.app === 'reproductor-iptv' && copia.datos['iptv.favs'] === favGuardado && Boolean(copia.datos['iptv.ajustes'])
     && Boolean(copia.datos['iptv.recientes']) && !/4010|password|iptv\.fuente/.test(copiaTexto));
   await aj.close();
   const otroAparato = await open(XTREAM);
@@ -232,8 +233,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     && (await otroAparato.evaluate(() => localStorage.getItem('iptv.favs'))) === null);
   await otroAparato.setInputFiles('dialog.ajustes input[type=file]', { name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(copiaTexto) });
   check('copia: «Recuperar copia» en otro aparato pone sus favoritos y ajustes y vuelve a abrir la app',
-    await otroAparato.waitForFunction(() => document.documentElement.classList.contains('letra-2')
-      && localStorage.getItem('iptv.favs') === '["2"]', null, { timeout: 10000 }).then(() => true, () => false));
+    await otroAparato.waitForFunction((v) => document.documentElement.classList.contains('letra-2')
+      && localStorage.getItem('iptv.favs') === v, favGuardado, { timeout: 10000 }).then(() => true, () => false));
   await otroAparato.close();
 
   await entrar(admin);
@@ -254,7 +255,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await admin.click('text=Película de Prueba');
   const fichaPeli = await admin.waitForFunction(() => {
     const d = document.querySelector('dialog.ficha[open]');
-    return d && /Una película inventada/.test(d.textContent) && d.textContent;
+    const i = d && d.querySelector('.ficha-portada img');
+    return d && i && i.complete && i.naturalWidth > 0 && /Una película inventada/.test(d.textContent) && d.textContent;
   }, null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
   check('ficha: al elegir una película se ve su ficha con carátula, sinopsis, año, duración, valoración y reparto',
     /2021/.test(fichaPeli) && /1 h 52 min/.test(fichaPeli) && /★ 7,4/.test(fichaPeli) && /Drama, Comedia/.test(fichaPeli)
@@ -433,7 +435,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('buscador: «atrás» vuelve al inicio', await busca.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false));
 
   // --- Inicio: volver al último canal, seguir viendo y favoritos ---
-  const tarjetas = (fila) => busca.locator('.home-row', { hasText: fila }).locator('.home-card-name').allTextContents();
+  const tarjetas = (fila) => busca.locator('.home-row', { hasText: fila }).locator('.home-card-name, .home-card > .name').allTextContents();
   check('inicio: botón para volver al último canal', (await busca.textContent('.home-volver strong')) === 'Canal Dos');
   check('inicio: «Seguir viendo» con lo último que se ha visto', (await tarjetas('Seguir viendo')).join() === 'Canal Dos');
   await busca.click('.home-search');
@@ -533,7 +535,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const cargado = await envia.evaluate(() => window.__cargado);
   check('enviar a la tele: el canal se pone en la tele en HLS, con la dirección de este servidor y sin las del proveedor',
     /Tele del salón/.test(enLaTele) && /Canal Dos/.test(enLaTele) && cargado.length === 1 && cargado[0].live
-    && cargado[0].url === `${XTREAM_RED}/api/stream/2?f=hls` && /mpegurl/i.test(cargado[0].tipo));
+    && /\/api\/stream\/c101_\w+\?f=hls$/.test(cargado[0].url) && cargado[0].url.indexOf(XTREAM_RED) === 0 && /mpegurl/i.test(cargado[0].tipo));
   check('enviar a la tele: aquí se deja de ver para no gastar otra conexión', (await envia.locator('video').count()) === 0);
   const cors = await (await envia.request.get(`${XTREAM_RED}/api/stream/2?f=hls`, { maxRedirects: 0 })).headers();
   const corsAdmin = await (await envia.request.get(`${XTREAM_RED}/api/settings/source`)).headers();
@@ -541,7 +543,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     cors['access-control-allow-origin'] === '*' && !corsAdmin['access-control-allow-origin']);
   await envia.click('text=Canal Uno HD');
   check('enviar a la tele: lo que se elige en la lista se pone en la tele',
-    await envia.waitForFunction(() => window.__cargado.length === 2 && /\/api\/stream\/1\?f=hls$/.test(window.__cargado[1].url), null, { timeout: 5000 }).then(() => true, () => false)
+    await envia.waitForFunction(() => window.__cargado.length === 2 && /\/api\/stream\/c101\?f=hls$/.test(window.__cargado[1].url), null, { timeout: 5000 }).then(() => true, () => false)
     && (await envia.locator('video').count()) === 0);
   await envia.click('.en-tele >> text=Pausa');
   check('enviar a la tele: se puede pausar la tele desde aquí', await envia.evaluate(() => window.__pausa === true));
@@ -616,7 +618,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await perf.click('.channels li:has-text("Canal Dos") .fav');
   await perf.click('header >> text=← Inicio');
   const filas = async (page) => page.evaluate(() => [...document.querySelectorAll('.home-row:not(.home-novedades)')].map((r) =>
-    `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name')].map((n) => n.textContent).join(',')}`).join('|'));
+    `${r.querySelector('h2').textContent}:${[...r.querySelectorAll('.home-card-name, .home-card > .name')].map((n) => n.textContent).join(',')}`).join('|'));
   await perf.waitForFunction(() => document.querySelectorAll('.home-row:not(.home-novedades)').length === 2);
   check('perfiles: cada perfil tiene sus favoritos y lo que ha visto', (await filas(perf)) === 'Seguir viendo:Canal Dos|Favoritos:Canal Dos');
   await perf.reload();
@@ -1823,6 +1825,187 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     /✓/.test(await gratis.textContent('.ficha-despues')) && (await gratis.locator('dialog.premium').count()) === 0);
   await gratis.close();
   await appPlay.close();
+
+  // --- Ids que no cambian: los favoritos siguen siendo los mismos cuando el proveedor cambia su lista ---
+  const proveedor = (ruta) => fetch(`http://127.0.0.1:4010${ruta}`);
+  const viejo = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  viejo.on('pageerror', (e) => errors.push(String(e)));
+  // Como lo guardaban las versiones anteriores: por la posición en la lista.
+  await viejo.goto(`${XTREAM}/iconos/logo.svg`);
+  await viejo.evaluate(() => {
+    localStorage.setItem('iptv.favs', JSON.stringify(['2', '4']));
+    localStorage.setItem('iptv.progress', JSON.stringify({ 4: { t: 12, d: 30 }, '5/301': { t: 5, d: 30, done: true } }));
+    localStorage.setItem('iptv.recientes', JSON.stringify([
+      { id: '5/301', name: 'Serie de Prueba · T1 E1 · El comienzo', kind: 'file', src: '/api/series/5/301', live: false },
+      { id: '2', name: 'Canal Dos', kind: 'mpegts', src: '/api/stream/2', live: true },
+      { id: '1', name: 'Un canal que ya no está ahí', kind: 'mpegts', src: '/api/stream/1', live: true },
+    ]));
+  });
+  await viejo.goto(XTREAM);
+  await viejo.waitForSelector('.home-tile');
+  const pasado = await viejo.evaluate(() => ({
+    favs: JSON.parse(localStorage.getItem('iptv.favs')),
+    progress: Object.keys(JSON.parse(localStorage.getItem('iptv.progress'))).sort().join(),
+    recientes: JSON.parse(localStorage.getItem('iptv.recientes')).map((m) => `${m.id} ${m.src}`),
+  }));
+  check('ids: lo guardado por versiones anteriores se pasa a los ids nuevos, y lo que ya no cuadra se quita',
+    pasado.favs.length === 2 && /^c101_/.test(pasado.favs[0]) && pasado.favs[1] === 'p201' && pasado.progress === 'p201,s7/301'
+    && pasado.recientes.length === 2 && pasado.recientes[0] === 's7/301 /api/series/s7/301');
+  await proveedor('/crecida?si=1');
+  await viejo.request.post(`${XTREAM}/api/refresh`);
+  await viejo.reload();
+  const favoritosDe = (page) => page.waitForSelector('.home-row:has(h2:text-is("Favoritos"))', { timeout: 5000 })
+    .then((e) => e.$$eval('.home-card-name, .home-card > .name', (l) => l.map((n) => n.textContent).sort().join()), () => '');
+  check('ids: si el proveedor añade cosas al principio de su lista, los favoritos siguen siendo los mismos',
+    (await favoritosDe(viejo)) === 'Canal Dos,Película de Prueba');
+
+  // --- Carátulas y orden ---
+  await viejo.click('.home-tile >> text=Películas');
+  await viejo.click('.cats >> text=Cine español');
+  await viejo.waitForSelector('.carteles li');
+  check('carátulas: una imagen que ya no existe se cambia por las iniciales',
+    await viejo.waitForSelector('.carteles li:has-text("Aventura Nueva") .nologo[data-i="AN"]', { timeout: 5000 }).then(() => true, () => false));
+  check('carátulas: se ve la nota que da el proveedor', /9,1/.test(await viejo.textContent('.carteles li:has-text("Aventura Nueva") .cartel-nota')));
+  const primera = () => viejo.locator('.carteles li .name').first().textContent();
+  const ordenes = [];
+  for (const [valor, espera] of [['nombre', 'Aventura Nueva'], ['', 'Aventura Nueva'], ['fecha', 'Aventura Nueva'], ['nota', 'Aventura Nueva']]) {
+    await viejo.selectOption('select.orden', valor);
+    await viejo.waitForTimeout(600);
+    ordenes.push((await primera()) === espera);
+  }
+  const porNombre = await (await viejo.request.get(`${XTREAM}/api/channels?section=live&orden=nombre`)).json();
+  check('orden: películas y series se pueden ordenar por fecha, nota o nombre',
+    ordenes.every(Boolean) && porNombre.items.map((c) => c.name).join() === 'Canal Dos,Canal Recién Llegado,Canal Roto,Canal Uno HD');
+  await viejo.close();
+  await proveedor('/crecida?si=0');
+
+  // --- Guía de todos los canales, listas y control parental, en la app con mando ---
+  const app = await abrirPlay({ comprado: true });
+  const pulsar = async (...teclas) => { for (const k of teclas) await app.keyboard.press(k); };
+  await app.click('.home-tile >> text=Películas');
+  await app.waitForSelector('.cats li');
+  check('carátulas: en la app, películas y series ocupan toda la pantalla',
+    await app.evaluate(() => document.querySelector('aside').getBoundingClientRect().width > window.innerWidth * 0.9));
+  if (process.env.CAPTURAS) await app.screenshot({ path: `${process.env.CAPTURAS}/carteles-categorias.png` });
+  await app.click('.home-btn');
+  await app.click('.home-guia');
+  check('guía de todos los canales: empieza con el foco en lo que echan ahora',
+    await app.waitForFunction(() => document.activeElement && /Gran Premio/.test(document.activeElement.textContent) && document.activeElement.classList.contains('ahora'),
+      null, { timeout: 10000 }).then(() => true, () => false)
+    && (await app.locator('.pa-fila').count()) === 3 && /Descripción de Gran Premio/.test(await app.textContent('.pa-info')));
+  if (process.env.CAPTURAS) await app.screenshot({ path: `${process.env.CAPTURAS}/guia-canales.png` });
+  await pulsar('ArrowDown');
+  const abajo = await app.evaluate(() => document.activeElement.textContent);
+  await pulsar('ArrowRight', 'Enter');
+  check('guía de todos los canales: ▼ pasa al canal de abajo, ▶ a lo siguiente y OK explica lo que aún no ha empezado',
+    /Debate/.test(abajo) && await app.waitForSelector('dialog.pa-detalle >> text=Documental', { timeout: 5000 }).then(() => true, () => false));
+  await app.evaluate(() => window.iptvAtras());
+  await app.waitForSelector('dialog.pa-detalle', { state: 'detached' });
+  check('guía de todos los canales: al cerrar la explicación el foco vuelve a su sitio', /Documental/.test(await app.evaluate(() => document.activeElement.textContent)));
+  const horaAntes = await app.textContent('.pa-horas');
+  await pulsar('ArrowRight');
+  const avanza1 = await app.waitForFunction((h) => document.querySelector('.pa-horas').textContent !== h, horaAntes, { timeout: 3000 }).then(() => true, () => false);
+  await pulsar('ArrowLeft');
+  check('guía de todos los canales: ▶ al final enseña las horas siguientes y ◀ vuelve', avanza1
+    && await app.waitForFunction((h) => document.querySelector('.pa-horas').textContent === h, horaAntes, { timeout: 3000 }).then(() => true, () => false));
+  await app.click('.pa-prog.ahora >> text=Gran Premio');
+  check('guía de todos los canales: elegir lo que echan ahora pone el canal',
+    await app.waitForFunction(() => window.__reproducido.some((x) => x.live && x.items[x.start].name === 'Canal Uno HD'), null, { timeout: 5000 }).then(() => true, () => false));
+  await app.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [] })));
+  await app.click('.channels li:has-text("Canal Dos") .fav');
+  await app.click('.home-btn');
+
+  await app.click('.home-tile >> text=Enlace');
+  await app.click('dialog .lista-nueva');
+  check('listas: al añadir otra, el formulario sale vacío', (await app.inputValue('dialog input[name=host]')) === '' && (await app.inputValue('dialog input[name=user]')) === '');
+  await app.fill('dialog input[name=host]', 'http://127.0.0.1:4010/get.php?username=u&password=p&type=m3u_plus');
+  check('enlace: al pegar el enlace completo se rellenan servidor, usuario y contraseña',
+    (await app.inputValue('dialog input[name=host]')) === 'http://127.0.0.1:4010' && (await app.inputValue('dialog input[name=user]')) === 'u'
+    && (await app.inputValue('dialog input[name=pass]')) === 'p');
+  await app.click('dialog .ver-pass');
+  check('enlace: se puede ver la contraseña que se está escribiendo', (await app.getAttribute('dialog input[name=pass]', 'type')) === 'text');
+  await app.selectOption('dialog.source form select', 'm3u');
+  await app.fill('dialog input[name=nombre]', 'Casa');
+  await app.fill('dialog input[name=m3u]', '127.0.0.1:4010/list.m3u');
+  await app.click('dialog button[type=submit]');
+  check('enlace: vale una dirección sin http:// delante, y se guarda como otra lista',
+    await app.waitForSelector('dialog .notice >> text=/Guardado/', { timeout: 10000 }).then(() => true, () => false)
+    && (await app.locator('dialog .listas li').count()) === 2 && /Casa/.test(await app.textContent('dialog .listas .activa')));
+  if (process.env.CAPTURAS) await app.screenshot({ path: `${process.env.CAPTURAS}/listas.png` });
+  await app.click('dialog .close');
+  check('listas: el inicio dice con cuál se está viendo, y no enseña favoritos ni recientes de la otra',
+    await app.waitForSelector('.home-tile-enlace >> text=Casa', { timeout: 5000 }).then(() => true, () => false)
+    && !/Canal Dos|Canal Uno/.test(await app.textContent('.home')));
+  await app.click('.home-tile >> text=TV en directo');
+  check('listas: se ven los canales de la lista elegida', await app.waitForSelector('.channels >> text=Canal HLS', { timeout: 5000 }).then(() => true, () => false));
+  await app.click('.home-btn');
+  await app.click('.home-tile >> text=Enlace');
+  await app.click('dialog .lista-usar');
+  await app.waitForSelector('dialog .notice >> text=/Ahora estás viendo/', { timeout: 10000 });
+  await app.click('dialog .close');
+  check('listas: al volver a la primera siguen ahí sus favoritos', (await favoritosDe(app)) === 'Canal Dos');
+  await app.click('.home-tile >> text=Enlace');
+  await app.click('dialog .lista-quitar');
+  const pregunta = /Seguro/.test(await app.textContent('dialog .lista-quitar')) && (await app.locator('dialog .listas li').count()) === 2;
+  await app.click('dialog .lista-quitar');
+  check('listas: quitar una pide confirmarlo', pregunta && await app.waitForSelector('dialog .listas', { state: 'detached', timeout: 5000 }).then(() => true, () => false));
+  await app.click('dialog .close');
+  const sinSesion = await (await browser.newContext()).request;
+  check('listas: en el servidor, cambiarlas o quitarlas pide la contraseña de administrador',
+    (await sinSesion.put(`${XTREAM}/api/settings/lista`, { data: { id: '' } })).status() === 401
+    && (await sinSesion.delete(`${XTREAM}/api/settings/lista?id=x`)).status() === 401);
+
+  // Control parental.
+  await app.click('.ajustes-btn');
+  await app.click('.parental-abrir');
+  await app.waitForSelector('dialog.parental-config .parental-cat');
+  await app.fill('input[name=pin1]', '1234');
+  await app.fill('input[name=pin2]', '1235');
+  await app.click('.parental-cat >> text=Noticias');
+  await app.click('.parental-guardar');
+  const distintos = /no son iguales/.test(await app.textContent('dialog.parental-config .error'));
+  await app.fill('input[name=pin2]', '1234');
+  await app.focus('input[name=pin2]');
+  await pulsar('ArrowDown');
+  check('control parental: el mando se mueve dentro de su ventana, encima de Ajustes',
+    await app.evaluate(() => Boolean(document.activeElement.closest('dialog.parental-config')) && !document.activeElement.matches('input')));
+  if (process.env.CAPTURAS) await app.screenshot({ path: `${process.env.CAPTURAS}/parental.png` });
+  await app.click('.parental-guardar');
+  await app.waitForSelector('dialog.parental-config', { state: 'detached' });
+  check('control parental: pide el PIN dos veces y no lo guarda tal cual', distintos
+    && !/1234/.test(await app.evaluate(() => localStorage.getItem('iptv.parental') || '1234')));
+  await app.click('dialog.ajustes .close');
+  await app.waitForTimeout(800);
+  check('control parental: lo bloqueado no sale en el inicio', !/Canal Dos/.test(await app.textContent('.home')));
+  await app.click('.home-search');
+  await app.keyboard.type('canal');
+  await app.waitForSelector('.buscar-grupo li');
+  check('control parental: lo bloqueado no sale en el buscador', !/Canal Dos/.test(await app.textContent('.buscar-cuerpo')));
+  await app.click('.home-btn');
+  await app.click('.home-tile >> text=TV en directo');
+  await app.waitForSelector('.channels li');
+  const nombresTv = await app.locator('.channels li .name').allTextContents();
+  await app.selectOption('aside select', 'Noticias');
+  await app.waitForSelector('dialog.pin');
+  await app.fill('dialog.pin input', '9999');
+  await pulsar('Enter');
+  const pinMalo = await app.waitForSelector('dialog.pin .error', { timeout: 3000 }).then(() => true, () => false);
+  await app.fill('dialog.pin input', '1234');
+  await pulsar('Enter');
+  check('control parental: una categoría bloqueada pide el PIN y con el bueno se abre',
+    nombresTv.join() === 'Canal Uno HD' && pinMalo
+    && await app.waitForSelector('.channels li >> text=Canal Dos', { timeout: 5000 }).then(() => true, () => false));
+  await app.reload();
+  await app.waitForSelector('.home-tile');
+  await app.waitForTimeout(800);
+  check('control parental: al volver a abrir la app está otra vez bloqueado', !/Canal Dos/.test(await app.textContent('.home')));
+  await app.click('.ajustes-btn');
+  await app.click('.parental-abrir');
+  await app.fill('dialog.pin input', '1234');
+  await pulsar('Enter');
+  await app.click('.parental-quitar');
+  check('control parental: con el PIN se puede quitar', await app.waitForFunction(() => localStorage.getItem('iptv.parental') === null, null, { timeout: 3000 }).then(() => true, () => false));
+  await app.close();
 
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);

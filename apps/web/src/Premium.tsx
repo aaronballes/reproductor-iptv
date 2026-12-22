@@ -8,13 +8,17 @@ const MOTIVOS: Record<Exclude<Motivo, ''>, string> = {
   guia: 'La guía de programación completa es una función Premium.',
   mini: 'El mini reproductor es una función Premium.',
   despues: 'Guardar para ver más tarde es una función Premium.',
+  listas: 'Guardar varias listas es una función Premium.',
+  parental: 'El control parental es una función Premium.',
   copia: 'La copia de seguridad es una función Premium.',
 };
 
 const VENTAJAS = [
+  'Varias listas guardadas, para cambiar de una a otra',
   'Varios perfiles, cada uno con sus favoritos y lo que ha visto',
   'Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi',
-  'Guía de programación completa de cada canal',
+  'Guía de programación completa, con todos los canales a la vez',
+  'Control parental con PIN',
   'Mini reproductor, ver más tarde y copia de seguridad',
 ];
 
