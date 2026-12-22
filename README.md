@@ -1,4 +1,4 @@
-# Reproductor IPTV (nombre provisional)
+# Teleteca IPTV
 
 Aplicación web para ver los canales de una suscripción IPTV propia desde el navegador
 (ordenador, móvil y tele), instalable como app (PWA).
@@ -92,7 +92,7 @@ si no, se hace desde su menú:
 
 - **Android (Chrome):** menú ⋮ → **Instalar aplicación** (o «Añadir a pantalla de inicio»).
 - **Windows (Chrome o Edge):** icono de instalar a la derecha de la barra de direcciones, o
-  menú → **Instalar Reproductor IPTV**. Queda en el menú Inicio y se puede anclar a la barra de tareas.
+  menú → **Instalar Teleteca IPTV**. Queda en el menú Inicio y se puede anclar a la barra de tareas.
 - **iPhone/iPad (Safari):** botón Compartir → **Añadir a pantalla de inicio**.
 
 Importante: los navegadores solo instalan la app de verdad si la dirección es segura, es decir,

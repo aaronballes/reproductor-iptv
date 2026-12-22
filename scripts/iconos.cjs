@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 
 const raiz = path.join(__dirname, '..');
 const svg = fs.readFileSync(path.join(raiz, 'apps/web/public/iconos/logo.svg'), 'utf8');
+const nombre = fs.readFileSync(path.join(raiz, 'apps/web/public/iconos/nombre.svg'), 'utf8');
 const web = (f) => path.join(raiz, 'apps/web/public/iconos', f);
 const res = (f) => path.join(raiz, 'apps/android/app/src/main/res', f);
 
@@ -40,11 +41,11 @@ const iconos = [
     await pagina.setContent(`<body style="margin:0;background:transparent"><img src="${uri(s)}" width="${lado}" height="${lado}" style="display:block"></body>`);
     await pagina.screenshot({ path: destino, omitBackground: true });
   }
-  // Banner de la Fire TV (320×180): fondo oscuro, logo y nombre.
+  // Banner de la Fire TV (320×180): fondo naranja, logo y nombre.
   await pagina.setViewportSize({ width: 320, height: 180 });
   await pagina.setContent(`<body style="margin:0;width:320px;height:180px;display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(135deg,#17233f,#2a1d5c);color:#fff;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
-    <img src="${uri(svg)}" width="88" height="88"><div style="margin-left:14px;font-size:25px;font-weight:700;line-height:1.1">Reproductor<br>IPTV</div></body>`);
+    background:#ff6b2c">
+    <img src="${uri(svg)}" width="128" height="128"><img src="${uri(nombre.replace('#ff8a55', '#3a1606'))}" width="166" style="margin-left:-2px"></body>`);
   await pagina.screenshot({ path: res('drawable/banner.png') });
   await navegador.close();
   console.log('Iconos generados.');

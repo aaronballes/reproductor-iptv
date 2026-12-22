@@ -19,6 +19,11 @@ export function Marca({ className = 'brand-logo' }: { className?: string }) {
   return <img className={className} src="/iconos/logo.svg" alt="" aria-hidden="true" />;
 }
 
+/** El nombre de la app, dibujado con su letra (solo para fondos oscuros). */
+export function Nombre() {
+  return <img className="brand-nombre" src="/iconos/nombre.svg" alt="Teleteca IPTV" />;
+}
+
 export function Logo({ name, logo }: { name: string; logo?: string }) {
   return logo ? (
     <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" />

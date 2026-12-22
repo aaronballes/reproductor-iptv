@@ -136,7 +136,7 @@ final class Actualizador {
         if (status == PackageInstaller.STATUS_SUCCESS) return;
         fallo("No se ha podido instalar la versión nueva. Si el Fire TV no lo deja, activa "
                 + "Ajustes › Mi Fire TV › Opciones para desarrolladores › Instalar apps desconocidas › "
-                + "Reproductor IPTV, o instálala con Downloader.");
+                + "Teleteca IPTV, o instálala con Downloader.");
     }
 
     private void fallo(String mensaje) {
