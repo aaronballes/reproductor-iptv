@@ -16,6 +16,7 @@ export function MandoTele({
   media,
   estado,
   parada,
+  permiso,
   trayendo,
   onAccion,
   onCanal,
@@ -29,6 +30,8 @@ export function MandoTele({
   estado: EstadoTele | null;
   /** La tele está encendida pero ha dejado de ver lo que se le mandó. */
   parada: boolean;
+  /** La tele está preguntando si deja mandar («pedido») o ha dicho que no («no»). */
+  permiso?: string;
   /** Se está pasando el vídeo de la tele a este aparato. */
   trayendo: boolean;
   onAccion: (accion: Accion, valor?: number) => void;
@@ -96,7 +99,7 @@ export function MandoTele({
   return (
     <>
       <span className="nativo-label">
-        {parada ? t('En «{tele}» no hay nada puesto', { tele }) : t('Se está viendo en «{tele}»', { tele })}
+        {permiso ? t('Falta el permiso de «{tele}»', { tele }) : parada ? t('En «{tele}» no hay nada puesto', { tele }) : t('Se está viendo en «{tele}»', { tele })}
       </span>
       <strong className="nativo-name">{media ? media.name : t('Elige algo en la lista')}</strong>
       {vod && d > 0 && (
@@ -135,7 +138,15 @@ export function MandoTele({
           )}
         </div>
       )}
-      {!estado && <p className="nativo-hint">{t('Lo que elijas en la lista se pondrá en la tele.')}</p>}
+      {!estado && (
+        <p className="nativo-hint" role="status">
+          {permiso === 'pedido'
+            ? t('Mira la tele y elige «Permitir» con el mando. Solo lo pregunta la primera vez.')
+            : permiso
+              ? t('La tele no ha dado permiso. Espera un momento, vuelve a tocar lo que quieras ver y elige «Permitir» en la tele.')
+              : t('Lo que elijas en la lista se pondrá en la tele.')}
+        </p>
+      )}
       <div className="en-tele-botones">
         {parada && media && (
           <button className="mando-poner" onClick={onPoner}>

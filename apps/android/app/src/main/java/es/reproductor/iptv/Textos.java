@@ -98,6 +98,12 @@ final class Textos {
         EN.put("Android no ha dejado encenderlo. Abre la app y vuelve a intentarlo.",
                 "Android didn’t allow it to start. Open the app and try again.");
         EN.put("Elige la copia de seguridad", "Choose the backup");
+        EN.put("Ver en la tele", "Watch on TV");
+        EN.put("Este móvil quiere poner vídeos en esta tele: ", "This phone wants to play videos on this TV: ");
+        EN.put("\n\nPermítelo solo si es tuyo o de alguien de casa. No se volverá a preguntar.",
+                "\n\nOnly allow it if it’s yours or belongs to someone at home. You won’t be asked again.");
+        EN.put("Permitir", "Allow");
+        EN.put("No permitir", "Don’t allow");
         EN.put("Compartir en la wifi", "Share over Wi-Fi");
         EN.put("Aviso mientras la app se puede abrir desde otros aparatos de la wifi",
                 "Shown while the app can be opened from other devices on the Wi-Fi");

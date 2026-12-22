@@ -37,6 +37,7 @@ import {
   usarEnListas,
   type Listas,
 } from '../../server/src/listas';
+import type { Media } from './api';
 import { idiomaApp, t } from './i18n';
 import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 
@@ -72,6 +73,8 @@ interface Puente {
   mandoTeles?(): string;
   mandoMandar?(tele: string, orden: string): boolean;
   mandoSoyTele?(nombre: string): void;
+  /** Tele: lo que ha pedido el móvil no está en la lista de aquí. */
+  mandoFallo?(nombre: string): void;
   /** Móvil: cierra el vídeo de la ventanita antes de mandarlo a la tele. true si había uno. */
   mandoSoltar?(): boolean;
 }
@@ -448,6 +451,49 @@ export async function direccion(src: string): Promise<{ url: string; hls: boolea
   }
   const ep = (await episodiosDe(ch).catch(() => [])).find((e) => e.id === decodeURIComponent(m[3] ?? ''));
   return ep ? { url: ep.url, hls: ep.kind === 'hls' } : null;
+}
+
+/** Lo ya emparejado entre listas: «número|nombre» → lo mismo en la lista de aquí (null si no está). */
+const parejas = new Map<string, Media | null>();
+let parejasDe: Catalog | null = null;
+
+/**
+ * Lo que manda otro aparato, en la lista de este. Cada uno tiene la suya: el número puede ser de otra
+ * cosa si el proveedor es distinto, así que también tiene que cuadrar el nombre. null si no está.
+ */
+export async function enMiLista(m: Media): Promise<Media | null> {
+  const c = await lista();
+  if (parejasDe !== c) {
+    parejas.clear();
+    parejasDe = c;
+  }
+  const k = `${m.id}|${m.name}`;
+  const ya = parejas.get(k);
+  if (ya !== undefined) return ya;
+  const p = m.src.match(/^\/api\/(stream|archivo|series)\/([^/?]+)/);
+  if (!p) return null;
+  const mio = c.byId.get(decodeURIComponent(p[2]));
+  let r: Media | null = null;
+  if (p[1] === 'archivo') {
+    // Lo ya emitido lleva el nombre del programa: solo vale si el canal es el mismo.
+    r = mio ? m : null;
+  } else if (p[1] === 'stream') {
+    const vale = (x: Channel) => x.section === (m.live ? 'live' : 'movie') && x.name === m.name;
+    const ch = mio && vale(mio) ? mio : c.channels.find(vale);
+    if (ch) r = ch === mio ? m : { ...m, id: ch.id, kind: ch.kind, src: `/api/stream/${ch.id}` };
+  } else {
+    const vale = (x: Channel) => x.section === 'series' && m.name.indexOf(`${x.name} · `) === 0;
+    const serie = mio && vale(mio) ? mio : c.channels.find(vale);
+    if (serie) {
+      const eps = await episodiosDe(serie);
+      const n = m.name.slice(serie.name.length).match(/^ · [TS](\d+) E(\d+)/);
+      const ep = eps.find((e) => m.id === `${serie.id}/${e.id}`) || (n && eps.find((e) => Number(e.season) === Number(n[1]) && Number(e.episode) === Number(n[2])));
+      if (ep) r = { ...m, id: `${serie.id}/${ep.id}`, kind: ep.kind, src: `/api/series/${serie.id}/${ep.id}` };
+    }
+  }
+  if (parejas.size > 500) parejas.clear();
+  parejas.set(k, r);
+  return r;
 }
 
 export function reproducir(r: Reproduccion) {

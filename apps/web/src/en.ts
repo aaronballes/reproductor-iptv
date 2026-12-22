@@ -100,7 +100,17 @@ export const EN: Record<string, string> = {
   '📺 Ver en la tele': '📺 Watch on TV',
   'Ver «{que}» en la tele': 'Watch “{que}” on TV',
   'Elegir aquí y que lo ponga la tele': 'Choose here and play it on the TV',
-  'Para mandar vídeos a la tele, enciende primero «Compartir en la wifi».': 'To send videos to the TV, turn on “Share over Wi-Fi” first.',
+  'Si tu tele tiene esta app (Fire TV o Android TV), ábrela en ella y conecta los dos aparatos a la misma wifi: saldrá aquí sola.':
+    'If your TV has this app (Fire TV or Android TV), open it there with both devices on the same Wi-Fi: it will show up here by itself.',
+  'Si tu tele no tiene la app, enciende «Compartir en la wifi» y ábrela en su navegador.':
+    'If your TV doesn’t have the app, turn on “Share over Wi-Fi” and open it in the TV’s browser.',
+  'Falta el permiso de «{tele}»': 'Waiting for permission from “{tele}”',
+  'Mira la tele y elige «Permitir» con el mando. Solo lo pregunta la primera vez.':
+    'Look at the TV and choose “Allow” with the remote. It only asks the first time.',
+  'La tele no ha dado permiso. Espera un momento, vuelve a tocar lo que quieras ver y elige «Permitir» en la tele.':
+    'The TV didn’t give permission. Wait a moment, tap what you want to watch again and choose “Allow” on the TV.',
+  '«{nombre}» no está en la lista de la tele. Pon en ella la misma lista que en el móvil o elige otra cosa.':
+    '“{nombre}” isn’t in the TV’s list. Use the same list on the TV as on the phone, or choose something else.',
   'No hay ninguna tele abierta todavía. En la tele, abre el navegador (en un Fire TV, Silk) y escribe:':
     'No TV is open yet. On the TV, open the web browser (Silk on a Fire TV) and type:',
   'La dirección de este ordenador en tu red': 'This computer’s address on your network',

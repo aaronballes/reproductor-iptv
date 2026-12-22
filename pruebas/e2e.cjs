@@ -1897,7 +1897,55 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('app en el móvil: si la tele no está lo dice, y al volver a tocar lo mismo se manda otra vez',
     avisaApagada && (await mandados()).length === 3
     && (await appMovil.waitForSelector('.mando-tele .error', { state: 'detached', timeout: 3000 }).then(() => true, () => false)));
+  // De app a app: la tele pregunta la primera vez, y puede tener otra lista.
+  await appMovil.evaluate(() => { window.__teles[0].permiso = 'pedido'; });
+  const pidePermiso = await appMovil.waitForSelector('.mando-tele >> text=elige «Permitir»', { timeout: 5000 }).then(() => true, () => false);
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/mando-permiso.png` });
+  await appMovil.evaluate(() => { window.__teles[0].permiso = 'no'; });
+  check('app en el móvil: explica que hay que permitirlo en la tele, y si dicen que no, cómo volver a pedirlo',
+    pidePermiso && await appMovil.waitForSelector('.mando-tele >> text=La tele no ha dado permiso', { timeout: 5000 }).then(() => true, () => false));
+  const capituloMandado = await appMovil.evaluate(() => window.__mandado[window.__mandado.length - 1].media);
+  await appMovil.evaluate((nombre) => {
+    window.__teles[0].permiso = '';
+    window.__teles[0].estado = JSON.stringify({ fallo: nombre });
+  }, capituloMandado.name);
+  check('app en el móvil: si la tele tiene otra lista y no está lo elegido, lo dice',
+    await appMovil.waitForSelector('.mando-tele .error >> text=no está en la lista de la tele', { timeout: 5000 }).then(() => true, () => false));
   await appMovil.close();
+
+  // La app de la tele recibe algo de un móvil con otra lista: los números no coinciden, los nombres sí.
+  const appTele = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
+  appTele.on('pageerror', (e) => errors.push(String(e)));
+  await appTele.addInitScript(() => {
+    window.__reproducido = [];
+    window.__fallos = [];
+    window.IPTVNativo = {
+      reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+      actualizacion: () => '', actualizar: () => {}, esTele: () => true, tienda: () => true,
+      mandoTeles: () => '{"teles":[]}', mandoMandar: () => false,
+      mandoSoyTele: (n) => { window.__soyTele = n; },
+      mandoFallo: (n) => window.__fallos.push(n),
+    };
+    localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+  });
+  await appTele.route('**/nativo/get?**', descargaNativa);
+  await appTele.goto(M3U);
+  await appTele.waitForFunction(() => window.__soyTele && window.iptvOrden, null, { timeout: 10000 }).catch(() => {});
+  const ordena = (media) => appTele.evaluate((m) => window.iptvOrden(JSON.stringify({ media: m })), media);
+  const puesto = async (n) => {
+    const r = await appTele.waitForFunction((k) => window.__reproducido[k - 1], n, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+    return r ? r.items[r.start].name : '';
+  };
+  const canal = (id, name) => ({ id, name, kind: 'mpegts', src: `/api/stream/${id}`, live: true });
+  await ordena(canal('c1', 'Canal Dos'));
+  const primero = await puesto(1);
+  await ordena(canal('c1', 'Un canal que aquí no hay'));
+  const fallo = await appTele.waitForFunction(() => window.__fallos[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  await ordena({ ...capituloMandado, id: 's987/654', src: '/api/series/s987/654' });
+  const capituloPuesto = await puesto(2);
+  check('app de la tele: con otra lista en el móvil, pone el mismo canal o capítulo por su nombre y avisa si no lo tiene',
+    primero === 'Canal Dos' && fallo === 'Un canal que aquí no hay' && capituloPuesto === capituloMandado.name);
+  await appTele.close();
 
   // La tele, con un navegador que no deja empezar con sonido si nadie la ha tocado (lo normal).
   const estricto = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', '--no-proxy-server'] });

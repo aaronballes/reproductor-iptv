@@ -859,6 +859,11 @@ public class PlayerActivity extends Activity {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
     }
 
+    /** La pantalla del vídeo, si está abierta. */
+    static Activity pantalla() {
+        return abierto() ? activa.get() : null;
+    }
+
     /** ¿Hay un vídeo abierto (a pantalla completa o en la ventanita)? */
     static boolean abierto() {
         PlayerActivity p = activa.get();
@@ -1098,7 +1103,14 @@ public class PlayerActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        Cercanas.vista(this, true);
+    }
+
+    @Override
     protected void onStop() {
+        Cercanas.vista(this, false);
         super.onStop();
         // Al salir al menú del Fire TV se cierra el vídeo: así no ocupa la conexión con el proveedor.
         if (!isFinishing()) finish();

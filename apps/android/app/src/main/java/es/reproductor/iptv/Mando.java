@@ -48,6 +48,8 @@ final class Mando {
     private static Oyente oyente;
     private static String nombreLocal = "";
     private static String estadoLocal = "";
+    /** Lo último que se ha pedido a esta tele y no está en su lista (vacío si nada). */
+    private static String fallo = "";
 
     private Mando() {
     }
@@ -82,7 +84,7 @@ final class Mando {
         boolean primera = true;
         if (oyente != null) {
             b.append("{\"id\":\"").append(ESTA).append("\",\"nombre\":\"").append(nombreLocal)
-                    .append("\",\"estado\":").append(texto(estadoLocal)).append('}');
+                    .append("\",\"estado\":").append(texto(estadoLocal())).append('}');
             primera = false;
         }
         for (Map.Entry<String, Registro> e : teles.entrySet()) {
@@ -95,7 +97,7 @@ final class Mando {
     }
 
     /** Un texto cualquiera como cadena JSON. */
-    private static String texto(String s) {
+    static String texto(String s) {
         StringBuilder b = new StringBuilder("\"");
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -113,6 +115,15 @@ final class Mando {
     /** Este aparato (una tele) cuenta qué está poniendo su reproductor; vacío si nada. */
     static synchronized void estadoLocal(String estado) {
         estadoLocal = estado;
+    }
+
+    static synchronized void fallo(String nombre) {
+        fallo = nombre;
+    }
+
+    static synchronized String estadoLocal() {
+        if (fallo.isEmpty()) return estadoLocal;
+        return "{\"fallo\":" + texto(fallo) + (estadoLocal.isEmpty() ? "}" : "," + estadoLocal.substring(1));
     }
 
     /** Una tele abierta en el navegador cuenta qué está poniendo. */
@@ -168,6 +179,7 @@ final class Mando {
         synchronized (Mando.class) {
             if (ESTA.equals(id)) {
                 local = oyente;
+                if (!accion) fallo = "";
             } else {
                 limpiar(System.currentTimeMillis());
                 Registro r = teles.get(id);
