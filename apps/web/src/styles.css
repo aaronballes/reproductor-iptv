@@ -869,11 +869,17 @@ html.tv .app.mini { padding: 0; right: 2.5vw; bottom: 3vh; }
   font-weight: 600;
 }
 .mini-bar button { flex: none; margin-left: 0.4rem; padding: 0.35rem 0.7rem; }
+.mini-bar svg { display: none; width: 1.5rem; height: 1.5rem; fill: currentColor; }
 /* Que el mini reproductor no tape lo último del inicio o del buscador. */
 html.con-mini .home { padding-bottom: 17rem; }
 @media (max-width: 40rem) {
   .app.mini { right: 0.5rem; bottom: 0.5rem; width: 60vw; }
   .app.mini main { height: 33.75vw; }
+  /* Solo los iconos, sin recuadro, como en el reproductor de Android. */
+  .mini-bar { padding: 0 0 0 0.75rem; }
+  .mini-bar button { margin: 0; padding: 0.75rem; background: none; border-color: transparent; color: inherit; }
+  .mini-bar svg { display: block; }
+  .mini-bar button span { display: none; }
   html.con-mini .home { padding-bottom: calc(33.75vw + 4rem); }
 }
 

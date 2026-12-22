@@ -2310,11 +2310,23 @@ function Main({
       {mini && current && !nativo && (
         <div className="mini-bar" role="region" aria-label={t('Mini reproductor')}>
           <span className="mini-name">{current.name}</span>
-          <button className="mini-ampliar" title={t('Volver a la lista con el vídeo en grande')} onClick={onAmpliar}>
-            {t('Ver en grande')}
+          {/* En el móvil no caben las palabras: se queda solo el icono (styles.css). */}
+          <button
+            className="mini-ampliar"
+            aria-label={t('Ver en grande')}
+            title={t('Volver a la lista con el vídeo en grande')}
+            onClick={onAmpliar}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 14H5v5h5v-2H7v-3zM5 10h2V7h3V5H5v5zM17 17h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
+            </svg>
+            <span>{t('Ver en grande')}</span>
           </button>
-          <button className="ghost mini-cerrar" title={t('Dejar de ver')} onClick={onCerrar}>
-            {t('Cerrar')}
+          <button className="ghost mini-cerrar" aria-label={t('Cerrar')} title={t('Dejar de ver')} onClick={onCerrar}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z" />
+            </svg>
+            <span>{t('Cerrar')}</span>
           </button>
         </div>
       )}
