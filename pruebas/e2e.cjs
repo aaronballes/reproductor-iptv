@@ -1264,9 +1264,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   // Por dónde va: de la tele al móvil y del móvil a la tele.
   await movilPelis.waitForSelector('.mando-barra', { timeout: 8000 });
   // La película dura 30 s: un solo salto, para que no se acabe mientras.
-  const antesSalto = await movilPelis.evaluate(() => Number(document.querySelector('.mando-barra input').value));
+  const ibaPor = await movilPelis.evaluate(() => Number(document.querySelector('.mando-barra input').value));
   await movilPelis.click('.mando-adelante');
-  const segundo = (texto) => (texto || '').split(':').reduce((a, n) => a * 60 + Number(n), 0);
+  const enSegundos = (texto) => (texto || '').split(':').reduce((a, n) => a * 60 + Number(n), 0);
   const salaEn = () => salaPelis.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('iptv.progress') || '{}');
     return Math.max(0, ...Object.keys(p).map((k) => p[k].t));
@@ -1274,20 +1274,20 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await salaPelis.waitForFunction((n) => {
     const p = JSON.parse(localStorage.getItem('iptv.progress') || '{}');
     return Object.keys(p).some((k) => p[k].t >= n + 10);
-  }, antesSalto, { timeout: 12000 }).catch(() => {});
+  }, ibaPor, { timeout: 12000 }).catch(() => {});
   const adelantada = await salaEn();
-  check('mando: «+10 s» en el móvil adelanta la película de la tele', adelantada >= antesSalto + 10);
+  check('mando: «+10 s» en el móvil adelanta la película de la tele', adelantada >= ibaPor + 10);
   if (process.env.CAPTURAS) await movilPelis.screenshot({ path: `${process.env.CAPTURAS}/mando-movil.png` });
   await movilPelis.click('.mando-aqui');
   await plays(movilPelis);
-  const enMovilVa = segundo((await movilPelis.textContent('.vod-time')).split('/')[0].trim());
-  check('mando: «Verlo aquí» sigue la película en el móvil por donde iba la tele', enMovilVa >= antesSalto + 9);
+  const enMovilVa = enSegundos((await movilPelis.textContent('.vod-time')).split('/')[0].trim());
+  check('mando: «Verlo aquí» sigue la película en el móvil por donde iba la tele', enMovilVa >= ibaPor + 9);
   // La tele olvida por dónde iba: lo que cuenta es lo que diga el móvil.
   await salaPelis.evaluate(() => localStorage.setItem('iptv.progress', '{}'));
   await movilPelis.click('header .ver-tele-btn');
   await salaPelis.waitForSelector('.app.watching', { timeout: 10000 }).catch(() => {});
   await salaPelis.waitForTimeout(1500);
-  check('ver en la tele: la película sigue en la tele por donde iba en el móvil', (await salaEn()) >= antesSalto + 9);
+  check('ver en la tele: la película sigue en la tele por donde iba en el móvil', (await salaEn()) >= ibaPor + 9);
   await movilPelis.close();
   await salaPelis.close();
   await mandoMovil.close();
