@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Section } from './api';
-import { Clock, Logo, Marca, Nombre, useFlechas } from './comun';
+import { Cartel, Clock, Logo, Marca, Nombre, useFlechas } from './comun';
 import { t } from './i18n';
+import { useParental } from './parental';
 
 const GRUPOS: { id: Section; label: string }[] = [
   { id: 'live', label: 'TV en directo' },
@@ -31,6 +32,7 @@ export function Buscar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const parental = useParental();
   useFlechas(onClose);
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export function Buscar({
       stale = true;
       clearTimeout(timer);
     };
-  }, [q]);
+  }, [q, parental]);
 
   const nada = res && GRUPOS.every((g) => res[g.id].total === 0);
 
@@ -104,15 +106,21 @@ export function Buscar({
               <h2>
                 {t(g.label)} <span className="count">{res[g.id].total}</span>
               </h2>
-              <ul className="channels">
+              <ul className={g.id === 'live' ? 'channels' : 'channels carteles'}>
                 {res[g.id].items.map((ch) => (
                   <li key={ch.id}>
                     <button className="channel" onClick={() => onOpen(ch)}>
-                      <Logo name={ch.name} logo={ch.logo} />
-                      <span className="info">
-                        <span className="name">{ch.name}</span>
-                        {ch.category && <span className="prog">{ch.category}</span>}
-                      </span>
+                      {ch.section === 'live' ? (
+                        <>
+                          <Logo name={ch.name} logo={ch.logo} />
+                          <span className="info">
+                            <span className="name">{ch.name}</span>
+                            {ch.category && <span className="prog">{ch.category}</span>}
+                          </span>
+                        </>
+                      ) : (
+                        <Cartel name={ch.name} logo={ch.logo} rating={ch.rating} sub={ch.category} />
+                      )}
                     </button>
                   </li>
                 ))}

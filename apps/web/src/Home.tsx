@@ -2,13 +2,15 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
-import { Clock, leer, Logo, Marca, Nombre, useFlechas, Watched, type Progress } from './comun';
+import { Cartel, Clock, deEstaLista, leer, Logo, Marca, Nombre, useFlechas, type Progress } from './comun';
 import { clave, type Perfil } from './perfil';
 import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
 import { t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
 import { activoPremium, conPremium, diasPrueba, usePremium, verPremium } from './premium';
+import { visibles } from './visibles';
+import { hayOcultas } from './parental';
 import { estadoCompartir, puedeCompartir, type EstadoCompartir } from './wifi';
 import { CompartirWifi } from './Compartir';
 
@@ -52,6 +54,7 @@ const ICONS: Record<Section | 'enlace', ReactElement> = {
 export function Home({
   onPick,
   onSearch,
+  onGuia,
   onOpenChannel,
   onOpenMedia,
   onEnlace,
@@ -62,7 +65,10 @@ export function Home({
   onPerfiles,
   aviso,
   sinEnlace,
+  lista,
 }: {
+  /** Nombre de la lista que se usa, si hay varias guardadas. */
+  lista?: string;
   /** Abierta desde otro aparato con «Compartir en la wifi»: el enlace solo se cambia en la app. */
   sinEnlace?: boolean;
   /** Algo que contar al llegar al inicio (que se paró con el temporizador, por ejemplo). */
@@ -71,6 +77,7 @@ export function Home({
   onPerfiles: () => void;
   onPick: (section: Section) => void;
   onSearch: () => void;
+  onGuia: () => void;
   onOpenChannel: (ch: Channel) => void;
   onOpenMedia: (m: Media) => void;
   onEnlace: () => void;
@@ -103,7 +110,17 @@ export function Home({
   useFlechas();
 
   // Seguir viendo y favoritos de este aparato.
-  const [recientes] = useState(() => leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src));
+  const [guardados] = useState(() => leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src && deEstaLista(m.id)));
+  // Con el control parental, lo visto de categorías bloqueadas no se enseña.
+  const [recientes, setRecientes] = useState<Media[]>(() => (hayOcultas() ? [] : guardados));
+  useEffect(() => {
+    if (!hayOcultas()) return;
+    let stale = false;
+    void visibles(guardados).then((l) => !stale && setRecientes(l));
+    return () => {
+      stale = true;
+    };
+  }, [guardados]);
   const [progreso] = useState(() => leer<Record<string, Progress>>(clave('progress'), {}));
   const ultimo = recientes.find((m) => m.live);
   const [favoritos, setFavoritos] = useState<Channel[]>([]);
@@ -250,6 +267,9 @@ export function Home({
           </svg>
           <span>{t('Buscar un canal, una película o una serie')}</span>
         </button>
+        <button className="home-guia" title={t('Lo que echan ahora y después en todos los canales')} onClick={onGuia}>
+          {t('Guía')}
+        </button>
         {ultimo && (
           <button className="home-volver" title={t('Volver al último canal que viste')} onClick={() => onOpenMedia(ultimo)}>
             <span className="home-volver-label">{t('Volver a')}</span>
@@ -267,7 +287,9 @@ export function Home({
           >
             <span className="home-icon">{ICONS[item.id]}</span>
             <span className="home-label">{t(item.label)}</span>
-            <span className="home-text">{t(item.text)}</span>
+            <span className="home-text">
+              {item.id === 'enlace' && lista ? t('Viendo «{lista}». Entra para cambiar de lista.', { lista }) : t(item.text)}
+            </span>
           </button>
         ))}
       </div>
@@ -279,13 +301,21 @@ export function Home({
               const ep = m.id.indexOf('/') >= 0;
               const parts = m.name.split(' · ');
               return (
-                <button key={m.id} className="home-card" onClick={() => onOpenMedia(m)}>
-                  <Logo name={ep ? parts[0] : m.name} logo={m.logo} />
-                  <span className="home-card-name">{ep ? parts[0] : m.name}</span>
-                  <span className="home-card-sub">
-                    {m.live ? t('En directo') : ep ? parts.slice(1).join(' · ') : t('Película')}
-                  </span>
-                  {!m.live && <Watched p={progreso[m.id]} />}
+                <button key={m.id} className={m.live ? 'home-card' : 'home-card cartel'} onClick={() => onOpenMedia(m)}>
+                  {m.live ? (
+                    <>
+                      <Logo name={m.name} logo={m.logo} />
+                      <span className="home-card-name">{m.name}</span>
+                      <span className="home-card-sub">{t('En directo')}</span>
+                    </>
+                  ) : (
+                    <Cartel
+                      name={ep ? parts[0] : m.name}
+                      logo={m.logo}
+                      sub={ep ? parts.slice(1).join(' · ') : t('Película')}
+                      p={progreso[m.id]}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -297,11 +327,14 @@ export function Home({
           <h2>{t('Ver más tarde')}</h2>
           <div className="home-row-items">
             {despues.map((ch) => (
-              <button key={ch.id} className="home-card" onClick={() => onOpenChannel(ch)}>
-                <Logo name={ch.name} logo={ch.logo} />
-                <span className="home-card-name">{ch.name}</span>
-                <span className="home-card-sub">{ch.section === 'movie' ? t('Película') : t('Serie')}</span>
-                {ch.section === 'movie' && <Watched p={progreso[ch.id]} />}
+              <button key={ch.id} className="home-card cartel" onClick={() => onOpenChannel(ch)}>
+                <Cartel
+                  name={ch.name}
+                  logo={ch.logo}
+                  rating={ch.rating}
+                  sub={ch.section === 'movie' ? t('Película') : t('Serie')}
+                  p={ch.section === 'movie' ? progreso[ch.id] : undefined}
+                />
               </button>
             ))}
           </div>
@@ -318,12 +351,16 @@ export function Home({
           <h2>{t('Favoritos')}</h2>
           <div className="home-row-items">
             {favoritos.map((ch) => (
-              <button key={ch.id} className="home-card" onClick={() => onOpenChannel(ch)}>
-                <Logo name={ch.name} logo={ch.logo} />
-                <span className="home-card-name">{ch.name}</span>
-                <span className="home-card-sub">
-                  {ch.section === 'live' ? t('Canal') : ch.section === 'movie' ? t('Película') : t('Serie')}
-                </span>
+              <button key={ch.id} className={ch.section === 'live' ? 'home-card' : 'home-card cartel'} onClick={() => onOpenChannel(ch)}>
+                {ch.section === 'live' ? (
+                  <>
+                    <Logo name={ch.name} logo={ch.logo} />
+                    <span className="home-card-name">{ch.name}</span>
+                    <span className="home-card-sub">{t('Canal')}</span>
+                  </>
+                ) : (
+                  <Cartel name={ch.name} logo={ch.logo} rating={ch.rating} sub={ch.section === 'movie' ? t('Película') : t('Serie')} />
+                )}
               </button>
             ))}
           </div>
@@ -350,10 +387,13 @@ function FilaNovedades({ titulo, items, onOpen }: { titulo: string; items: Chann
       <h2>{titulo}</h2>
       <div className="home-row-items">
         {items.map((ch) => (
-          <button key={ch.id} className="home-card" onClick={() => onOpen(ch)}>
-            <Logo name={ch.name} logo={ch.logo} />
-            <span className="home-card-name">{ch.name}</span>
-            <span className="home-card-sub">{ch.added ? t('Añadida el {dia}', { dia: diaDe(ch.added) }) : ch.category}</span>
+          <button key={ch.id} className="home-card cartel" onClick={() => onOpen(ch)}>
+            <Cartel
+              name={ch.name}
+              logo={ch.logo}
+              rating={ch.rating}
+              sub={ch.added ? t('Añadida el {dia}', { dia: diaDe(ch.added) }) : ch.category}
+            />
           </button>
         ))}
       </div>

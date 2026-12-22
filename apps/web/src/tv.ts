@@ -68,6 +68,12 @@ export const digitOf = (e: KeyboardEvent): number | null => {
 export const isTextInput = (el: EventTarget | null) =>
   el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
 
+/** La ventana abierta (la de encima, que es la que tiene el foco, si hay varias). */
+export const dialogoAbierto = (): HTMLDialogElement | null => {
+  const a = document.activeElement;
+  return ((a && a.closest && a.closest('dialog[open]')) || document.querySelector('dialog[open]')) as HTMLDialogElement | null;
+};
+
 const FOCUSABLE = 'button, input, select';
 
 /**

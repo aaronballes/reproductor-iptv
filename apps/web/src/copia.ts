@@ -6,6 +6,8 @@ import { nativo } from './nativo';
 
 const MARCA = 'reproductor-iptv';
 const FUENTE = 'iptv.fuente';
+/** Con el enlace van también las demás listas guardadas. */
+const DEL_ENLACE = [FUENTE, 'iptv.listas'];
 /** Lo que es de este aparato y no se lleva: la entrada recordada, el modo tele y el perfil elegido. */
 const DEL_APARATO = ['iptv.acceso', 'iptv.tv', 'iptv.perfil'];
 
@@ -71,11 +73,11 @@ export function restaurar(c: Copia): boolean {
   const borrar: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (copiable(k) && (k !== FUENTE || conEnlace)) borrar.push(k);
+    if (copiable(k) && (DEL_ENLACE.indexOf(k) < 0 || conEnlace)) borrar.push(k);
   }
   for (const k of borrar) localStorage.removeItem(k);
   for (const k of Object.keys(c.datos)) {
-    if (k === FUENTE && !conEnlace) continue;
+    if (DEL_ENLACE.indexOf(k) >= 0 && !conEnlace) continue;
     localStorage.setItem(k, c.datos[k]);
   }
   return conEnlace;

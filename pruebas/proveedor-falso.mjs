@@ -132,12 +132,18 @@ let sesiones = 0;
 let ocupada = false;
 // El canal roto tiene una copia en otra calidad que sí funciona.
 let alternativa = false;
+// El proveedor ha añadido un canal y una película al principio de su lista.
+let crecida = false;
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, base);
   if (u.pathname === '/alternativa') {
     alternativa = u.searchParams.get('si') === '1';
     return res.end(String(alternativa));
+  }
+  if (u.pathname === '/crecida') {
+    crecida = u.searchParams.get('si') === '1';
+    return res.end(String(crecida));
   }
   if (u.pathname === '/ocupada') {
     ocupada = u.searchParams.get('si') === '1';
@@ -169,19 +175,19 @@ const server = http.createServer((req, res) => {
       ]));
     }
     if (action === 'get_live_streams') {
-      return res.end(JSON.stringify([
+      return res.end(JSON.stringify((crecida ? [{ stream_id: 50, name: 'Canal Recién Llegado', stream_icon: '', category_id: '1' }] : []).concat([
         { stream_id: 101, name: 'Canal Uno HD', stream_icon: '', category_id: '1', epg_channel_id: 'uno.es' },
         { stream_id: 101, name: 'Canal Dos', stream_icon: '', category_id: '2' },
         { stream_id: 999, name: 'Canal Roto', stream_icon: '', category_id: '2' },
-      ].concat(alternativa ? [{ stream_id: 101, name: 'Canal Roto FHD', stream_icon: '', category_id: '2' }] : [])));
+      ]).concat(alternativa ? [{ stream_id: 101, name: 'Canal Roto FHD', stream_icon: '', category_id: '2' }] : [])));
     }
     if (action === 'get_vod_categories') {
       return res.end(JSON.stringify([{ category_id: '10', category_name: 'Cine español' }]));
     }
     if (action === 'get_vod_streams') {
-      return res.end(JSON.stringify([
+      return res.end(JSON.stringify((crecida ? [{ stream_id: 202, name: 'Aventura Nueva', stream_icon: `${base}/no-existe.png`, category_id: '10', container_extension: 'mp4', added: '1765930000', rating: '9.1' }] : []).concat([
         { stream_id: 201, name: 'Película de Prueba', stream_icon: '', category_id: '10', container_extension: 'mp4', added: '1764930000' },
-      ]));
+      ])));
     }
     if (action === 'get_vod_info' && u.searchParams.get('vod_id') === '201') {
       return res.end(JSON.stringify({

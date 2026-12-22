@@ -64,16 +64,24 @@ export interface Channel {
   episodes?: Episode[];
   /** Películas y series de Xtream: cuándo las añadió el proveedor (segundos desde 1970). */
   added?: number;
+  /** Películas y series de Xtream: valoración sobre 10, si la dan. */
+  rating?: number;
 }
 
 /** Lo que se enseña de un canal: sin direcciones ni datos internos. */
-export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind' | 'added'>;
+export type PublicChannel = Pick<Channel, 'id' | 'name' | 'logo' | 'category' | 'section' | 'kind' | 'added' | 'rating'>;
 
-type Item = Omit<Channel, 'id'>;
+/** clave: cómo reconoce el proveedor ese canal, película o serie (sale de ahí su id). */
+type Item = Omit<Channel, 'id'> & { clave?: string };
+
+/** Busca por id. También entiende los números de versiones anteriores (la posición en la lista). */
+export interface Buscador {
+  get(id: string): Channel | undefined;
+}
 
 export interface Catalog {
   channels: Channel[];
-  byId: Map<string, Channel>;
+  byId: Buscador;
   categories: Record<Section, { name: string; count: number }[]>;
   totals: Record<Section, number>;
   /** Dirección de la guía XMLTV. Puede llevar credenciales: nunca se envía al navegador. */
@@ -106,6 +114,25 @@ export function publicSource(s: Source): PublicSource {
   };
 }
 
+/** Mucha gente escribe la dirección sin http:// delante: se le pone. */
+const conHttp = (v: string) => (v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? `http://${v.replace(/^\/+/, '')}` : v);
+
+/**
+ * Los proveedores suelen dar un enlace con todo dentro (…/get.php?username=U&password=P o
+ * …/player_api.php?…): de ahí salen el servidor, el usuario y la contraseña. null si no es de esos.
+ */
+export function partirEnlace(v: string): { host: string; user: string; pass: string } | null {
+  try {
+    const u = new URL(conHttp(v.trim()));
+    const user = u.searchParams.get('username');
+    const pass = u.searchParams.get('password');
+    if (!/^https?:$/.test(u.protocol) || !user || !pass) return null;
+    return { host: u.origin + u.pathname.replace(/\/[^/]*\.php$/i, '').replace(/\/+$/, ''), user, pass };
+  } catch {
+    return null;
+  }
+}
+
 const isUrl = (v: string) => /^https?:\/\/[^\s/]+/i.test(v);
 
 /**
@@ -118,17 +145,18 @@ export function readSourceInput(input: Record<string, unknown>, prev: Source): S
     throw new SourceError('Alguno de los datos es demasiado largo');
   }
   if (text('kind') === 'xtream') {
-    const host = text('host').replace(/\/+$/, '');
-    const user = text('user');
-    const pass = text('pass') || (prev.kind === 'xtream' ? prev.pass : '');
-    if (!isUrl(host)) throw new SourceError('La dirección del servidor tiene que empezar por http:// o https://');
+    const enlace = partirEnlace(text('host'));
+    const host = enlace ? enlace.host : conHttp(text('host')).replace(/\/+$/, '');
+    const user = enlace ? enlace.user : text('user');
+    const pass = (enlace ? enlace.pass : text('pass')) || (prev.kind === 'xtream' ? prev.pass : '');
+    if (!isUrl(host)) throw new SourceError('La dirección del servidor no es válida. Escríbela como te la dio tu proveedor, por ejemplo http://ejemplo.com:8080');
     if (!user) throw new SourceError('Falta el usuario del proveedor');
     if (!pass) throw new SourceError('Falta la contraseña del proveedor');
     return { kind: 'xtream', host, user, pass, m3u: '' };
   }
   if (text('kind') === 'm3u') {
-    const m3u = text('m3u') || (prev.kind === 'm3u' ? prev.m3u : '');
-    if (!isUrl(m3u)) throw new SourceError('La dirección de la lista tiene que empezar por http:// o https://');
+    const m3u = conHttp(text('m3u')) || (prev.kind === 'm3u' ? prev.m3u : '');
+    if (!isUrl(m3u)) throw new SourceError('La dirección de la lista no es válida. Cópiala entera, como te la dio tu proveedor.');
     return { kind: 'm3u', host: '', user: '', pass: '', m3u };
   }
   throw new SourceError('Elige el tipo de proveedor: servidor con usuario o lista M3U');
@@ -264,6 +292,12 @@ const fecha = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
 };
 
+/** Valoración sobre 10 (un decimal), o undefined si no la da o no tiene sentido. */
+const nota = (s: any) => {
+  const n = Number(s.rating) > 0 ? Number(s.rating) : Number(s.rating_5based) * 2;
+  return n > 0 && n <= 10 ? Math.round(n * 10) / 10 : undefined;
+};
+
 async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
   const [live, movies, series, ext] = await Promise.all([
     xtreamList(src, get, 'get_live_categories', 'get_live_streams', true),
@@ -273,6 +307,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
   ]);
   return [
     ...live.map(({ s, category }) => ({
+      clave: `c${s.stream_id}`,
       name: String(s.name ?? 'Sin nombre'),
       logo: String(s.stream_icon ?? ''),
       category,
@@ -285,6 +320,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
     ...movies.map(({ s, category }) => {
       const url = xtreamFile(src, 'movie', s.stream_id, extOf(s.container_extension));
       return {
+        clave: `p${s.stream_id}`,
         name: String(s.name ?? 'Sin nombre'),
         logo: String(s.stream_icon ?? ''),
         category,
@@ -292,10 +328,12 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
         kind: kindOf(url),
         url,
         added: fecha(s.added),
+        rating: nota(s),
         vodId: String(s.stream_id),
       };
     }),
     ...series.map(({ s, category }) => ({
+      clave: `s${s.series_id}`,
       name: String(s.name ?? 'Sin nombre'),
       logo: String(s.cover ?? ''),
       category,
@@ -304,6 +342,7 @@ async function loadXtream(src: Source, get: GetText): Promise<Item[]> {
       url: '',
       seriesId: String(s.series_id),
       added: fecha(s.last_modified),
+      rating: nota(s),
     })),
   ];
 }
@@ -329,13 +368,61 @@ export function xtreamDeM3u(url: string): Source | null {
 /** Con qué datos se habla con el proveedor: un M3U de un panel Xtream, por su API. */
 export const fuenteEfectiva = (s: Source): Source => (s.kind === 'm3u' && xtreamDeM3u(s.m3u)) || s;
 
+/** Resumen corto de un texto (no sirve para volver atrás): para dar un id a lo que no lo trae. */
+export function resumen(s: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
+/**
+ * Pone a cada cosa un id que no cambia aunque el proveedor añada, quite o reordene: el número que
+ * le da Xtream o, en una lista M3U, su nombre y su categoría. De él dependen los favoritos y
+ * «Seguir viendo». Con varias listas, lleva detrás la suya (~lista). Empieza siempre por letra: solo cifras son los ids antiguos (la posición).
+ */
+function ponerIds(items: Item[], lista: string): Channel[] {
+  const usados = new Set<string>();
+  const marca = lista ? `~${lista}` : '';
+  return items.map(({ clave, ...c }) => {
+    const base = clave && /^[a-z][A-Za-z0-9_-]+$/.test(clave) ? clave : `m${resumen(`${c.section}\n${c.category}\n${c.name}`)}`;
+    let id = base;
+    // El mismo canal repetido en otra categoría: se distingue por el nombre y la categoría.
+    if (usados.has(id)) id = `${base}_${resumen(`${c.category}\n${c.name}`)}`;
+    for (let n = 2; usados.has(id); n++) id = `${base}_${n}`;
+    usados.add(id);
+    return { ...c, id: id + marca };
+  });
+}
+
+function buscador(channels: Channel[]): Buscador {
+  const porId = new Map(channels.map((c) => [c.id, c]));
+  return { get: (id) => porId.get(id) ?? (/^\d+$/.test(id) ? channels[Number(id) - 1] : undefined) };
+}
+
+/** Qué es ahora cada id antiguo: para pasar lo que ya estaba guardado en un aparato. */
+export function idsNuevos(c: Catalog, viejos: string): Record<string, { id: string; name: string }> {
+  const out: Record<string, { id: string; name: string }> = {};
+  for (const v of viejos.split(',').slice(0, 1000)) {
+    const ch = /^\d+$/.test(v) ? c.byId.get(v) : undefined;
+    if (ch) out[v] = { id: ch.id, name: ch.name };
+  }
+  return out;
+}
+
 /** Descarga y ordena la lista completa del proveedor. */
-export async function loadCatalog(source: Source, get: GetText): Promise<Catalog> {
+export async function loadCatalog(source: Source, get: GetText, lista = ''): Promise<Catalog> {
   if (!isConfigured(source)) throw new Error(NO_SOURCE);
   const panel = source.kind === 'm3u' ? xtreamDeM3u(source.m3u) : null;
   if (panel) {
     try {
-      return await loadCatalog(panel, get);
+      return await loadCatalog(panel, get, lista);
     } catch {
       // Si el panel no deja usar su API, se lee la lista M3U tal cual.
     }
@@ -353,7 +440,7 @@ export async function loadCatalog(source: Source, get: GetText): Promise<Catalog
     if (items.length === 0) throw new Error('La dirección no contiene una lista de canales válida. Revísala.');
   }
 
-  const channels = items.map((c, i) => ({ ...c, id: String(i + 1) }));
+  const channels = ponerIds(items, lista);
   const categories = { live: [], movie: [], series: [] } as Catalog['categories'];
   const totals = { live: 0, movie: 0, series: 0 };
   const counts = new Map<string, { name: string; count: number }>();
@@ -370,7 +457,7 @@ export async function loadCatalog(source: Source, get: GetText): Promise<Catalog
   }
   return {
     channels,
-    byId: new Map(channels.map((c) => [c.id, c])),
+    byId: buscador(channels),
     categories,
     totals,
     epgUrl,
@@ -480,8 +567,13 @@ export interface ChannelQuery {
   ids?: string;
   offset?: string;
   limit?: string;
-  /** «nuevos»: solo lo que tiene fecha de alta, lo último que añadió el proveedor primero. */
+  /**
+   * «nuevos»: solo lo que tiene fecha de alta, lo último que añadió el proveedor primero.
+   * «fecha», «nombre» y «nota»: todo, ordenado (lo que no tiene fecha o nota, al final).
+   */
   orden?: string;
+  /** Control parental: categorías que no deben salir (lista JSON de nombres). */
+  sin?: string;
 }
 
 export const sectionOf = (v?: string): Section => (SECTIONS.includes(v as Section) ? (v as Section) : 'live');
@@ -512,8 +604,15 @@ export function findChannels(c: Catalog, query: ChannelQuery): { total: number; 
 
   let list = c.channels.filter((ch) => ch.section === section);
   if (ids !== undefined) {
-    const wanted = new Set(ids.split(',').filter(Boolean));
+    const wanted = new Set(ids.split(',').map((id) => c.byId.get(id)?.id));
     list = list.filter((ch) => wanted.has(ch.id));
+  }
+  if (query.sin) {
+    const nombres = parseJson(query.sin);
+    if (Array.isArray(nombres)) {
+      const fuera = new Set(nombres);
+      list = list.filter((ch) => !fuera.has(ch.category));
+    }
   }
   if (category) list = list.filter((ch) => ch.category === category);
   if (words.length) {
@@ -523,14 +622,19 @@ export function findChannels(c: Catalog, query: ChannelQuery): { total: number; 
     });
   }
   if (query.orden === 'nuevos') list = list.filter((ch) => ch.added).sort((a, b) => b.added! - a.added!);
+  else if (query.orden === 'fecha') list = list.slice().sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+  else if (query.orden === 'nota') list = list.slice().sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+  else if (query.orden === 'nombre') {
+    list = list.slice().sort((a, b) => (foldedName(a) < foldedName(b) ? -1 : foldedName(a) > foldedName(b) ? 1 : 0));
+  }
 
   return {
     total: list.length,
     // La URL real no se enseña.
     items: list
       .slice(offset, offset + limit)
-      .map(({ id, name, logo, category: cat, section: sec, kind, added }) =>
-        added ? { id, name, logo, category: cat, section: sec, kind, added } : { id, name, logo, category: cat, section: sec, kind },
-      ),
+      .map(({ id, name, logo, category: cat, section: sec, kind, added, rating }) => ({
+        id, name, logo, category: cat, section: sec, kind, ...(added ? { added } : {}), ...(rating ? { rating } : {}),
+      })),
   };
 }

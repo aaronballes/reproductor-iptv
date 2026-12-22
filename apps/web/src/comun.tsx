@@ -1,7 +1,7 @@
 // Piezas que usan varias pantallas: logotipos e iniciales, y el manejo con flechas.
 
 import { useEffect, useState } from 'react';
-import { isBack, isTextInput, keyDir, moveFocus } from './tv';
+import { dialogoAbierto, isBack, isTextInput, keyDir, moveFocus } from './tv';
 
 /** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
 export const initials = (name: string) =>
@@ -13,7 +13,6 @@ export const initials = (name: string) =>
     .map((w) => w[0].toUpperCase())
     .join('');
 
-/** Logotipo del canal o, si no tiene, sus iniciales. */
 // Logo de la app (el mismo dibujo que el icono): cabecera, inicio y acceso.
 export function Marca({ className = 'brand-logo' }: { className?: string }) {
   return <img className={className} src="/iconos/logo.svg" alt="" aria-hidden="true" />;
@@ -24,9 +23,30 @@ export function Nombre() {
   return <img className="brand-nombre" src="/iconos/nombre.svg" alt="Teleteca IPTV" />;
 }
 
+/**
+ * Película o serie como un cartel: carátula, título, nota y lo que se lleva visto. Va dentro de una
+ * lista «channels carteles» (o de una fila del inicio), en un botón.
+ */
+export function Cartel({ name, logo, rating, sub, p }: { name: string; logo?: string; rating?: number; sub?: string; p?: Progress }) {
+  return (
+    <>
+      <span className="cartel-img">
+        <Logo name={name} logo={logo} />
+        {rating ? <span className="cartel-nota">★ {String(rating).replace('.', ',')}</span> : null}
+        <Watched p={p} />
+      </span>
+      <span className="name">{name}</span>
+      {sub && <span className="cartel-sub">{sub}</span>}
+    </>
+  );
+}
+
+/** Logotipo del canal o, si no tiene, sus iniciales. */
 export function Logo({ name, logo }: { name: string; logo?: string }) {
-  return logo ? (
-    <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" />
+  // Muchos proveedores dan direcciones de imagen que ya no existen: entonces, las iniciales.
+  const [rota, setRota] = useState('');
+  return logo && rota !== logo ? (
+    <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setRota(logo)} />
   ) : (
     <span className="nologo" data-i={initials(name)} />
   );
@@ -39,7 +59,7 @@ export function Logo({ name, logo }: { name: string; logo?: string }) {
 export function useFlechas(onBack?: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const dialog = document.querySelector('dialog[open]');
+      const dialog = dialogoAbierto();
       if (onBack && !dialog && isBack(e)) {
         e.preventDefault();
         onBack();
@@ -65,6 +85,16 @@ export function leer<T>(key: string, initial: T): T {
     return initial;
   }
 }
+
+let listaActiva: string | undefined;
+
+/** Con qué lista del proveedor se está viendo (lo dice la sesión). */
+export function ponerListaActiva(id: string | undefined) {
+  listaActiva = id;
+}
+
+/** ¿Es de la lista que se usa? Lo visto con otra lista no se puede abrir hasta volver a ella. */
+export const deEstaLista = (id: string) => listaActiva === undefined || (id.split('/')[0].split('~')[1] || '') === listaActiva;
 
 /** Por dónde va cada película o capítulo: segundo, duración y si se terminó. */
 export interface Progress {
