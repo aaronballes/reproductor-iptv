@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Media } from './api';
+import { t, tError } from './i18n';
 import { nativo } from './nativo';
 import { parseJson } from '../../server/src/catalogo';
 
@@ -34,7 +35,7 @@ declare global {
 
 const ESPERA_MS = 2500;
 const LISTA_MS = 8000;
-const SRC = /^\/api\/(stream|series)\/[^\s"<>\\]{1,400}$/;
+const SRC = /^\/api\/(stream|archivo|series)\/[^\s"<>\\]{1,400}$/;
 
 /** Lo que llega a la tele, comprobado: solo cosas de la propia app. */
 export function leerOrden(o: unknown): Orden | null {
@@ -69,11 +70,11 @@ function idTele(): string {
 export function nombreTele(): string {
   const ua = navigator.userAgent;
   if (/AFT|Fire TV|Silk/i.test(ua)) return 'Fire TV';
-  if (/VIDAA|Hisense/i.test(ua)) return 'Tele Hisense';
-  if (/Tizen/i.test(ua)) return 'Tele Samsung';
-  if (/Web0S|webOS/i.test(ua)) return 'Tele LG';
+  if (/VIDAA|Hisense/i.test(ua)) return t('Tele Hisense');
+  if (/Tizen/i.test(ua)) return t('Tele Samsung');
+  if (/Web0S|webOS/i.test(ua)) return t('Tele LG');
   if (/Android TV|GoogleTV|BRAVIA|CrKey/i.test(ua)) return 'Android TV';
-  return 'Tele';
+  return t('Tele');
 }
 
 const puente = () => {
@@ -86,7 +87,7 @@ const puente = () => {
 async function pedir<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { cache: 'no-store', ...init });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || 'No se ha podido hablar con la tele. Vuelve a intentarlo.');
+  if (!res.ok) throw new Error(tError(body.error || 'No se ha podido hablar con la tele. Vuelve a intentarlo.'));
   return body as T;
 }
 
@@ -117,7 +118,7 @@ export async function mandar(tele: string, media: Media, idioma?: { voz: string;
   if (nativo) {
     const p = puente();
     if (!p || !p.mandoMandar!(tele, JSON.stringify(orden))) {
-      throw new Error('Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo.');
+      throw new Error(tError('Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo.'));
     }
     return;
   }

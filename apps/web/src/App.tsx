@@ -16,12 +16,14 @@ import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
-import { alCerrar, direccion, nativo, reproducir, tienda, type Cierre, type Reproduccion } from './nativo';
-import { Cartel, Clock, deEstaLista, leer, ponerListaActiva, Logo, Marca, Nombre, Watched, type Progress } from './comun';
+import { alAviso, alCerrar, direccion, nativo, reproducir, tienda, type Cierre, type Reproduccion } from './nativo';
+import { Cartel, CartelCategoria, Clock, deEstaLista, leer, ponerListaActiva, Logo, Marca, Nombre, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Parrilla } from './Parrilla';
-import { bloqueada, ocultas, pedirPin, useParental } from './parental';
+import { bloqueada, hayOcultas, ocultas, pedirPin, useParental } from './parental';
 import { visibles } from './visibles';
+import { avisado } from './avisos';
+import { AvisoPrograma, buscarCanal } from './Avisos';
 import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
 import { ajustes } from './ajustes';
@@ -38,6 +40,8 @@ const LATER = '⏱ Ver más tarde';
 const ALL = 'Todos';
 // En películas y series se empieza eligiendo categoría.
 const PICK = '';
+/** Así llama catalogo.ts a lo que viene sin categoría. */
+const SIN_CATEGORIA = 'Sin categoría';
 
 // Los textos se traducen al pintarlos, con t().
 const SECTIONS: { id: Section; label: string; search: string; none: string }[] = [
@@ -56,7 +60,13 @@ const ORDENES: { id: Orden; label: string }[] = [
 const SEEK_STEP = 10;
 
 /** "Todos" y "Favoritos" son nuestros y se traducen; las categorías del proveedor, no. */
-const label = (name: string) => (name === ALL || name === FAVS ? t(name) : name);
+const label = (name: string) => (name === ALL || name === FAVS || name === SIN_CATEGORIA ? t(name) : name);
+
+/** Un capítulo sin título lo llama la app «Capítulo N»: eso sí se traduce. */
+const nombreCapitulo = (name: string) => {
+  const m = name.match(/^Capítulo (\d+)$/);
+  return m ? t('Capítulo {n}', { n: m[1] }) : name;
+};
 
 /** Lo que hace falta de una serie para enseñar y poner sus capítulos. */
 type SerieRef = { id: string; name: string; logo?: string };
@@ -72,7 +82,7 @@ const channelMedia = (ch: Channel): Media => ({
 
 const episodeMedia = (s: SerieRef, ep: Episode): Media => ({
   id: `${s.id}/${ep.id}`,
-  name: `${s.name} · ${t('T{s} E{e}', { s: ep.season, e: ep.episode })} · ${ep.name}`,
+  name: `${s.name} · ${t('T{s} E{e}', { s: ep.season, e: ep.episode })} · ${nombreCapitulo(ep.name)}`,
   kind: ep.kind,
   src: `/api/series/${s.id}/${ep.id}`,
   live: false,
@@ -151,6 +161,12 @@ const MAX_RECIENTES = 12;
 /** Un capítulo cuenta como su serie: en recientes sale una vez, con el último que se vio. */
 const grupoDe = (m: Media) => m.id.split('/')[0];
 
+/** El último canal en directo que se vio de la lista que se usa. */
+const ultimoCanal = (): Media | undefined => {
+  const lista = leer<Media[]>(clave('recientes'), []);
+  return (Array.isArray(lista) ? lista : []).filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && deEstaLista(m.id))[0];
+};
+
 /** Lo guardado por versiones anteriores era un canal sin dirección: se completa. */
 const normalize = (m: Partial<Media> | null): Media | null =>
   m && m.id ? { name: '', kind: 'hls', ...m, id: m.id, src: m.src || `/api/stream/${m.id}`, live: m.live ?? true } : null;
@@ -205,7 +221,7 @@ function migrateStorage() {
 }
 
 export function App() {
-  const [session, setSession] = useState<{ authRequired: boolean; admin: boolean; compartida?: boolean; lista?: string } | undefined>(undefined);
+  const [session, setSession] = useState<{ authRequired: boolean; admin: boolean; compartida?: boolean; sinLista?: boolean; lista?: string } | undefined>(undefined);
   // Lo primero que se ve es el inicio; desde ahí se entra en una sección.
   const [screen, setScreen] = useState<'main' | 'home' | 'buscar' | 'guia'>('home');
   // Sección en la que entrar y lo que hay que poner o abrir al hacerlo (desde el buscador o el
@@ -281,7 +297,7 @@ export function App() {
     if (arrancado.current || !dentro || !alDia || session === undefined || perfil === null || !nombreDe(perfil)) return;
     arrancado.current = true;
     if (ajustes().arranque !== 'ultimo') return;
-    const ultimo = leer<Media[]>(clave('recientes'), []).filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && deEstaLista(m.id))[0];
+    const ultimo = ultimoCanal();
     if (!ultimo) return;
     // Si es de una categoría bloqueada con el control parental, se queda en el inicio.
     void visibles([ultimo]).then((l) => {
@@ -301,6 +317,19 @@ export function App() {
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: inicioDeMedia(o.media) }));
     setScreen('main');
   });
+
+  // Avisos de programas de Android («Ver ahora» en la notificación o encima del vídeo).
+  useEffect(() => {
+    if (!listaParaVer) return;
+    return alAviso((id) => {
+      avisado(id);
+      void buscarCanal(id).then((m) => {
+        if (!m) return;
+        setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: 'live', inicio: { play: m } }));
+        setScreen('main');
+      });
+    }, avisado);
+  }, [listaParaVer]);
 
   useEffect(() => {
     migrateStorage();
@@ -360,6 +389,8 @@ export function App() {
           .then((s) => {
             ponerListaActiva(s.listaId);
             setSession(s);
+            // La primera lista: se va derecho a lo que trae, sin tener que cerrar la ventana.
+            if (session.sinLista && !s.sinLista) setShowEnlace(false);
           })
           .catch(() => {})
           .then(() => {
@@ -392,6 +423,7 @@ export function App() {
         <Home
           key={`${generation}-${parental}`}
           lista={session.lista}
+          sinLista={Boolean(session.sinLista)}
           onPick={(section) => enter(section)}
           onSearch={() => setScreen('buscar')}
           onGuia={irAGuia}
@@ -413,7 +445,7 @@ export function App() {
       ) : screen === 'buscar' ? (
         <Buscar tv={tv} onOpen={(ch) => enter(ch.section, inicioDe(ch))} onClose={() => setScreen('home')} />
       ) : screen === 'guia' ? (
-        <Parrilla tv={tv} onVer={(ch) => enter('live', { play: channelMedia(ch) })} onClose={() => setScreen('home')} />
+        <Parrilla tv={tv} onVer={(ch) => enter('live', { play: channelMedia(ch) })} onVerMedia={(m) => enter('live', { play: m })} onClose={() => setScreen('home')} />
       ) : null}
       {pedido && (
         <Main
@@ -444,6 +476,7 @@ export function App() {
           }}
         />
       )}
+      <AvisoPrograma key={perfil} onVer={(m) => enter('live', { play: m })} />
       {avisoSueno && (
         <div className="sueno-aviso" role="alert">
           <span>{t('La reproducción se parará en {n} s por el temporizador para dormir.', { n: Math.round(quedan / 1000) })}</span>
@@ -536,7 +569,18 @@ function Main({
   // Ficha de la película o serie elegida (antes de ponerla).
   const [ficha, setFicha] = useState<Channel | null>(null);
   // Si se entra a ver algo concreto, se empieza por eso (sin asomar antes lo último que se vio).
-  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, pedido.inicio ? pedido.inicio.play : undefined);
+  // En «TV en directo», por el último canal, aunque después se haya visto una película.
+  const [alEntrar] = useState(() =>
+    pedido.inicio ? pedido.inicio.play : pedido.section === 'live' ? ultimoCanal() : undefined,
+  );
+  // Con el control parental hay que mirar antes si se puede enseñar.
+  const [porMirar] = useState(() =>
+    pedido.inicio || !hayOcultas() ? null : alEntrar || normalize(leer<Media | null>(clave('current'), null)),
+  );
+  const [stored, setCurrent] = useStored<Media | null>(clave('current'), null, porMirar ? null : alEntrar);
+  useEffect(() => {
+    if (porMirar) void visibles([porMirar]).then((l) => l.length && setCurrent((c) => c || porMirar));
+  }, [porMirar, setCurrent]);
   const current = useMemo(() => normalize(stored), [stored]);
   // Favoritos, recientes y por dónde va cada cosa son de cada perfil.
   const [favs, setFavs] = useStored<string[]>(clave('favs'), []);
@@ -545,7 +589,8 @@ function Main({
   const [recientes, setRecientes] = useStored<Media[]>(clave('recientes'), []);
   // Lo que se pone a ver pasa al principio de «Seguir viendo» en el inicio.
   useEffect(() => {
-    if (!current) return;
+    // Lo ya emitido de un canal no: caduca en unos días.
+    if (!current || current.id.indexOf('@') >= 0) return;
     const m = current;
     setRecientes((list) =>
       [m].concat((Array.isArray(list) ? list : []).filter((x) => x && x.id && grupoDe(x) !== grupoDe(m))).slice(0, MAX_RECIENTES),
@@ -1418,6 +1463,12 @@ function Main({
     ...categories,
   ];
 
+  // «Todas» enseña una carátula de cada una de las primeras categorías.
+  const portadas = categories
+    .filter((c) => c.logos && c.logos.length && cerradas.indexOf(c.name) < 0)
+    .slice(0, 8)
+    .map((c) => c.logos![c.logos!.length > 1 ? 1 : 0]);
+
   // Sin vídeo a la vista (la app de Android lo pone aparte), películas y series ocupan toda la pantalla.
   const anchas = section !== 'live' && !destino && !cast.tele && (nativo || !current);
 
@@ -1613,6 +1664,11 @@ function Main({
                 <p className="nativo-hint">{tv
                     ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
                     : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
+                {!tv && (
+                  <button className="nativo-seguir" onClick={() => setWatching(true)}>
+                    {current.live ? t('▶ Ver ahora') : t('▶ Seguir viendo')}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="nativo-card">
@@ -1932,7 +1988,7 @@ function Main({
                 >
                   {t('← Categorías')}
                 </button>
-                <strong>{category === PICK ? t('Resultados') : category === FAVS || category === LATER ? t(category) : category === ALL ? t('Todas') : category}</strong>
+                <strong>{category === PICK ? t('Resultados') : category === FAVS || category === LATER ? t(category) : category === ALL ? t('Todas') : label(category)}</strong>
                 <select className="orden" aria-label={t('Orden')} value={orden} onChange={(e) => setOrden(e.target.value as Orden)}>
                   {ORDENES.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -1976,7 +2032,7 @@ function Main({
                     <li key={ep.id} className={current?.id === m.id ? 'active' : ''}>
                       <button className="channel" onClick={() => play(m)}>
                         <span className="epnum">{ep.episode}</span>
-                        <span className="name">{ep.name}</span>
+                        <span className="name">{nombreCapitulo(ep.name)}</span>
                         <Watched p={progressMap[m.id]} />
                       </button>
                     </li>
@@ -1986,14 +2042,21 @@ function Main({
           ) : browsing ? (
             <ul className="channels cats">
               {[
-                { name: t('Todas'), value: ALL, count: totalVisible },
-                { name: t(FAVS), value: FAVS, count: -1 },
-                { name: t(LATER), value: LATER, count: -1 },
+                { name: t('Todas'), value: ALL, count: totalVisible, logos: portadas, simbolo: '▦' },
+                { name: t(FAVS), value: FAVS, count: -1, logos: [] as string[], simbolo: '★' },
+                { name: t(LATER), value: LATER, count: -1, logos: [] as string[], simbolo: '⏱' },
               ]
-                .concat(categories.map((c) => ({ ...c, value: c.name })))
+                .concat(
+                  categories.map((c) => {
+                    // Lo bloqueado con el control parental no enseña sus carátulas.
+                    const cerrada = bloqueada(section, c.name);
+                    return { name: label(c.name), value: c.name, count: c.count, logos: cerrada ? [] : c.logos || [], simbolo: cerrada ? '🔒' : '' };
+                  }),
+                )
                 .map((c) => (
                   <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
                     <button className="channel" onClick={() => abrirCategoria(c.value, () => pickCategory(c.value))}>
+                      <CartelCategoria name={c.name} logos={c.logos} simbolo={c.simbolo} />
                       <span className="name">{bloqueada(section, c.value) ? `🔒 ${c.name}` : c.name}</span>
                       {c.count >= 0 && <span className="count">{c.count}</span>}
                     </button>
@@ -2066,7 +2129,7 @@ function Main({
               {open
                 ? t('▲▼ moverse · OK ver capítulo · Atrás volver a las series')
                 : browsing
-                  ? t('▲▼ moverse · OK abrir categoría')
+                  ? t('◀▶▲▼ moverse · OK abrir categoría')
                   : section !== 'live'
                     ? t('◀▶▲▼ moverse · OK ver la ficha · Atrás categorías')
                     : t('▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa')}
@@ -2113,7 +2176,15 @@ function Main({
         </Ficha>
       )}
       {showGuide && liveCurrent && (
-        <Guide channel={liveCurrent} onClose={() => setShowGuide(false)} onExpired={() => setShowGuide(false)} />
+        <Guide
+          channel={liveCurrent}
+          onVerMedia={(m) => {
+            setShowGuide(false);
+            play(m);
+          }}
+          onClose={() => setShowGuide(false)}
+          onExpired={() => setShowGuide(false)}
+        />
       )}
     </div>
   );

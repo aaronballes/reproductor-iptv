@@ -116,7 +116,7 @@ final class Actualizador {
                 session.close();
             } catch (Exception e) {
                 if (session != null) session.abandon();
-                fallo("No se ha podido descargar la versión nueva. Revisa la conexión e inténtalo otra vez.");
+                fallo(Textos.t("No se ha podido descargar la versión nueva. Revisa la conexión e inténtalo otra vez."));
             }
         }).start();
     }
@@ -136,9 +136,7 @@ final class Actualizador {
             }
         }
         if (status == PackageInstaller.STATUS_SUCCESS) return;
-        fallo("No se ha podido instalar la versión nueva. Si el Fire TV no lo deja, activa "
-                + "Ajustes › Mi Fire TV › Opciones para desarrolladores › Instalar apps desconocidas › "
-                + "Teleteca IPTV, o instálala con Downloader.");
+        fallo(Textos.t("No se ha podido instalar la versión nueva. Si el Fire TV no lo deja, activa Ajustes › Mi Fire TV › Opciones para desarrolladores › Instalar apps desconocidas › Teleteca IPTV, o instálala con Downloader."));
     }
 
     private void fallo(String mensaje) {

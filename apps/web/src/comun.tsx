@@ -1,6 +1,7 @@
 // Piezas que usan varias pantallas: logotipos e iniciales, y el manejo con flechas.
 
 import { useEffect, useState } from 'react';
+import { decimal, t } from './i18n';
 import { dialogoAbierto, isBack, isTextInput, keyDir, moveFocus } from './tv';
 
 /** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
@@ -32,12 +33,28 @@ export function Cartel({ name, logo, rating, sub, p }: { name: string; logo?: st
     <>
       <span className="cartel-img">
         <Logo name={name} logo={logo} />
-        {rating ? <span className="cartel-nota">★ {String(rating).replace('.', ',')}</span> : null}
+        {rating ? <span className="cartel-nota">★ {decimal(rating)}</span> : null}
         <Watched p={p} />
       </span>
       <span className="name">{name}</span>
       {sub && <span className="cartel-sub">{sub}</span>}
     </>
+  );
+}
+
+/**
+ * Dibujo de una categoría de películas o series: tres de sus carátulas o, si no hay ninguna, un
+ * símbolo o sus iniciales (se pintan desde CSS para que no se mezclen con el nombre).
+ */
+export function CartelCategoria({ name, logos = [], simbolo }: { name: string; logos?: string[]; simbolo?: string }) {
+  const [rotas, setRotas] = useState<string[]>([]);
+  const buenas = logos.filter((l) => rotas.indexOf(l) < 0).slice(0, 3);
+  return (
+    <span className="cat-img" data-i={buenas.length ? undefined : simbolo || initials(name)} aria-hidden="true">
+      {buenas.map((l) => (
+        <img key={l} src={l} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setRotas((r) => r.concat([l]))} />
+      ))}
+    </span>
   );
 }
 
@@ -111,7 +128,7 @@ export function Watched({ p }: { p?: Progress }) {
   const pct = watchedPct(p);
   if (pct < 1) return null;
   return (
-    <span className="watched" title={p && p.done ? 'Visto' : undefined}>
+    <span className="watched" title={p && p.done ? t('Visto') : undefined}>
       <span style={{ width: `${pct}%` }} />
     </span>
   );

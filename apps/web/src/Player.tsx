@@ -67,10 +67,22 @@ interface Vod {
   servidor: boolean;
   /** Sin ffmpeg: voces que dice la cabecera del archivo (aunque aquí no se puedan cambiar). */
   enArchivo: AudioTrack[];
+  /**
+   * Programa ya emitido de un canal: también se pide desde un segundo, pero el proveedor solo
+   * entiende de minutos, así que «from» va siempre en minutos justos.
+   */
+  emitido?: boolean;
 }
 
+/** Un programa ya emitido (/api/archivo/ID?desde=…&hasta=…): cuánto dura, o 0 si no lo es. */
+const duraEmitido = (m: Media | null) => {
+  const h = m && m.src.match(/^\/api\/archivo\/[^?]+\?desde=(\d+)&hasta=(\d+)$/);
+  return h ? (Number(h[2]) - Number(h[1])) / 1000 : 0;
+};
+const minuto = (s: number) => Math.floor(s / 60) * 60;
+
 /** ¿Lo manda el servidor (voz cambiada o con subtítulos) en vez de leerse el archivo tal cual? */
-const remuxed = (v: Vod | null) => Boolean(v && (v.track > 0 || v.sub >= 0));
+const remuxed = (v: Vod | null) => Boolean(v && (v.emitido || v.track > 0 || v.sub >= 0));
 
 const pickTrack = (tracks: AudioTrack[]) => {
   const i = tracks.findIndex((tr) => trackMatches(tr.lang, tr.title));
@@ -142,7 +154,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   // servidor no puede dar a elegir: así también se cambian en directo y sin ffmpeg.
   const propias = useRef<{ tracks: AudioTrack[]; track: number; set: (i: number) => void } | null>(null);
   // Películas y capítulos: antes de empezar se pregunta qué voces traen.
-  const isVod = (m: Media | null) => Boolean(m && m.kind === 'file' && !m.live);
+  const isVod = (m: Media | null) => Boolean(m && !m.live && (m.kind === 'file' || duraEmitido(m)));
   const remux = Boolean(vod && vod.media === media && remuxed(vod));
   // Solo las películas y capítulos dependen de la voz: un directo no se reinicia al cambiarla.
   const vodDep = isVod(media) && vod && vod.media === media ? vod : null;
@@ -154,6 +166,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     if (!media || !isVod(media)) return;
     let stale = false;
     const none: Vod = { media, tracks: [], track: 0, subs: [], sub: -1, from: startRef.current, duration: 0, servidor: false, enArchivo: [] };
+    if (duraEmitido(media)) {
+      setVod({ ...none, from: minuto(startRef.current), duration: duraEmitido(media), servidor: true, emitido: true });
+      return;
+    }
     api
       .audio(media.src)
       .then(async (r) => {
@@ -200,6 +216,17 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       video.currentTime = to;
       if (terminado) void video.play().catch(() => {});
       return;
+    }
+    if (v!.emitido) {
+      // Si ya está cargado se salta ahí; si no, se pide desde el minuto más cercano en esa dirección.
+      const en = to - v!.from;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (!pending.current && video.buffered.start(i) <= en && en < video.buffered.end(i) - 1) {
+          video.currentTime = en;
+          return;
+        }
+      }
+      to = to > now() ? Math.min(minuto(to + 59), minuto(end - 1)) : minuto(to);
     }
     if (pending.current) window.clearTimeout(pending.current.timer);
     pending.current = {
@@ -288,11 +315,14 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
     // Si en MPEG-TS no arranca, se prueba también en HLS (otra forma de pedir el mismo canal).
     let alt = false;
-    const hlsNow = () => media.kind === 'mpegts' && live && (alt || !mpegts.isSupported());
+    const emitido = Boolean(vodDep && vodDep.emitido);
+    const hlsNow = () => media.kind === 'mpegts' && (live || emitido) && (alt || !mpegts.isSupported());
     const voice = vodDep;
     const subKey = voice && voice.sub >= 0 ? newKey() : '';
     const srcNow = () =>
-      hlsNow()
+      voice && voice.emitido
+        ? `${media.src}${voice.from ? `&t=${voice.from}` : ''}${hlsNow() || media.kind === 'hls' ? '&f=hls' : ''}`
+        : hlsNow()
         ? `${media.src}?f=hls`
         : voice && remuxed(voice)
           ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}${subKey ? `&sub=${voice.sub}&k=${subKey}` : ''}`
@@ -374,6 +404,13 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         timer = window.setTimeout(restart, 1500);
         return;
       }
+      if (emitido && !started && !alt && media.kind === 'mpegts' && Hls.isSupported()) {
+        // Algunos proveedores solo dan lo ya emitido en HLS.
+        if (timer) return;
+        alt = true;
+        timer = window.setTimeout(restart, 1000);
+        return;
+      }
       if (!live && started && retries < 4) {
         // Se ha cortado una película o un capítulo que ya se estaba viendo: se sigue donde iba.
         if (timer) return;
@@ -386,7 +423,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           if (voice && remuxed(voice)) {
             // Lo manda el servidor desde un segundo: se le pide desde donde se iba.
             const v = vodRef.current;
-            if (v && v.media === voice.media) setVod({ ...v, from: v.from + vodAt });
+            if (v && v.media === voice.media) setVod({ ...v, from: v.emitido ? minuto(v.from + vodAt) : v.from + vodAt });
             return;
           }
           resumeAt = vodAt;

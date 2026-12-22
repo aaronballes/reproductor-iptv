@@ -18,7 +18,7 @@ import {
   accountConnections,
   usarLista,
 } from './source.js';
-import { findChannels, idsNuevos, sectionOf, type ChannelQuery } from './catalogo.js';
+import { findChannels, horasArchivo, idsNuevos, sectionOf, urlArchivo, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
 import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
 import { Buzon, idValido, nombreValido, ordenValida } from './mando.js';
@@ -75,7 +75,7 @@ app.addHook('onRequest', async (req, reply) => {
 
 // La tele con Chromecast pide el vídeo desde su propia página (otro origen): se le deja leerlo.
 // Solo el vídeo, que no pide sesión; nunca la API de administrar.
-const VIDEO_PATHS = /^\/api\/(stream|series|proxy)(\/|\?|$)/;
+const VIDEO_PATHS = /^\/api\/(stream|archivo|series|proxy)(\/|\?|$)/;
 app.addHook('onSend', async (req, reply, payload) => {
   if (req.method === 'GET' && VIDEO_PATHS.test(req.url)) reply.header('access-control-allow-origin', '*');
   return payload;
@@ -223,17 +223,19 @@ app.get<{ Querystring: { viejos?: string } }>('/api/ids', async (req, reply) => 
   }
 });
 
-// Guía de programación de varios canales: lo que se emite ahora y lo siguiente.
-app.get<{ Querystring: { ids?: string; limit?: string } }>('/api/epg', async (req) => {
+// Guía de programación de varios canales: lo que se emite ahora y lo siguiente. Con «desde» (ms),
+// también lo ya emitido desde entonces en los canales que lo guardan.
+app.get<{ Querystring: { ids?: string; limit?: string; desde?: string } }>('/api/epg', async (req) => {
   const c = await getCatalog().catch(() => null);
   const g = c && (await getGuide());
   const guide: Record<string, Programme[]> = {};
   if (!c || !g) return { available: false, guide };
-  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 2));
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 2));
+  const desde = Math.min(Date.now(), Number(req.query.desde) || Date.now());
   const ids = (req.query.ids ?? '').split(',').filter(Boolean).slice(0, 500);
   for (const id of ids) {
     const ch = c.byId.get(id);
-    const list = ch && ch.section === 'live' ? upcoming(g, ch, limit) : [];
+    const list = ch && ch.section === 'live' ? upcoming(g, ch, limit, ch.archivo ? desde : undefined) : [];
     if (list.length) guide[id] = list;
   }
   return { available: true, guide };
@@ -249,6 +251,16 @@ app.get<{ Params: { id: string }; Querystring: VodQuery & { f?: string } }>('/ap
   if (!ch || ch.section === 'series') return reply.code(404).send({ error: 'Canal no encontrado' });
   if (ch.section === 'movie' && req.query.audio) return withAudio(ch.url, req, reply);
   return pipeUpstream(req.query.f === 'hls' && ch.hlsUrl ? ch.hlsUrl : ch.url, req, reply);
+});
+
+// Lo que un canal ya ha emitido, entre dos horas (ms), si el proveedor lo guarda. Con &t=S, desde ese
+// segundo, y con &f=hls, en HLS.
+app.get<{ Params: { id: string }; Querystring: { desde?: string; hasta?: string; t?: string; f?: string } }>('/api/archivo/:id', async (req, reply) => {
+  const c = await getCatalog().catch(() => null);
+  const ch = c?.byId.get(req.params.id);
+  const h = horasArchivo(ch, req.query);
+  if (!ch || !h) return reply.code(404).send({ error: 'El proveedor ya no guarda ese programa' });
+  return pipeUpstream(urlArchivo(ch, h.desde, h.hasta, req.query.f === 'hls'), req, reply);
 });
 
 // Voces y subtítulos que trae una película.

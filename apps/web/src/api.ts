@@ -1,5 +1,6 @@
 import { llamadaLocal, nativo } from './nativo';
 import { ocultas } from './parental';
+import { t, tError } from './i18n';
 
 export type Section = 'live' | 'movie' | 'series';
 /** Orden de películas y series ('' es el del proveedor). */
@@ -17,6 +18,8 @@ export interface Channel {
   added?: number;
   /** Valoración sobre 10, si la da el proveedor. */
   rating?: number;
+  /** Directos: cuántos días guarda el proveedor lo ya emitido. */
+  archivo?: number;
 }
 
 export interface Episode {
@@ -64,6 +67,8 @@ export interface Programme {
 export interface Category {
   name: string;
   count: number;
+  /** Películas y series: algunas carátulas de lo que hay dentro. */
+  logos?: string[];
 }
 
 export interface User {
@@ -137,17 +142,21 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   // En la app de Fire TV no hay servidor: lo hace el propio aparato.
-  if (nativo) return llamadaLocal<T>(path, init);
+  if (nativo) {
+    return llamadaLocal<T>(path, init).catch((e: Error) => {
+      throw new Error(tError(e.message));
+    });
+  }
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') throw new Unauthorized();
-  if (!res.ok) throw new Error(body.error ?? `Error ${res.status}`);
+  if (!res.ok) throw new Error(tError(body.error ?? `Error ${res.status}`));
   return body as T;
 }
 
 export const api = {
   /** compartida: abierta desde otro aparato con «Compartir en la wifi» de la app de Android. */
-  session: () => call<{ authRequired: boolean; admin: boolean; compartida?: boolean; listaId?: string; lista?: string }>('/api/session'),
+  session: () => call<{ authRequired: boolean; admin: boolean; compartida?: boolean; sinLista?: boolean; listaId?: string; lista?: string }>('/api/session'),
   /** Entrada del administrador: solo con su contraseña. */
   login: (password: string) => call<{ ok: true; user: User }>('/api/login', json('POST', { password })),
   users: () => call<{ users: Account[] }>('/api/users'),
@@ -168,10 +177,15 @@ export const api = {
     call<{ total: number; totals: Record<Section, number>; categories: Category[] }>(
       `/api/categories?section=${section}`,
     ),
-  epg: (ids: string[], limit = 2) =>
+  /** desde (ms): también lo ya emitido desde entonces, en los canales que lo guardan. */
+  epg: (ids: string[], limit = 2, desde = 0) =>
     call<{ available: boolean; guide: Record<string, Programme[]> }>(
-      `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}`,
-    ),
+      `/api/epg?ids=${encodeURIComponent(ids.join(','))}&limit=${limit}${desde ? `&desde=${desde}` : ''}`,
+    ).then((r) => {
+      // Así llama xmltv.ts a los programas que vienen sin título.
+      for (const id in r.guide) for (const p of r.guide[id]) if (p.title === 'Sin título') p.title = t('Sin título');
+      return r;
+    }),
   /** Qué es ahora cada id antiguo (solo cifras) de lo guardado en este aparato (migrar.ts). */
   ids: (viejos: string[]) =>
     call<{ ids: Record<string, { id: string; name: string }> }>(`/api/ids?viejos=${viejos.join(',')}`),

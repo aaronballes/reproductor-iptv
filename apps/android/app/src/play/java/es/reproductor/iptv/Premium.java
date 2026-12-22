@@ -136,7 +136,7 @@ final class Premium {
             }
             if (!abrirPago) avisar(error);
             else if (oferta != null) activity.runOnUiThread(this::abrirPago);
-            else avisar("No se ha podido abrir el pago. Revisa la conexión y que tengas una cuenta de Google en este aparato, y vuelve a intentarlo.");
+            else avisar(Textos.t("No se ha podido abrir el pago. Revisa la conexión y que tengas una cuenta de Google en este aparato, y vuelve a intentarlo."));
         });
     }
 
@@ -157,7 +157,7 @@ final class Premium {
                 .build());
         if (r.getResponseCode() == BillingResponseCode.ITEM_ALREADY_OWNED) repasar();
         else if (r.getResponseCode() != BillingResponseCode.OK) {
-            avisar("Google Play no ha podido abrir el pago. Vuelve a intentarlo en un momento.");
+            avisar(Textos.t("Google Play no ha podido abrir el pago. Vuelve a intentarlo en un momento."));
         }
     }
 
@@ -170,7 +170,7 @@ final class Premium {
         } else if (code == BillingResponseCode.ITEM_ALREADY_OWNED) {
             repasar();
         } else if (code != BillingResponseCode.USER_CANCELED) {
-            avisar("No se ha podido completar la compra y no se ha activado Premium. Vuelve a intentarlo en un momento.");
+            avisar(Textos.t("No se ha podido completar la compra y no se ha activado Premium. Vuelve a intentarlo en un momento."));
         }
     }
 

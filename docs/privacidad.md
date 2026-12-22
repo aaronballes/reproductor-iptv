@@ -33,6 +33,12 @@ sus datos en los ajustes de Android.
 Si enciendes esta función, otros aparatos de tu misma red pueden abrir la app escribiendo un PIN. El
 vídeo pasa de tu aparato al otro dentro de tu red. Está apagada hasta que tú la enciendes.
 
+## Avisos de programas
+
+Si marcas un programa en la guía, la app te avisa cuando va a empezar. Los avisos se guardan y se
+programan en tu aparato: no pasan por ningún servidor. Android te pide permiso para las notificaciones
+la primera vez y puedes quitarlo cuando quieras.
+
 ## Copia de seguridad
 
 Solo se hace cuando la pides. Guarda un archivo en la carpeta Descargas de tu aparato que incluye el

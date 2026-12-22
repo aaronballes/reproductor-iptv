@@ -170,10 +170,10 @@ function Configurar({ onClose }: { onClose: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!activo) {
-            if (!PIN_VALIDO.test(pin)) return setError('El PIN tiene que ser de cuatro cifras.');
-            if (pin !== otra) return setError('Los dos PIN no son iguales. Vuelve a escribirlos.');
+            if (!PIN_VALIDO.test(pin)) return setError(t('El PIN tiene que ser de cuatro cifras.'));
+            if (pin !== otra) return setError(t('Los dos PIN no son iguales. Vuelve a escribirlos.'));
           }
-          if (!sel.length) return setError('Elige al menos una categoría para bloquear.');
+          if (!sel.length) return setError(t('Elige al menos una categoría para bloquear.'));
           if (activo) cambiarCategorias(sel);
           else activarParental(pin, sel);
           bloquearYa();

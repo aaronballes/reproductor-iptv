@@ -141,7 +141,20 @@ lista M3U (`url-tvg`) o la del servidor Xtream. Para usar otra, pon su direcció
 Los canales se buscan en la guía por su identificador (`tvg-id` o `epg_channel_id`) y, si no lo
 tienen, por el nombre. La guía se renueva con la lista (`IPTV_REFRESH_HOURS`, sola cada pocas horas) y al cambiar de
 proveedor. El servidor solo guarda en memoria desde dos horas
-antes hasta dos días después.
+antes hasta dos días después (más atrás, en los canales que se pueden volver a ver).
+
+**Ver lo ya emitido.** Si el proveedor guarda lo que emite un canal (`tv_archive` en Xtream, `catchup` en
+una lista M3U), la guía deja ir hacia atrás, hasta 7 días, y ver esos programas desde el principio. Los
+canales que no lo guardan no enseñan nada de antes.
+
+**Avisos.** En la guía, un programa que aún no ha empezado se puede marcar para que la app avise un
+minuto antes. Los próximos se ven en el inicio. En la app para móviles llega una notificación aunque
+esté cerrada (Android puede retrasarla algo); en el navegador y en la tele hay que tener la app abierta.
+
+### Idioma de la app
+
+Español o inglés. Sale en el del aparato y se cambia en **Ajustes**. Los textos están en
+`apps/web/src/en.ts` y los de Android en `Textos.java`.
 
 ### En una Smart TV
 

@@ -4,7 +4,7 @@ import { App } from './App';
 import { PremiumDialogo } from './Premium';
 import { PinDialogo } from './Parental';
 import { startInstall } from './instalar';
-import { iniciarAtras, nativo } from './nativo';
+import { avisarIdioma, iniciarAtras, nativo } from './nativo';
 import { aplicarLetra } from './ajustes';
 import { esServidor, servir } from './wifi';
 import { iniciarPuntero } from './puntero';
@@ -17,7 +17,10 @@ else arrancar();
 function arrancar() {
   startInstall();
   aplicarLetra();
-  if (nativo) iniciarAtras();
+  if (nativo) {
+    avisarIdioma();
+    iniciarAtras();
+  }
   // Teles con flecha en vez de teclas (Hisense): la app de Android ya recibe las flechas.
   else iniciarPuntero();
 

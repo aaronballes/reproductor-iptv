@@ -2,6 +2,7 @@
 // Se guardan en el propio aparato (como lo demás de esta app), no en el servidor.
 
 import { leer } from './comun';
+import { t } from './i18n';
 
 export interface Perfil {
   id: string;
@@ -17,14 +18,14 @@ export const PRINCIPAL = 'principal';
 export const COLORES = ['#2563eb', '#e11d48', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'];
 export const MAX_PERFILES = 8;
 /** Lo que se guarda por perfil. */
-const DATOS = ['favs', 'progress', 'current', 'recientes', 'despues'];
+const DATOS = ['favs', 'progress', 'current', 'recientes', 'despues', 'avisos'];
 
 const valido = (p: Perfil) => p && typeof p.id === 'string' && p.id && typeof p.nombre === 'string';
 
 export function perfiles(): Perfil[] {
   const lista = leer<Perfil[]>(LISTA, []);
   const buenos = Array.isArray(lista) ? lista.filter(valido) : [];
-  return buenos.length ? buenos : [{ id: PRINCIPAL, nombre: 'Principal', color: 0 }];
+  return buenos.length ? buenos : [{ id: PRINCIPAL, nombre: t('Principal'), color: 0 }];
 }
 
 function guardar(lista: Perfil[]) {

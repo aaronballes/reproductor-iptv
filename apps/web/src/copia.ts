@@ -2,6 +2,7 @@
 // y, en la app de Android, el enlace con el proveedor) en un archivo para llevarlo a otro aparato.
 // En la web el enlace con el proveedor no está en el aparato sino en el servidor: no viaja.
 
+import { t } from './i18n';
 import { nativo } from './nativo';
 
 const MARCA = 'reproductor-iptv';
@@ -53,7 +54,7 @@ export function leerCopia(texto: string): Copia {
     // Se dice abajo.
   }
   if (!c || c.app !== MARCA || !c.datos || typeof c.datos !== 'object') {
-    throw new Error('Ese archivo no es una copia de esta app. Elige el archivo que guardaste con «Guardar copia».');
+    throw new Error(t('Ese archivo no es una copia de esta app. Elige el archivo que guardaste con «Guardar copia».'));
   }
   const datos: Record<string, string> = {};
   for (const k of Object.keys(c.datos)) {

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { resumen } from '../../server/src/catalogo';
 import type { Section } from './api';
 import { leer } from './comun';
+import { t } from './i18n';
 
 const CLAVE = 'iptv.parental';
 /** Con el PIN puesto se ve todo este rato; al cerrar la app se vuelve a bloquear. */
@@ -98,13 +99,13 @@ let esperaHasta = 0;
 export function probarPin(pin: string): string {
   const d = datos();
   if (!d) return '';
-  if (Date.now() < esperaHasta) return 'Demasiados intentos. Espera un minuto y vuelve a probar.';
+  if (Date.now() < esperaHasta) return t('Demasiados intentos. Espera un minuto y vuelve a probar.');
   if (resumen(d.sal + pin) !== d.pin) {
     if (++fallos >= 5) {
       fallos = 0;
       esperaHasta = Date.now() + 60_000;
     }
-    return 'Ese PIN no es. Vuelve a escribirlo.';
+    return t('Ese PIN no es. Vuelve a escribirlo.');
   }
   fallos = 0;
   abiertoHasta = Date.now() + ABIERTO_MS;

@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
@@ -6,10 +6,11 @@ import { Cartel, Clock, deEstaLista, leer, Logo, Marca, Nombre, useFlechas, type
 import { clave, type Perfil } from './perfil';
 import { Avatar } from './Perfiles';
 import { install, onInstallChange } from './instalar';
-import { t } from './i18n';
+import { region, t } from './i18n';
 import { actualizar, alActualizacion, nativo, type Actualizacion } from './nativo';
 import { activoPremium, conPremium, diasPrueba, usePremium, verPremium } from './premium';
 import { visibles } from './visibles';
+import { FilaAvisos } from './Avisos';
 import { hayOcultas } from './parental';
 import { estadoCompartir, puedeCompartir, type EstadoCompartir } from './wifi';
 import { CompartirWifi } from './Compartir';
@@ -66,7 +67,10 @@ export function Home({
   aviso,
   sinEnlace,
   lista,
+  sinLista,
 }: {
+  /** Todavía no hay ninguna lista: solo se explica cómo añadirla. */
+  sinLista: boolean;
   /** Nombre de la lista que se usa, si hay varias guardadas. */
   lista?: string;
   /** Abierta desde otro aparato con «Compartir en la wifi»: el enlace solo se cambia en la app. */
@@ -258,6 +262,10 @@ export function Home({
           <span>{aviso}</span>
         </div>
       )}
+      {sinLista ? (
+        <Bienvenida boton={first} onEnlace={onEnlace} />
+      ) : (
+      <>
       <h1>{t('¿Qué quieres ver?')}</h1>
       <div className="home-top">
         <button className="home-search" onClick={onSearch}>
@@ -322,6 +330,7 @@ export function Home({
           </div>
         </section>
       )}
+      <FilaAvisos />
       {despues.length > 0 && (
         <section className="home-row home-despues">
           <h2>{t('Ver más tarde')}</h2>
@@ -366,15 +375,38 @@ export function Home({
           </div>
         </section>
       )}
+      </>
+      )}
       {tv && <p className="hint">{t('◀▶▲▼ moverse · OK entrar')}</p>}
     </div>
+  );
+}
+
+/** Primera vez: sin lista no hay nada que ver, así que solo se explica cómo ponerla. */
+function Bienvenida({ boton, onEnlace }: { boton: RefObject<HTMLButtonElement>; onEnlace: () => void }) {
+  return (
+    <section className="bienvenida">
+      <Marca className="bienvenida-logo" />
+      <h1>{t('Añade tu lista para empezar')}</h1>
+      <p>
+        {t('Esta app es un reproductor: los canales, las películas y las series los pone la lista de tu proveedor IPTV.')}
+      </p>
+      <ol>
+        <li>{t('Ten a mano lo que te dio tu proveedor: un enlace, o un servidor con usuario y contraseña.')}</li>
+        <li>{t('Pulsa el botón y escríbelo, o pega el enlace completo.')}</li>
+        <li>{t('Se comprueba en el momento y ya puedes ver tus canales.')}</li>
+      </ol>
+      <button ref={boton} className="bienvenida-boton" onClick={onEnlace}>
+        {t('Añadir tu lista')}
+      </button>
+    </section>
   );
 }
 
 /** Día en que el proveedor añadió algo: «5 dic.». */
 const diaDe = (segundos: number) => {
   try {
-    return new Date(segundos * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+    return new Date(segundos * 1000).toLocaleDateString(region, { day: 'numeric', month: 'short' });
   } catch {
     return '';
   }

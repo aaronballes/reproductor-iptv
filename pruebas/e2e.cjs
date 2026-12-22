@@ -10,6 +10,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
 
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--no-proxy-server'] });
+  // Los aparatos de la prueba están en español (la app sale en el idioma del aparato; el inglés, en mejoras.cjs).
+  const contexto = browser.newContext.bind(browser);
+  browser.newContext = (opts) => contexto({ locale: 'es-ES', ...opts });
   const errors = [];
   // opts.serviceWorkers = 'block' cuando la prueba cambia peticiones con page.route: Playwright
   // no ve las que pasan por el service worker de la app instalable.
@@ -198,8 +201,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const letraAntes = await letraRaiz();
   await aj.click('header >> text=Ajustes');
   await aj.waitForSelector('dialog.ajustes');
-  check('ajustes: se abren desde el inicio con letra, voz, subtítulos y qué hacer al abrir',
-    (await aj.locator('dialog.ajustes select').count()) === 4);
+  check('ajustes: se abren desde el inicio con letra, idioma, voz, subtítulos y qué hacer al abrir',
+    (await aj.locator('dialog.ajustes select').count()) === 5);
   await aj.selectOption('dialog.ajustes select[name=letra]', '2');
   await aj.selectOption('dialog.ajustes select[name=voz]', 'en');
   await aj.selectOption('dialog.ajustes select[name=subtitulos]', 'es');
@@ -1373,12 +1376,11 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await tele.waitForSelector('.acceso .error', { timeout: 5000 }).then(() => true, () => false)
     && (await tele.locator('.home-tile').count()) === 0);
   await entrarApp('Prueba', 'clave-de-prueba');
-  await tele.waitForSelector('.home-tile');
+  await tele.waitForSelector('.bienvenida');
   await tele.reload();
   check('app Fire TV: con la contraseña buena entra y el aparato lo recuerda',
-    await tele.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false)
+    await tele.waitForSelector('.bienvenida', { timeout: 5000 }).then(() => true, () => false)
     && (await tele.locator('.acceso').count()) === 0);
-  await tele.waitForSelector('.home-tile');
   check('app Fire TV: si hay una versión nueva lo avisa en el inicio',
     /versión nueva de la app \(1\.99\)/.test(await tele.textContent('.update-note')));
   await tele.click('.update-note button');
@@ -1391,12 +1393,11 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     await tele.waitForSelector('.update-note button >> text=Reintentar', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: la de Downloader no enseña nada de Premium', (await tele.locator('.premium-btn').count()) === 0);
   check('app Fire TV: abre en el inicio y en modo tele', await tele.evaluate(() => document.documentElement.classList.contains('tv')));
-  await tele.click('.home-tile >> text=TV en directo');
-  check('app Fire TV: sin proveedor guardado, explica cómo añadirlo',
-    await tele.waitForSelector('text=/no hay proveedor configurado/', { timeout: 5000 }).then(() => true, () => false));
-  await tele.click('header >> text=← Inicio');
-  await tele.click('.home-tile >> text=Enlace');
-  check('app Fire TV: Enlace enseña directamente los datos del proveedor, sin contraseña de administrador',
+  check('app Fire TV: sin proveedor guardado, explica cómo añadirlo y con OK se empieza',
+    /Añade tu lista para empezar/.test(await tele.textContent('.bienvenida')) && (await tele.locator('.home-tile').count()) === 0);
+  await tele.focus('.bienvenida-boton');
+  await tele.keyboard.press('Enter');
+  check('app Fire TV: «Añadir tu lista» enseña directamente los datos del proveedor, sin contraseña de administrador',
     await tele.waitForSelector('dialog input[name=host]', { timeout: 5000 }).then(() => true, () => false)
     && (await tele.locator('dialog input[name=password], .enlace-login').count()) === 0);
   await tele.fill('dialog input[name=host]', 'http://127.0.0.1:4010');
@@ -1409,9 +1410,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tele.fill('dialog input[name=pass]', 'p');
   await tele.click('dialog button[type=submit]');
   check('app Fire TV: guarda el proveedor en el propio aparato tras comprobarlo',
-    await tele.waitForSelector('dialog .notice >> text=/Guardado/', { timeout: 10000 }).then(() => true, () => false)
+    await tele.waitForSelector('.home-tile', { timeout: 10000 }).then(() => true, () => false)
+    && (await tele.locator('dialog[open]').count()) === 0
     && JSON.parse(await tele.evaluate(() => localStorage.getItem('iptv.fuente'))).user === 'u');
-  await tele.click('dialog >> text=Cerrar');
   await tele.click('.home-tile >> text=TV en directo');
   await tele.waitForSelector('.channels li');
   check('app Fire TV: carga los canales directamente del proveedor', (await tele.locator('.channels li').count()) === 3);
@@ -1705,10 +1706,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await appPlay.route('**/nativo/get?**', descargaNativa);
   await appPlay.goto(M3U);
   check('app de Google Play: abre directamente en el inicio, sin usuario ni contraseña ni botón «Salir»',
-    await appPlay.waitForSelector('.home-tile', { timeout: 5000 }).then(() => true, () => false)
+    await appPlay.waitForSelector('.bienvenida', { timeout: 5000 }).then(() => true, () => false)
     && (await appPlay.locator('.acceso').count()) === 0
     && (await appPlay.locator('header button >> text=/^Salir$/').count()) === 0);
-  await appPlay.click('.home-tile >> text=Enlace');
+  await appPlay.click('.bienvenida-boton');
   check('app de Google Play: al poner el enlace avisa de que la app no incluye canales',
     await appPlay.waitForSelector('dialog .sin-contenido', { timeout: 5000 })
       .then(async (e) => /no incluye canales/.test(await e.textContent()), () => false));

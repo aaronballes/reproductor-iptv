@@ -86,7 +86,7 @@ final class Compartir {
             if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i);
             else app.startService(i);
         } catch (RuntimeException e) {
-            ServicioCompartir.error = "Android no ha dejado encenderlo. Abre la app y vuelve a intentarlo.";
+            ServicioCompartir.error = Textos.t("Android no ha dejado encenderlo. Abre la app y vuelve a intentarlo.");
         }
     }
 

@@ -126,7 +126,7 @@ final class Enviar {
         Context tema = new ContextThemeWrapper(act, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar);
         MediaRouteChooserDialog elegir = new MediaRouteChooserDialog(tema);
         elegir.setRouteSelector(selector);
-        elegir.setTitle("¿A qué tele lo envías?");
+        elegir.setTitle(Textos.t("¿A qué tele lo envías?"));
         elegir.show();
     }
 

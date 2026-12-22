@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Category, type Channel, type Programme } from './api';
+import { api, type Category, type Channel, type Media, type Programme } from './api';
+import { BotonesPrograma, diaDe, seGuarda } from './Avisos';
+import { hayAviso, useAvisos } from './avisos';
 import { Clock, Logo, Marca } from './comun';
 import { hhmm } from './Guide';
 import { t } from './i18n';
@@ -12,12 +14,6 @@ const FILAS = 40;
 const horasVisibles = () => (window.innerWidth < 640 ? 1.5 : 3);
 const enPunto = (ms: number) => Math.floor(ms / MEDIA_HORA) * MEDIA_HORA;
 
-const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-const diaDe = (ms: number) => {
-  const d = new Date(ms);
-  return d.getDate() === new Date().getDate() ? t('Hoy') : t(DIAS[d.getDay()]);
-};
-
 interface Elegido {
   ch: Channel;
   p: Programme;
@@ -25,9 +21,11 @@ interface Elegido {
 
 /**
  * Guía de todos los canales a la vez: una fila por canal y el tiempo hacia la derecha. OK en lo que
- * echan ahora pone el canal; en lo de después enseña de qué va.
+ * echan ahora pone el canal; en lo de después enseña de qué va y deja
+ * poner un aviso. Si el proveedor guarda lo ya emitido, se puede ir hacia atrás y verlo.
  */
-export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Channel) => void; onClose: () => void }) {
+export function Parrilla({ tv, onVer, onVerMedia, onClose }: { tv: boolean; onVer: (ch: Channel) => void; onVerMedia: (m: Media) => void; onClose: () => void }) {
+  useAvisos();
   const [horas] = useState(horasVisibles);
   const [now, setNow] = useState(Date.now);
   const [desde, setDesde] = useState(() => enPunto(Date.now()));
@@ -44,6 +42,9 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
   const parental = useParental();
   const vuelta = useRef(0);
   const hasta = desde + horas * 3_600_000;
+  // Hasta dónde se puede ir hacia atrás: lo que guarde el canal que más.
+  const dias = canales.reduce((n, ch) => Math.max(n, ch.archivo || 0), 0);
+  const tope = useCallback(() => enPunto(Date.now() - dias * 86_400_000), [dias]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -64,7 +65,8 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
           setTotal(r.total);
           setCanales((antes) => (offset ? antes.concat(r.items) : r.items));
           if (!r.items.length) return setEstado('lista');
-          return api.epg(r.items.map((ch) => ch.id), 50).then((g) => {
+          const atras = r.items.reduce((m, ch) => Math.max(m, ch.archivo || 0), 0);
+          return api.epg(r.items.map((ch) => ch.id), atras ? 500 : 50, atras ? Date.now() - atras * 86_400_000 : 0).then((g) => {
             if (n !== vuelta.current) return;
             setGuia((antes) => ({ ...antes, ...g.guide }));
             setEstado(g.available ? 'lista' : 'sin-guia');
@@ -90,8 +92,8 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
   }, [canales, estado]);
 
   const mover = useCallback(
-    (paso: number) => setDesde((d) => Math.max(enPunto(Date.now()), d + paso * horas * 3_600_000)),
-    [horas],
+    (paso: number) => setDesde((d) => Math.max(tope(), d + paso * horas * 3_600_000)),
+    [horas, tope],
   );
   // Al pasar de página con el mando, el foco se queda en la misma fila.
   const fila = useRef<{ id: string; fin: boolean } | null>(null);
@@ -121,7 +123,7 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
       const enCanal = Boolean(activo && activo.classList.contains('pa-canal'));
       // En la primera columna, ◀ vuelve a las horas de antes; en la última, ▶ enseña las siguientes.
       if (li && dir === 'left' && enCanal) {
-        if (desde > enPunto(Date.now())) {
+        if (desde > tope()) {
           fila.current = { id: li.getAttribute('data-id') || '', fin: true };
           mover(-1);
         }
@@ -134,7 +136,7 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, desde, mover]);
+  }, [onClose, desde, mover, tope]);
 
   const marcas: number[] = [];
   for (let h = desde; h < hasta; h += MEDIA_HORA) marcas.push(h);
@@ -171,7 +173,7 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
           ))}
         </select>
         <span className="pa-dia">{diaDe(desde)}</span>
-        <button className="ghost pa-antes" disabled={desde <= enPunto(now)} onClick={() => mover(-1)}>
+        <button className="ghost pa-antes" disabled={desde <= tope()} onClick={() => mover(-1)}>
           {t('◀ Antes')}
         </button>
         <button className="ghost pa-despues" onClick={() => mover(1)}>
@@ -204,7 +206,7 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
           </div>
           <ul>
             {canales.map((ch) => {
-              const progs = (guia[ch.id] || []).filter((p) => p.stop > desde && p.start < hasta && p.stop > now);
+              const progs = (guia[ch.id] || []).filter((p) => p.stop > desde && p.start < hasta && (p.stop > now || seGuarda(ch.archivo, p)));
               return (
                 <li key={ch.id} className="pa-fila" data-id={ch.id}>
                   <button className="pa-canal" title={t('Ver {name}', { name: ch.name })} onFocus={() => setFoco(null)} onClick={() => onVer(ch)}>
@@ -213,15 +215,16 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
                   </button>
                   <div className="pa-pista">
                     {progs.map((p) => {
-                      const ahora = p.start <= now;
+                      const ahora = p.start <= now && p.stop > now;
                       return (
                         <button
                           key={p.start}
-                          className={ahora ? 'pa-prog ahora' : 'pa-prog'}
+                          className={`pa-prog${ahora ? ' ahora' : ''}${p.stop <= now ? ' emitido' : ''}`}
                           style={{ left: `${pct(p.start)}%`, width: `${pct(p.stop) - pct(p.start)}%` }}
                           onFocus={() => setFoco({ ch, p })}
                           onClick={() => (ahora ? onVer(ch) : setDetalle({ ch, p }))}
                         >
+                          {p.start > now && hayAviso(ch.id, p.start) ? '🔔 ' : ''}
                           {p.title}
                         </button>
                       );
@@ -240,12 +243,12 @@ export function Parrilla({ tv, onVer, onClose }: { tv: boolean; onVer: (ch: Chan
           )}
         </div>
       )}
-      {detalle && <Detalle {...detalle} onVer={onVer} onClose={() => setDetalle(null)} />}
+      {detalle && <Detalle {...detalle} onVer={onVer} onVerMedia={onVerMedia} onClose={() => setDetalle(null)} />}
     </div>
   );
 }
 
-function Detalle({ ch, p, onVer, onClose }: Elegido & { onVer: (ch: Channel) => void; onClose: () => void }) {
+function Detalle({ ch, p, onVer, onVerMedia, onClose }: Elegido & { onVer: (ch: Channel) => void; onVerMedia: (m: Media) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // El foco vuelve a donde estaba al cerrar.
   const antes = useRef(document.activeElement as HTMLElement | null);
@@ -266,7 +269,8 @@ function Detalle({ ch, p, onVer, onClose }: Elegido & { onVer: (ch: Channel) => 
         {diaDe(p.start)} · {hhmm(p.start)}–{hhmm(p.stop)} · {ch.name}
       </p>
       {p.desc && <p>{p.desc}</p>}
-      <button className="pa-ver" onClick={() => onVer(ch)}>
+      <BotonesPrograma ch={ch} p={p} dias={ch.archivo} onVerMedia={onVerMedia} />
+      <button className="ghost pa-ver" onClick={() => onVer(ch)}>
         {t('Ver el canal ahora')}
       </button>
       <button className="ghost close" onClick={() => dialog.current?.close()}>

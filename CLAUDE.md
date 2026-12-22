@@ -41,7 +41,7 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
    (`onRequest` de `index.ts`); cualquier ruta que cambie datos del proveedor o cuentas debe ir
    bajo esos prefijos. Las URLs del proveedor siguen sin salir del servidor.
 4. **Un cambio no está hecho hasta que `npm test` pasa.** Si añades una función visible,
-   añade su comprobación en `pruebas/e2e.cjs`.
+   añade su comprobación en `pruebas/e2e.cjs` o en `pruebas/mejoras.cjs` (van a la vez, cada una con su proveedor falso).
 5. Interfaz, mensajes de error, comentarios y commits en **español**. Los mensajes que ve el
    usuario dicen qué ha pasado y qué puede hacer, sin jerga técnica.
 6. **Tiene que funcionar en teles antiguas** (Chrome 53). En `styles.css` no se usa grid,

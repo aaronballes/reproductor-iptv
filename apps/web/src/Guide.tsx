@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, Unauthorized, type Programme } from './api';
+import { api, Unauthorized, type Media, type Programme } from './api';
+import { BotonesPrograma, diaDe, seGuarda } from './Avisos';
 import { t } from './i18n';
 
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
@@ -23,10 +24,13 @@ export const progress = (p: Programme, now: number) =>
 /** Programación del canal que se está viendo. */
 export function Guide({
   channel,
+  onVerMedia,
   onClose,
   onExpired,
 }: {
-  channel: { id: string; name: string };
+  channel: Media;
+  /** Ver un programa ya emitido. */
+  onVerMedia: (m: Media) => void;
   onClose: () => void;
   onExpired: () => void;
 }) {
@@ -34,11 +38,19 @@ export function Guide({
   const [list, setList] = useState<Programme[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<number | null>(null);
+  // Días que guarda el proveedor lo ya emitido de este canal (0: nada) y si se está viendo esa lista.
+  const [dias, setDias] = useState(0);
+  const [pasados, setPasados] = useState(false);
 
   useEffect(() => {
     dialog.current?.showModal();
     api
-      .epg([channel.id], 30)
+      .channels({ section: 'live', ids: [channel.id], limit: 1 })
+      .then(({ items: [ch] }) => {
+        const n = (ch && ch.archivo) || 0;
+        setDias(n);
+        return api.epg([channel.id], 500, n ? Date.now() - n * 86_400_000 : 0);
+      })
       .then((r) => setList(r.guide[channel.id] ?? []))
       .catch((err) => {
         if (err instanceof Unauthorized) onExpired();
@@ -48,6 +60,9 @@ export function Guide({
   }, []);
 
   const now = Date.now();
+  // Lo que se está emitiendo y lo siguiente o, al revés (lo último primero), lo que ya ha terminado.
+  const vistos = (list || []).filter((p) => p.stop <= now && seGuarda(dias, p)).reverse();
+  const filas = pasados ? vistos : (list || []).filter((p) => p.stop > now).slice(0, 30);
   return (
     <dialog ref={dialog} className="users guide" onClose={onClose}>
       <h2>{t('Guía · {name}', { name: channel.name })}</h2>
@@ -56,23 +71,36 @@ export function Guide({
         <p className="empty">{t('Este canal no tiene guía de programación.')}</p>
       )}
       {error && <p className="error">{error}</p>}
-      {list && list.length > 0 && (
+      {vistos.length > 0 && (
+        <button
+          className="guide-pasados"
+          onClick={() => {
+            setPasados(!pasados);
+            setOpen(null);
+          }}
+        >
+          {pasados ? t('Lo de ahora y lo siguiente') : t('↺ Ver lo ya emitido')}
+        </button>
+      )}
+      {filas.length > 0 && (
         <ul>
-          {list.map((p) => (
+          {filas.map((p) => (
             <li key={p.start}>
               <button
-                className={`prog-row${p.start <= now ? ' live' : ''}${open === p.start ? ' open' : ''}`}
+                className={`prog-row${p.start <= now && !pasados ? ' live' : ''}${open === p.start ? ' open' : ''}`}
                 onClick={() => setOpen(open === p.start ? null : p.start)}
               >
                 <span className="time">
+                  {pasados && `${diaDe(p.start)} · `}
                   {hhmm(p.start)}–{hhmm(p.stop)}
                 </span>
                 <span className="title">
-                  {p.start <= now && <em>{t('Ahora · ')}</em>}
+                  {p.start <= now && !pasados && <em>{t('Ahora · ')}</em>}
                   {p.title}
                 </span>
                 {p.desc && <span className="desc">{p.desc}</span>}
               </button>
+              {open === p.start && <BotonesPrograma ch={channel} p={p} dias={dias} onVerMedia={onVerMedia} />}
             </li>
           ))}
         </ul>
