@@ -173,11 +173,6 @@ export function Home({
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
         </button>
-        {premium && !premium.comprado && (
-          <button className="ghost premium-btn" title={t('Qué da Premium y cuánto cuesta')} onClick={() => verPremium()}>
-            {activoPremium(premium) ? t('Premium: prueba, {n} d', { n: diasPrueba(premium) }) : t('Premium')}
-          </button>
-        )}
         {compartiendo && (
           <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => conPremium('tele') && setCompartirAbierto(true)}>
             {t('Compartir en la wifi')}
@@ -186,6 +181,11 @@ export function Home({
         <button className="ghost ajustes-btn" title={t('Tamaño de letra, voz, subtítulos y copia de seguridad')} onClick={onAjustes}>
           {t('Ajustes')}
         </button>
+        {premium && !premium.comprado && (
+          <button className="ghost premium-btn" title={t('Qué da Premium y cuánto cuesta')} onClick={() => verPremium()}>
+            {activoPremium(premium) ? t('Premium: prueba, {n} d', { n: diasPrueba(premium) }) : t('Premium')}
+          </button>
+        )}
         {canInstall && (
           <button className="ghost" title={t('Instalar en este aparato como una aplicación más')} onClick={install}>
             {t('Instalar app')}
