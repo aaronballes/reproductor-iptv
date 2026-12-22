@@ -67,6 +67,33 @@ const si = (promesa) => promesa.then(() => true, () => false);
   await fetch(`${PROVEEDOR}/crecida?si=0`);
   await fetch(`${APP}/api/refresh`, { method: 'POST' });
 
+  // Los proveedores ponen nombres largos: tienen que leerse enteros en cualquier pantalla.
+  const LARGOS = ['ES | PELÍCULAS ESTRENO 4K', 'ES | SERIES NETFLIX ESPAÑA CASTELLANO Y LATINO HD', 'VOD_MULTI_SUBS_ACCION_AVENTURA_CIENCIA_FICCION', 'Cine'];
+  const largos = (page) => page.route('**/api/categories?section=movie', (r) =>
+    r.fulfill({ json: { total: 4, totals: { live: 3, movie: 4, series: 1 }, categories: LARGOS.map((name) => ({ name, count: 12345 })) } }));
+  const cortados = [];
+  for (const [donde, viewport, guardado] of [
+    ['móvil', { width: 360, height: 740 }, {}],
+    ['móvil viendo algo', { width: 360, height: 740 }, { 'iptv.current': media(uno) }],
+    ['ordenador viendo algo', { width: 1280, height: 720 }, { 'iptv.current': media(uno) }],
+    ['tele', { width: 960, height: 540 }, { 'iptv.tv': '1' }],
+  ]) {
+    const p = await abrir(APP, { viewport, guardado, antes: largos });
+    await p.click('.home-tile-movie');
+    await p.waitForSelector('.cats li >> nth=6');
+    const mal = await p.evaluate(() => [...document.querySelectorAll('.cats .name')]
+      .filter((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || n.clientWidth < 100).map((n) => n.textContent));
+    if (mal.length) cortados.push(`${donde}: ${mal.join(', ')}`);
+    if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/categorias-${donde.replace(/ /g, '-')}.png` });
+    if (donde === 'móvil') {
+      const x = await p.evaluate(() => [...document.querySelectorAll('.cats li')].map((l) => l.getBoundingClientRect().left));
+      if (new Set(x).size > 1) cortados.push('móvil: salen en más de una columna');
+    }
+    await p.context().close();
+  }
+  check('categorías: los nombres largos se leen enteros en el móvil, el ordenador y la tele', !cortados.length);
+  if (cortados.length) console.log(cortados.join('\n'));
+
   // ---- «TV en directo» empieza en el último canal ----
   const vuelve = await abrir(APP, { guardado: { 'iptv.recientes': [media(peli), media(dos), media(uno)], 'iptv.current': media(peli) } });
   await vuelve.click('.home-tile-live');

@@ -1088,7 +1088,6 @@ html:not(.tv) .carteles .fav.on { color: #ffd166; }
   html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { height: 42vw; }
   html:not(.tv) .carteles .cartel-img .nologo,
   html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { line-height: 42vw; }
-  html:not(.tv) .app.anchas .cats li { width: 50%; }
   html:not(.tv) .series-head select.orden { width: 9.5rem; padding: 0.5rem; }
   html:not(.tv) .home-card.cartel { width: 7.6rem; padding: 0.25rem; }
   html:not(.tv) .home-card.cartel .cartel-img img,
@@ -1189,25 +1188,25 @@ dialog.pin { width: 24rem; }
 dialog.users input[name^=pin] { font-size: 1.6rem; letter-spacing: 0.4em; text-align: center; }
 
 /* ---- Categorías de películas y series, con carátulas de lo que hay dentro ---- */
-.cats { display: flex; flex-wrap: wrap; align-content: flex-start; }
+/* Una debajo de otra; el nombre se lee siempre entero, en las líneas que haga falta. */
 .cats li,
-.app.anchas .cats li { width: 50%; padding: 0.3rem; }
-.app.anchas .cats li { width: 25%; }
+.app.anchas .cats li { width: 100%; padding: 0.2rem 0; }
 .cats .channel,
-.app.anchas .cats .channel { flex-wrap: wrap; width: 100%; min-height: 0; padding: 0.4rem 0.4rem 0.6rem; border-radius: 0.7rem; background: var(--panel); }
-.cats .channel .name { min-width: 0; margin-top: 0.5rem; padding-left: 0.3rem; }
-.cats .count { margin: 0.5rem 0.3rem 0 0.5rem; }
-.cat-img { display: flex; flex: none; width: 100%; height: 6rem; overflow: hidden; border-radius: 0.45rem; background: linear-gradient(135deg, #5a3a28, #2f1d13); }
+.app.anchas .cats .channel { width: 100%; min-height: 0; padding: 0.4rem; border-radius: 0.7rem; background: var(--panel); }
+.cats .channel .name { min-width: 0; padding: 0 0.3rem 0 0.8rem; line-height: 1.3; white-space: normal; overflow: visible; word-wrap: break-word; }
+.cats .count { margin: 0 0.4rem 0 0.5rem; }
+.cat-img { display: flex; flex: none; width: 6.6rem; height: 3.6rem; overflow: hidden; border-radius: 0.45rem; background: linear-gradient(135deg, #5a3a28, #2f1d13); }
 .cat-img img { display: block; flex: 1 1 0; width: 0; min-width: 0; height: 100%; margin: 0; border-radius: 0; object-fit: cover; background: none; }
 .cat-img img + img { border-left: 2px solid var(--panel); }
-.cat-img[data-i]::before { content: attr(data-i); width: 100%; color: #ffb38f; font-size: 2.2rem; font-weight: 700; line-height: 6rem; text-align: center; }
-.app.anchas .cat-img { height: 8.4rem; }
-.app.anchas .cat-img[data-i]::before { line-height: 8.4rem; }
-@media (max-width: 40rem) {
-  html:not(.tv) .cat-img,
-  html:not(.tv) .app.anchas .cat-img { height: 22vw; }
-  html:not(.tv) .cat-img[data-i]::before,
-  html:not(.tv) .app.anchas .cat-img[data-i]::before { line-height: 22vw; }
+.cat-img[data-i]::before { content: attr(data-i); width: 100%; color: #ffb38f; font-size: 1.5rem; font-weight: 700; line-height: 3.6rem; text-align: center; }
+/* A pantalla completa en la tele o el ordenador, en tarjetas. */
+@media (min-width: 40.01rem) {
+  .app.anchas .cats li { display: flex; align-items: stretch; width: 33.33%; padding: 0.3rem; }
+  .app.anchas .cats .channel { flex-wrap: wrap; align-content: flex-start; align-items: flex-start; padding: 0.4rem 0.4rem 0.6rem; }
+  .app.anchas .cats .channel .name { margin-top: 0.5rem; padding: 0 0 0 0.3rem; font-size: 1.1rem; }
+  .app.anchas .cats .count { margin: 0.5rem 0.3rem 0 0.5rem; }
+  .app.anchas .cat-img { width: 100%; height: 7.6rem; }
+  .app.anchas .cat-img[data-i]::before { font-size: 2.2rem; line-height: 7.6rem; }
 }
 
 /* ---- Primera vez: todavía no hay lista ---- */
