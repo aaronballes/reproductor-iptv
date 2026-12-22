@@ -1142,13 +1142,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   idioma.on('request', (r) => { const m = /\/multiaudio\/p(en|es)\.m3u8/.exec(r.url()); if (m) pistas.push(m[1]); });
   await idioma.route(`${M3U}/api/stream/**`, async (route) => {
     const res = await route.fetch({ url: `${PROVEEDOR}/multiaudio/master.m3u8` });
-    const body = (await res.text()).replace(/URI="/g, 'URI="/multiaudio/').replace(/^p0\.m3u8$/m, '/multiaudio/p0.m3u8');
+    const body = (await res.text()).replace(/URI="/g, 'URI="/multiaudio/').replace(/^p0\.m3u8$/m, '/multiaudio/p0.m3u8')
+      // Con unos subtítulos que el canal marca «por defecto»: no se han pedido, así que no deben salir.
+      .replace(/^#EXT-X-STREAM-INF:/m, '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="/multiaudio/subs.m3u8"\n#EXT-X-STREAM-INF:SUBTITLES="subs",');
     await route.fulfill({ response: res, body });
   });
   await idioma.route(`${M3U}/multiaudio/**`, async (route) =>
     route.fulfill({ response: await route.fetch({ url: route.request().url().replace(M3U, PROVEEDOR) }) }));
+  await idioma.route(`${M3U}/multiaudio/subs.*`, (route) =>
+    route.fulfill(route.request().url().endsWith('.vtt')
+      ? { contentType: 'text/vtt', body: 'WEBVTT\n\n00:00:00.000 --> 00:00:30.000\nNo pedido\n' }
+      : { contentType: 'application/vnd.apple.mpegurl', body: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:30\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:30,\n/multiaudio/subs.vtt\n#EXT-X-ENDLIST\n' }));
   await idioma.click('text=Canal HLS');
   check('voces: si un canal trae audio en varios idiomas, se escoge el español', (await plays(idioma)) && pistas.includes('es'));
+  await idioma.waitForTimeout(1000);
+  const textos = await idioma.evaluate(() => Array.from(document.querySelector('video').textTracks).map((x) => x.mode));
+  check('subtítulos: sin haberlos elegido, no salen los que el vídeo marca «por defecto»', textos.length > 0 && !textos.includes('showing'));
   const vozDirecto = await idioma.waitForSelector('.vod-opts select.voice', { timeout: 5000 }).then(() => true, () => false);
   pistas.length = 0;
   if (vozDirecto) await idioma.selectOption('.vod-opts select.voice', { index: 0 });

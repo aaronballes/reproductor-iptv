@@ -565,6 +565,23 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       propias.current = preferNativeAudio(video);
       setTick((x) => x + 1);
     };
+    // Sin subtítulos: algunos navegadores (Safari, los de las teles) ponen solos los que trae el
+    // vídeo. Se apagan al aparecer; si luego se encienden a mano en el propio vídeo, se respetan.
+    const listaTextos = getSubLang() ? undefined : video.textTracks;
+    const apagarTextos = () => {
+      if (!listaTextos) return;
+      for (let i = 0; i < listaTextos.length; i++) {
+        const tr = listaTextos[i];
+        if (tr !== subTrack.current && tr.mode === 'showing') tr.mode = 'disabled';
+      }
+    };
+    const apagarTexto = (e: Event) => {
+      const tr = (e as TrackEvent).track as TextTrack | null;
+      if (tr && tr !== subTrack.current && tr.mode === 'showing') tr.mode = 'disabled';
+    };
+    video.addEventListener('loadedmetadata', apagarTextos);
+    video.addEventListener('playing', apagarTextos, { once: true });
+    if (listaTextos && typeof listaTextos.addEventListener === 'function') listaTextos.addEventListener('addtrack', apagarTexto);
     const start = () => {
       const src = srcNow();
       const useHls = hlsNow();
@@ -615,6 +632,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
               : null;
           setTick((n) => n + 1);
         });
+        // Sin subtítulos: hls.js pondría los que el canal marca «por defecto».
+        if (!getSubLang()) {
+          hls.on(Hls.Events.MANIFEST_LOADED, () => {
+            hls.subtitleTrack = -1;
+          });
+        }
         hls.loadSource(src);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
@@ -657,6 +680,9 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       window.clearInterval(watchdog);
       window.clearTimeout(timer);
       window.clearTimeout(subTimer);
+      video.removeEventListener('loadedmetadata', apagarTextos);
+      video.removeEventListener('playing', apagarTextos);
+      if (listaTextos && typeof listaTextos.removeEventListener === 'function') listaTextos.removeEventListener('addtrack', apagarTexto);
       cleanup();
       video.removeAttribute('src');
       video.load();

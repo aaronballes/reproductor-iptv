@@ -292,8 +292,12 @@ public class PlayerActivity extends Activity {
         subsPedidos = subtitulos;
         TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
                 .setPreferredAudioLanguage(voz);
-        if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
-        else if (!subtitulos.isEmpty()) pistas.setPreferredTextLanguage(subtitulos);
+        // Sin subtítulos hay que apagarlos: si no se pide ninguno, ExoPlayer pone los que el archivo
+        // marca «por defecto» (en MKV, todos los que no digan lo contrario).
+        if (subtitulos.isEmpty()) pistas.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+        else if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
+        // Con un idioma elegido, tampoco valen los de otro idioma por venir marcados así.
+        else pistas.setPreferredTextLanguage(subtitulos).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
         player.setTrackSelectionParameters(pistas.build());
         player.addListener(new Oyente());
         view.setPlayer(tactil && live && items.size() > 1 ? new ConCanales(player) : player);
@@ -342,6 +346,10 @@ public class PlayerActivity extends Activity {
             PlayerControlView controles = view.findViewById(androidx.media3.ui.R.id.exo_controller);
             if (controles != null) controles.setAnimationEnabled(false);
         }
+        // El botón de subtítulos abre nuestra lista: lo que se elige en la de ExoPlayer no se recordaba
+        // y al siguiente vídeo volvían a salir.
+        View subsBtn = view.findViewById(androidx.media3.ui.R.id.exo_subtitle);
+        if (subsBtn != null) subsBtn.setOnClickListener(v -> elegirIdioma());
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
         rotulo = new TextView(this);
@@ -1047,10 +1055,10 @@ public class PlayerActivity extends Activity {
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(o);
                     if (corto.isEmpty() || "und".equals(corto)) {
-                        b.setSelectUndeterminedTextLanguage(true);
+                        b.setSelectUndeterminedTextLanguage(true).setIgnoredTextSelectionFlags(0);
                         subsElegidos = "sí";
                     } else {
-                        b.setPreferredTextLanguage(corto);
+                        b.setPreferredTextLanguage(corto).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
                         subsElegidos = corto;
                     }
                     player.setTrackSelectionParameters(b.build());
