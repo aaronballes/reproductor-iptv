@@ -96,6 +96,8 @@ export interface Inicio {
   play?: Media;
   /** Abrir los capítulos de esta serie (y, si hay play, ese capítulo). */
   serie?: SerieRef;
+  /** Volver a abrirlo aunque ya se esté viendo (ha cambiado el idioma). */
+  denuevo?: boolean;
   /** Enseñar la ficha de esta película o serie. */
   ficha?: Channel;
 }
@@ -318,13 +320,14 @@ export function App() {
   const listaParaVer = dentro && alDia && session !== undefined && perfil !== null && Boolean(nombreDe(perfil));
   useTeleEscucha(tv && listaParaVer, (o) => {
     setDormido(false);
-    // Idioma elegido en la ficha del móvil: se guarda aquí antes de abrir el vídeo.
+    // Idioma elegido en el móvil: se guarda aquí antes de abrir el vídeo.
+    const denuevo = (o.voz !== undefined && o.voz !== getVoice()) || (o.subtitulos !== undefined && o.subtitulos !== getSubLang());
     if (o.voz) setVoice(o.voz);
     if (o.subtitulos !== undefined) setSubLang(o.subtitulos);
     // Lo que hubiera abierto encima taparía el vídeo.
     setShowEnlace(false);
     setShowAjustes(false);
-    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: inicioDeMedia(o.media) }));
+    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: { ...inicioDeMedia(o.media), denuevo } }));
     setScreen('main');
   });
 
@@ -875,9 +878,6 @@ function Main({
   const filaTele = conTele && (teles.length > 0 || compartida || Boolean(compartiendo && compartiendo.pedido));
   const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
   const mandado = useRef('');
-  // Idioma que se ha tocado en la ficha abierta: va con lo que se mande a la tele desde ella.
-  const idiomaFicha = useRef<{ voz: string; subtitulos: string } | null>(null);
-  const idiomaTele = useRef<{ voz: string; subtitulos: string } | null>(null);
   const verEnTele = (id: string, que: ParaTele = {}) => {
     if (!conPremium('tele')) return;
     const tele = teles.find((x) => x.id === id);
@@ -906,10 +906,8 @@ function Main({
     const k = destino.id + current.id + current.src;
     if (mandado.current === k) return;
     mandado.current = k;
-    const idioma = idiomaTele.current;
-    idiomaTele.current = null;
     setAvisoTele('');
-    mandar(destino.id, current, idioma).catch((e: Error) => {
+    mandar(destino.id, current).catch((e: Error) => {
       // Al volver a tocarlo se intenta otra vez.
       mandado.current = '';
       setAvisoTele(e.message);
@@ -920,9 +918,6 @@ function Main({
   const verFicha = (f: Channel, desdeElPrincipio: boolean, tele?: string) => {
     if (tele && !conPremium('tele')) return;
     setFicha(null);
-    // Con la tele elegida, el idioma de la ficha viaja con la orden (la tele lo apunta como suyo).
-    if (destino || tele) idiomaTele.current = idiomaFicha.current;
-    idiomaFicha.current = null;
     // Serie: se abren sus capítulos (con la tele elegida, el capítulo que se toque va allí).
     if (f.section === 'series' && !tele) {
       openSeries(f);
@@ -1011,7 +1006,7 @@ function Main({
     const list = Array.isArray(recientes) ? recientes : [];
     return list.filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && m.id !== current.id && deEstaLista(m.id))[0] || null;
   }, [current, recientes]);
-  const play = (m: Media) => {
+  const play = (m: Media, denuevo = false) => {
     probados.current.clear();
     setCambio('');
     // Mandando a otra tele: aquí solo se apunta (se manda al cambiar lo que se ve).
@@ -1021,11 +1016,11 @@ function Main({
       return;
     }
     // Lo que ya se está viendo (en el mini reproductor, por ejemplo) no se vuelve a abrir.
-    if (!nativo && current && current.id === m.id && current.src === m.src) {
+    if (!nativo && !denuevo && current && current.id === m.id && current.src === m.src) {
       if (tv) setWatching(true);
       return;
     }
-    setCurrent(m);
+    setCurrent(denuevo ? { ...m } : m);
     if (tv || nativo) setWatching(true);
   };
 
@@ -1161,13 +1156,13 @@ function Main({
   useEffect(() => {
     if (!pendiente || !listo) return;
     setPendiente(null);
-    const { play: m, serie, ficha: f } = pendiente;
+    const { play: m, serie, ficha: f, denuevo } = pendiente;
     if (f) {
       setFicha(f);
       return;
     }
     if (!serie) {
-      if (m) play(m);
+      if (m) play(m, denuevo);
       return;
     }
     api
@@ -1176,7 +1171,7 @@ function Main({
         const pedido = m ? r.episodes.find((ep) => m.id === `${serie.id}/${ep.id}`) : undefined;
         const first = pedido ?? r.episodes[0];
         setOpen({ series: serie, episodes: r.episodes, season: first ? first.season : 1 });
-        if (m && pedido) play(m);
+        if (m && pedido) play(m, denuevo);
       })
       .catch(guard);
     // Cuando hay algo pedido y ya ha llegado la lista.
@@ -2199,15 +2194,9 @@ function Main({
           onFav={() => toggleFav(ficha.id)}
           despues={despues.includes(ficha.id)}
           onDespues={() => toggleDespues(ficha.id)}
-          onClose={() => {
-            idiomaFicha.current = null;
-            setFicha(null);
-          }}
+          onClose={() => setFicha(null)}
           onVer={(desdeElPrincipio) => verFicha(ficha, desdeElPrincipio)}
           audioSrc={ficha.section === 'movie' ? channelMedia(ficha).src : undefined}
-          onIdioma={(voz, subtitulos) => {
-            idiomaFicha.current = { voz, subtitulos };
-          }}
         >
           {/* «Ver en la tele» también desde la ficha: se elige la tele y se pone allí. */}
           {conTele && !destino && teles.length === 0 && (
@@ -2216,8 +2205,6 @@ function Main({
               title={t('Elegir aquí y que lo ponga la tele')}
               onClick={() => {
                 if (!conPremium('tele')) return;
-                idiomaTele.current = idiomaFicha.current;
-                idiomaFicha.current = null;
                 setFicha(null);
                 pedirTele(ficha.section === 'series' ? { serie: ficha } : { media: channelMedia(ficha) });
               }}
@@ -2239,10 +2226,7 @@ function Main({
           teles={teles.map((x) => ({ id: x.id, nombre: nombreTeleDe(x, teles) }))}
           compartida={compartida}
           onTele={(id) => verEnTele(id, paraTele)}
-          onClose={() => {
-            idiomaTele.current = null;
-            setParaTele(null);
-          }}
+          onClose={() => setParaTele(null)}
         />
       )}
       {showGuide && liveCurrent && (

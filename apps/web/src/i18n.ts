@@ -67,6 +67,9 @@ export function t(text: string, vars?: Record<string, string | number>): string 
 // ---- Voz (idioma del audio) de películas, series y canales ----
 
 // Cómo marcan los proveedores cada idioma en las pistas de audio (código o nombre).
+// El español latino va aparte (es-419, como en los códigos de idioma): «es» es el castellano y
+// también el español del que no se sabe cuál es.
+const LATINO = 'es-419';
 const VOICES: { id: string; name: string; re: RegExp }[] = [
   { id: 'es', name: 'Español', re: /^(es|spa|esp)\b|spanish|español|espanol|castellano|latino/i },
   { id: 'en', name: 'Inglés', re: /^(en|eng)\b|english|inglés|ingles/i },
@@ -79,7 +82,28 @@ const VOICES: { id: string; name: string; re: RegExp }[] = [
 ];
 
 /** Idiomas que se pueden elegir como voz o subtítulos preferidos (en Ajustes). */
-export const IDIOMAS = VOICES.map(({ id, name }) => ({ id, name }));
+export const IDIOMAS = [
+  { id: 'es', name: 'Español castellano' },
+  { id: LATINO, name: 'Español latino' },
+].concat(VOICES.slice(1).map(({ id, name }) => ({ id, name })));
+
+// Las mismas reglas están en la app de Android (Idiomas.java): si cambian aquí, también allí.
+const ES_LATINO = /latino|latam|hispanoam|iberoam/i;
+const ES_LATINO_CODIGO = /^(es[-_](419|mx|ar|co|cl|pe|ve|us|la|pr|uy|ec|bo|cr|cu|do|gt|hn|ni|pa|py|sv)|lat|la|esla)$/i;
+// Esto solo cuenta si la pista es en español (o no dice en qué idioma está).
+const ES_LATINO_NOMBRE = /latin|\blat\b|m[eé]xi[ck]/i;
+const ES_CASTELLANO = /^es[-_]es$|castellano|castilian/i;
+const ES_CASTELLANO_NOMBRE = /\bcast?\b|spain|espa[ñn]a|europ/i;
+
+/** De una pista en español: 'latino', 'castellano' o '' si no lo dice. null si no es español. */
+function cualEspanol(code: string, name: string): 'latino' | 'castellano' | '' | null {
+  if (ES_LATINO_CODIGO.test(code) || ES_LATINO.test(name)) return 'latino';
+  if (ES_CASTELLANO.test(code) || ES_CASTELLANO.test(name)) return 'castellano';
+  const esp = VOICES[0].re.test(code) || ((!code || code === 'und') && (VOICES[0].re.test(name) || /^(lat|cas)\b/i.test(name)));
+  if (!esp) return null;
+  if (ES_LATINO_NOMBRE.test(name)) return 'latino';
+  return ES_CASTELLANO_NOMBRE.test(name) ? 'castellano' : '';
+}
 
 const VOICE_KEY = 'iptv.voz';
 
@@ -119,22 +143,44 @@ export function setSubLang(id: string) {
   }
 }
 
-/** Idioma de una pista ('es', 'en'…) por su código o su nombre, o su código tal cual si no se conoce. */
-export function voiceOf(code?: string, name?: string): string {
-  const v = VOICES.find((x) => x.re.test(code || '') || x.re.test(name || ''));
-  return v ? v.id : (code || '').toLowerCase();
+/** Idioma de una pista ('es', 'es-419', 'en'…) por su código o su nombre, o su código tal cual si no se conoce. */
+export function voiceOf(code = '', name = ''): string {
+  const esp = cualEspanol(code, name);
+  if (esp !== null) return esp === 'latino' ? LATINO : 'es';
+  const v = VOICES.find((x) => x.re.test(code)) || VOICES.find((x) => x.re.test(name));
+  return v ? v.id : code.toLowerCase();
 }
 
-/** Si una pista está en el idioma de voz preferido. */
-export const trackMatches = (code?: string, name?: string) => {
-  const want = getVoice();
-  return Boolean(want) && voiceOf(code, name) === want;
-};
+/** Castellano y latino son los dos español. */
+const familia = (id: string) => (id === LATINO ? 'es' : id);
+
+/**
+ * Pista que mejor va con un idioma, o -1 si no hay ninguna. Entre castellano y latino: primero la
+ * que dice ser la elegida, luego la que solo dice «español» y, si no hay otra, la del otro.
+ */
+export function mejorPista(pistas: { lang?: string; title?: string }[], idioma: string): number {
+  let mejor = -1;
+  let puntos = 0;
+  pistas.forEach(({ lang = '', title = '' }, i) => {
+    let p = 0;
+    if (familia(idioma) !== 'es') p = voiceOf(lang, title) === idioma ? 1 : 0;
+    else {
+      const esp = cualEspanol(lang, title);
+      if (esp !== null) p = esp === '' ? 2 : esp === (idioma === LATINO ? 'latino' : 'castellano') ? 3 : 1;
+    }
+    if (p > puntos) {
+      puntos = p;
+      mejor = i;
+    }
+  });
+  return mejor;
+}
 
 /** Nombre que se enseña de una pista: el que le puso el proveedor o el de su idioma. */
 export function voiceLabel(track: { index: number; lang: string; title: string }, fallback = 'Voz {n}'): string {
-  const v = VOICES.find((x) => x.re.test(track.lang) || x.re.test(track.title));
-  const name = v ? t(v.name) : '';
+  const esp = cualEspanol(track.lang, track.title);
+  const v = esp !== null ? VOICES[0] : VOICES.find((x) => x.re.test(track.lang)) || VOICES.find((x) => x.re.test(track.title));
+  const name = esp === 'latino' ? t('Español latino') : esp === 'castellano' ? t('Español castellano') : v ? t(v.name) : '';
   if (!track.title) return name || track.lang || t(fallback, { n: track.index + 1 });
   // "Castellano", "Latino"… dicen más que "Español"; "AC3 5.1" se añade al idioma.
   if (!v || v.re.test(track.title)) return track.title;

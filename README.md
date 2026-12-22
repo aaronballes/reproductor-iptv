@@ -212,7 +212,8 @@ el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor)
 y verlo aquí** vuelve a ver en el móvil.
 
 También se puede mandar algo directamente: con el botón **📺** de cada canal y de cada capítulo, o
-con **Ver en la tele** en la ficha de una película o serie. Si no hay ninguna tele abierta, explica
+con **Ver en la tele** en la ficha de una película o serie. La tele lo pone con la voz y los subtítulos
+elegidos en el móvil. Si no hay ninguna tele abierta, explica
 cómo abrirla (dirección y PIN) y, en cuanto entra, lo elegido se pone solo. El navegador de la tele
 no se puede abrir desde el móvil: hay que dejar la app abierta en ella. Si nadie ha tocado la tele,
 su navegador puede obligar a empezar sin sonido; se oye al pulsar OK en el mando.
@@ -235,9 +236,10 @@ modo tele, la web se maneja también con el puntero como si fuera una app:
   como tecla (código 8 en Hisense) también;
 - en **Ajustes** hay una «Prueba del mando» que dice si la tele manda flechas o mueve un puntero.
 
-El idioma de las películas: si la web llega por «Compartir en la wifi» (sin ffmpeg) y el
-navegador de la tele no deja cambiar la pista, el botón **Idioma** dice qué idiomas trae la
-película (leídos del principio del archivo) y cómo elegirlos.
+El idioma de las películas: el navegador pone siempre la primera voz del archivo. Con «Compartir en
+la wifi» (sin ffmpeg), la app que comparte cambia unos bytes de la cabecera del vídeo para que solo
+vea la elegida, así que **Idioma** también funciona. Vale para MKV y para MP4 con la cabecera al
+principio; en los demás, el botón dice qué ocurre.
 
 ### Películas y series
 
@@ -262,6 +264,9 @@ Arriba de la lista hay tres pestañas: **Canales**, **Películas** y **Series**.
   pero se oye la voz que trae el archivo por defecto. Al cambiar de voz, el audio se pasa a
   AAC (así también suenan las películas con sonido AC3/DTS) y adelantar tarda un par de
   segundos más, porque el servidor vuelve a empezar desde ese punto.
+- **Castellano y latino.** Se eligen por separado. Se distinguen por el código (`es-ES`, `es-419`,
+  `es-MX`…) o por el nombre de la pista («Castellano», «Latino», «LAT»…). Si el vídeo solo pone
+  «español», no se puede saber cuál es; y si falta la elegida, se pone la otra.
 - **Subtítulos.** Si el archivo los trae, se eligen igual que la voz: arriba a la derecha del
   vídeo o, en la tele, con ▲ mientras se ve (sin subtítulos → cada idioma → sin subtítulos; para
   volver a la lista, «Atrás»). Por defecto van apagados y cada aparato recuerda la última

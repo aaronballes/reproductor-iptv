@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Media } from './api';
-import { t, tError } from './i18n';
+import { getSubLang, getVoice, t, tError } from './i18n';
 import { nativo } from './nativo';
 import { parseJson } from '../../server/src/catalogo';
 
@@ -18,7 +18,7 @@ export interface Tele {
 
 export interface Orden {
   media: Media;
-  /** Idioma elegido en la ficha del móvil: voz ('es', 'en'…) y subtítulos ('' sin subtítulos). */
+  /** Idioma elegido en el móvil: voz ('es', 'en'…) y subtítulos ('' sin subtítulos). */
   voz?: string;
   subtitulos?: string;
 }
@@ -109,15 +109,13 @@ export async function teles(): Promise<Tele[]> {
     : [];
 }
 
-/** Manda a una tele lo que tiene que poner (y, si se eligió en la ficha, en qué idioma). */
-export async function mandar(tele: string, media: Media, idioma?: { voz: string; subtitulos: string } | null): Promise<void> {
+/** Manda a una tele lo que tiene que poner, con la voz y los subtítulos elegidos en este aparato. */
+export async function mandar(tele: string, media: Media): Promise<void> {
   // media va primero: la parte de Android comprueba que la orden empieza por él.
   const orden: Orden = { media: { id: media.id, name: media.name, kind: media.kind, src: media.src, live: media.live } };
   if (media.logo) orden.media.logo = media.logo;
-  if (idioma) {
-    orden.voz = idioma.voz;
-    orden.subtitulos = idioma.subtitulos;
-  }
+  orden.voz = getVoice();
+  orden.subtitulos = getSubLang();
   if (nativo) {
     const p = puente();
     if (!p || !p.mandoMandar!(tele, JSON.stringify(orden))) {

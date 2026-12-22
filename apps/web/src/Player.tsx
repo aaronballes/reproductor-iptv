@@ -2,8 +2,8 @@ import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, use
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import { api, type AudioTrack, type Media, type SubTrack } from './api';
-import { vocesDelArchivo } from './pistas';
-import { getSubLang, setSubLang, setVoice, t, trackMatches, voiceLabel, voiceOf } from './i18n';
+import { conVoz, vocesDelArchivo, type VozArchivo } from './pistas';
+import { getSubLang, getVoice, mejorPista, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
 
 interface NativeAudioTracks {
   length: number;
@@ -17,8 +17,9 @@ interface NativeAudioTracks {
 function preferNativeAudio(video: HTMLVideoElement) {
   const list = (video as HTMLVideoElement & { audioTracks?: NativeAudioTracks }).audioTracks;
   if (!list || list.length < 2) return null;
-  let want = -1;
-  for (let i = 0; i < list.length && want < 0; i++) if (trackMatches(list[i].language, list[i].label)) want = i;
+  const todas: { lang: string; title: string }[] = [];
+  for (let i = 0; i < list.length; i++) todas.push({ lang: list[i].language || '', title: list[i].label || '' });
+  const want = mejorPista(todas, getVoice());
   const set = (n: number) => {
     for (let i = 0; i < list.length; i++) list[i].enabled = i === n;
   };
@@ -66,7 +67,9 @@ interface Vod {
   /** El servidor sabe leer y cambiar las voces (tiene ffmpeg). */
   servidor: boolean;
   /** Sin ffmpeg: voces que dice la cabecera del archivo (aunque aquí no se puedan cambiar). */
-  enArchivo: AudioTrack[];
+  enArchivo: VozArchivo[];
+  /** Sin ffmpeg, pero quien manda el vídeo sabe tapar las otras voces («Compartir en la wifi»). */
+  tapando?: boolean;
   /**
    * Programa ya emitido de un canal: también se pide desde un segundo, pero el proveedor solo
    * entiende de minutos, así que «from» va siempre en minutos justos.
@@ -82,20 +85,17 @@ const duraEmitido = (m: Media | null) => {
 const minuto = (s: number) => Math.floor(s / 60) * 60;
 
 /** ¿Lo manda el servidor (voz cambiada o con subtítulos) en vez de leerse el archivo tal cual? */
-const remuxed = (v: Vod | null) => Boolean(v && (v.emitido || v.track > 0 || v.sub >= 0));
+const remuxed = (v: Vod | null) => Boolean(v && (v.emitido || (v.track > 0 && !v.tapando) || v.sub >= 0));
 
-const pickTrack = (tracks: AudioTrack[]) => {
-  const i = tracks.findIndex((tr) => trackMatches(tr.lang, tr.title));
-  return i < 0 ? 0 : i;
-};
+const pickTrack = (tracks: AudioTrack[]) => Math.max(0, mejorPista(tracks, getVoice()));
 
 /** Subtítulos en el idioma que se eligió la última vez (si se eligieron). */
 const pickSub = (subs: SubTrack[]) => {
   const want = getSubLang();
   if (!want) return -1;
   if (want === 'sí') return subs.length ? subs[0].index : -1;
-  const s = subs.find((x) => voiceOf(x.lang, x.title) === want);
-  return s ? s.index : -1;
+  const i = mejorPista(subs, want);
+  return i < 0 ? -1 : subs[i].index;
 };
 
 const newKey = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -175,14 +175,22 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       .then(async (r) => {
         if (stale) return;
         const subs = r.subs ?? [];
-        const v = { ...none, duration: r.duration, subs, sub: pickSub(subs), servidor: r.available };
+        const v: Vod = { ...none, duration: r.duration, subs, sub: pickSub(subs), servidor: r.available };
         if (r.tracks.length > 1) {
           v.tracks = r.tracks;
           v.track = pickTrack(r.tracks);
         }
         // Sin ffmpeg se mira la cabecera del archivo antes de empezar (no a la vez que el vídeo,
         // que muchos proveedores solo dejan una conexión).
-        if (!r.available) v.enArchivo = (await vocesDelArchivo(media.src)) ?? [];
+        if (!r.available) {
+          const a = await vocesDelArchivo(media.src);
+          if (a) v.enArchivo = a.voces;
+          if (a && a.cambia && a.voces.length > 1) {
+            v.tapando = true;
+            v.tracks = a.voces;
+            v.track = pickTrack(a.voces);
+          }
+        }
         if (!stale) setVod(v);
       })
       .catch(() => !stale && setVod(none));
@@ -328,7 +336,9 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         ? `${media.src}?f=hls`
         : voice && remuxed(voice)
           ? `${media.src}?audio=${voice.track}&t=${Math.floor(voice.from)}${subKey ? `&sub=${voice.sub}&k=${subKey}` : ''}`
-          : media.src;
+          : voice && voice.tapando && voice.track > 0
+            ? `${media.src}?voz=${conVoz(voice.enArchivo, voice.track)}`
+            : media.src;
     // Subtítulos: el servidor los va sacando a la vez que el vídeo y aquí se recogen cada poco.
     let subTimer = 0;
     if (!subTrack.current && voice && voice.subs.length) subTrack.current = video.addTextTrack('subtitles', t('Subtítulos'), 'es');
@@ -591,7 +601,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         });
         // Si el canal trae el audio en varios idiomas, se escoge el de la app (y se puede cambiar).
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
-          const i = data.audioTracks.findIndex((a) => trackMatches(a.lang, a.name));
+          const i = mejorPista(data.audioTracks.map((a) => ({ lang: a.lang, title: a.name })), getVoice());
           if (i >= 0 && i !== hls.audioTrack) hls.audioTrack = i;
           propias.current =
             data.audioTracks.length > 1

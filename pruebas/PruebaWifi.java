@@ -21,7 +21,28 @@ import java.nio.file.Paths;
  * Uso: java es.reproductor.iptv.PruebaWifi PUERTO CARPETA_DIST URL_MOTOR PIN
  */
 public final class PruebaWifi {
+    private static void idioma(String codigo, String nombre, String id, int castellano, int latino) {
+        if (Idiomas.de(codigo, nombre).equals(id) && Idiomas.puntos(codigo, nombre, "es") == castellano
+                && Idiomas.puntos(codigo, nombre, "es-419") == latino) return;
+        throw new IllegalStateException("Idioma mal reconocido: " + codigo + " / " + nombre + " → " + Idiomas.de(codigo, nombre));
+    }
+
+    /** Castellano y latino, según cómo los marcan los proveedores (los usa el reproductor de Android). */
+    private static void idiomas() {
+        idioma("es", null, "es", 2, 2);
+        idioma("es", "Castellano", "es", 3, 1);
+        idioma("es", "Español (España)", "es", 3, 1);
+        idioma("es-ES", null, "es", 3, 1);
+        idioma("es", "Latino AC3", "es-419", 1, 3);
+        idioma("es-MX", null, "es-419", 1, 3);
+        idioma("es", "Spanish (Latin America)", "es-419", 1, 3);
+        idioma(null, "LAT 5.1", "es-419", 1, 3);
+        idioma("en", "English", "en", 0, 0);
+        idioma("sr", "Srpski (Latin)", "sr", 0, 0);
+    }
+
     public static void main(String[] args) throws Exception {
+        idiomas();
         int puerto = Integer.parseInt(args[0]);
         Path dist = Paths.get(args[1]).toAbsolutePath().normalize();
         String motor = args[2];

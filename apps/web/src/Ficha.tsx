@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Ficha as Datos } from './api';
 import { Logo, type Progress } from './comun';
-import { decimal, getSubLang, getVoice, IDIOMAS, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
+import { decimal, getSubLang, getVoice, IDIOMAS, mejorPista, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
 
 interface Opcion {
   id: string;
@@ -16,7 +16,7 @@ const nombreIdioma = (id: string) => {
   const x = IDIOMAS.find((i) => i.id === id);
   return x ? t(x.name) : id;
 };
-/** Sin repetir idioma (Castellano y Latino son los dos «es»: vale el primero). */
+/** Sin repetir idioma: vale el primero (castellano y latino son distintos). */
 const unicos = (l: Opcion[]) => l.filter((x, i) => x.id && l.findIndex((y) => y.id === x.id) === i);
 
 /** «1 h 52 min» o «45 min». */
@@ -39,7 +39,6 @@ export function Ficha({
   onVer,
   onClose,
   audioSrc,
-  onIdioma,
   children,
 }: {
   item: Channel;
@@ -55,8 +54,6 @@ export function Ficha({
   onClose: () => void;
   /** Película: dirección en la app, para mirar qué voces y subtítulos trae al abrir «Idioma». */
   audioSrc?: string;
-  /** Se ha elegido voz o subtítulos aquí (ya quedan guardados en este aparato). */
-  onIdioma?: (voz: string, subtitulos: string) => void;
   /** Botones de más, tras «Ver» (ver en la tele…). */
   children?: ReactNode;
 }) {
@@ -104,12 +101,19 @@ export function Ficha({
         setIdioma({ voces: todos(), subs: todos(), aviso: t('No se ha podido mirar qué idiomas trae: se pondrá en el elegido si lo tiene.'), mirando: false }),
       );
   };
+  // Lo que se pondrá de verdad: si se quiere castellano y solo hay latino, sale marcado el latino.
+  const marcada = (l: Opcion[], id: string) => {
+    if (!id || l.some((x) => x.id === id)) return id;
+    const i = mejorPista(l.map((x) => ({ lang: x.id })), id);
+    return i < 0 ? id : l[i].id;
+  };
+  const vozMarcada = idioma ? marcada(idioma.voces, voz) : voz;
+  const subsMarcados = idioma ? marcada(idioma.subs, subs) : subs;
   const elegir = (v: string, s: string) => {
     setVoz(v);
     setSubs(s);
     setVoice(v);
     setSubLang(s);
-    onIdioma?.(v, s);
   };
 
   useEffect(() => {
@@ -193,9 +197,9 @@ export function Ficha({
                   {idioma.voces.map((x) => (
                     <button
                       key={x.id}
-                      ref={x.id === voz ? vozElegida : undefined}
-                      className={`ghost ficha-voz${x.id === voz ? ' on' : ''}`}
-                      aria-pressed={x.id === voz}
+                      ref={x.id === vozMarcada ? vozElegida : undefined}
+                      className={`ghost ficha-voz${x.id === vozMarcada ? ' on' : ''}`}
+                      aria-pressed={x.id === vozMarcada}
                       onClick={() => elegir(x.id, subs)}
                     >
                       {x.name}
@@ -208,7 +212,7 @@ export function Ficha({
                     {t('No')}
                   </button>
                   {idioma.subs.map((x) => (
-                    <button key={x.id} className={`ghost ficha-sub${x.id === subs ? ' on' : ''}`} aria-pressed={x.id === subs} onClick={() => elegir(voz, x.id)}>
+                    <button key={x.id} className={`ghost ficha-sub${x.id === subsMarcados ? ' on' : ''}`} aria-pressed={x.id === subsMarcados} onClick={() => elegir(voz, x.id)}>
                       {x.name}
                     </button>
                   ))}

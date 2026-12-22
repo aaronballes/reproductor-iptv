@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -73,6 +74,8 @@ final class ServidorWifi {
             "^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+\\]|localhost)(:\\d{1,5})?$");
     private static final Pattern VIDEO = Pattern.compile("^/api/(stream/[^/]+|archivo/[^/]+|series/[^/]+/[^/]+)$");
     private static final Pattern MANIFIESTO = Pattern.compile("\\.m3u8($|\\?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CAMBIOS = Pattern.compile("\\d{1,7}\\.\\d{1,3}(-\\d{1,7}\\.\\d{1,3})*");
+    private static final Pattern DESDE = Pattern.compile("^bytes (\\d{1,15})-");
     private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]+)\"");
 
     private final Motor motor;
@@ -471,6 +474,28 @@ final class ServidorWifi {
         reenviar("hls".equals(p.param("f")) && !alt.isEmpty() ? alt : partes[0], p, out);
     }
 
+    /**
+     * Voz elegida (?voz=posición.valor-posición.valor…): bytes de la cabecera del vídeo que la página
+     * pide cambiar para que el navegador solo vea esa voz (pistas.ts). Por orden, o vacío si no vale.
+     */
+    static TreeMap<Long, Integer> cambios(String voz) {
+        TreeMap<Long, Integer> r = new TreeMap<>();
+        if (voz == null || voz.length() > 4000 || !CAMBIOS.matcher(voz).matches()) return r;
+        for (String c : voz.split("-")) {
+            int punto = c.indexOf('.');
+            int valor = Integer.parseInt(c.substring(punto + 1));
+            if (valor < 256) r.put(Long.parseLong(c.substring(0, punto)), valor);
+        }
+        return r;
+    }
+
+    /** Posición del archivo por la que empieza la respuesta del proveedor. */
+    private static long desde(int code, String contentRange) {
+        if (code != 206 || contentRange == null) return 0;
+        java.util.regex.Matcher m = DESDE.matcher(contentRange);
+        return m.find() ? Long.parseLong(m.group(1)) : 0;
+    }
+
     /** Número que ve el navegador en lugar de la dirección del proveedor. */
     private synchronized String numero(String url) {
         String n = numeros.get(url);
@@ -601,14 +626,14 @@ final class ServidorWifi {
                 texto(out, 200, "application/vnd.apple.mpegurl", reescribir(buf.toString("UTF-8"), fin));
                 return;
             }
-            StringBuilder extra = new StringBuilder("Cache-Control: no-store\r\n");
+            StringBuilder extra = new StringBuilder("Cache-Control: no-store\r\nX-Cambia-Voz: 1\r\n");
             for (String h : new String[]{"Content-Range", "Accept-Ranges"}) {
                 String v = c.getHeaderField(h);
                 if (v != null) extra.append(h).append(": ").append(v).append("\r\n");
             }
             long largo = c.getContentLength();
             cabecera(out, code, tipo == null ? "application/octet-stream" : tipo, largo, extra.toString());
-            if (!"HEAD".equals(p.metodo)) copiar(in, out);
+            if (!"HEAD".equals(p.metodo)) copiar(in, out, desde(code, c.getHeaderField("Content-Range")), cambios(p.param("voz")));
         } finally {
             // Al cerrar el vídeo en el otro aparato se corta también con el proveedor.
             c.disconnect();
@@ -618,8 +643,17 @@ final class ServidorWifi {
     // ---------- Respuestas ----------
 
     private static void copiar(InputStream in, OutputStream out) throws IOException {
+        copiar(in, out, 0, new TreeMap<>());
+    }
+
+    /** Copia cambiando algunos bytes por su posición en el archivo (el primero que se lee está en «pos»). */
+    private static void copiar(InputStream in, OutputStream out, long pos, TreeMap<Long, Integer> cambios) throws IOException {
         byte[] b = new byte[65536];
         for (int n; (n = in.read(b)) > 0; ) {
+            for (Map.Entry<Long, Integer> c : cambios.subMap(pos, pos + n).entrySet()) {
+                b[(int) (c.getKey() - pos)] = c.getValue().byteValue();
+            }
+            pos += n;
             out.write(b, 0, n);
             if (in.available() == 0) out.flush();
         }
