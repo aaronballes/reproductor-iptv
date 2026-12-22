@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, useFlechas } from './comun';
+import { Clock, Marca, Nombre, useFlechas } from './comun';
 import { t } from './i18n';
 import { detectTv } from './tv';
 import {
@@ -71,10 +71,8 @@ export function Perfiles({ actual, onElegir }: { actual: string | null; onElegir
     <div className="home perfiles" data-salir={form ? undefined : ''}>
       <header>
         <span className="brand">
-          <span className="brand-logo" aria-hidden="true">
-            ▶
-          </span>
-          <strong>{t('Reproductor IPTV')}</strong>
+          <Marca />
+          <Nombre />
         </span>
         <span className="now" />
         <Clock />

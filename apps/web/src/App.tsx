@@ -16,7 +16,7 @@ import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
 import { alCerrar, direccion, nativo, reproducir, type Cierre, type Reproduccion } from './nativo';
-import { Clock, leer, Logo, Marca, Watched, type Progress } from './comun';
+import { Clock, leer, Logo, Marca, Nombre, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Perfiles } from './Perfiles';
 import { clave, claves, nombreDe, olvidarPerfilElegido, perfilInicial, usarPerfil } from './perfil';
@@ -1405,7 +1405,7 @@ function Main({
         </button>
         <span className="brand">
           <Marca />
-          <strong>{t('Reproductor IPTV')}</strong>
+          <Nombre />
         </span>
         <span className="now">
           {current ? current.name : ''}

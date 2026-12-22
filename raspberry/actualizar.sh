@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Descarga la última versión del Reproductor IPTV y reinicia el servicio.
+# Descarga la última versión de Teleteca IPTV y reinicia el servicio.
 # Uso, desde la carpeta del proyecto:  bash raspberry/actualizar.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
