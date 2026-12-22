@@ -1,4 +1,4 @@
-# Reproductor IPTV
+# Teleteca IPTV
 
 Web para ver los canales de una fuente IPTV (lista M3U o Xtream Codes) desde el navegador,
 con cuentas de usuario. El planteamiento y las fases están en `README.md`.

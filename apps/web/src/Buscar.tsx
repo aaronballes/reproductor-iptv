@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Section } from './api';
-import { Clock, Logo, useFlechas } from './comun';
+import { Clock, Logo, Marca, Nombre, useFlechas } from './comun';
 import { t } from './i18n';
 
 const GRUPOS: { id: Section; label: string }[] = [
@@ -71,10 +71,8 @@ export function Buscar({
           {t('← Inicio')}
         </button>
         <span className="brand">
-          <span className="brand-logo" aria-hidden="true">
-            ▶
-          </span>
-          <strong>{t('Reproductor IPTV')}</strong>
+          <Marca />
+          <Nombre />
         </span>
         <span className="now" />
         <Clock />

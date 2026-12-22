@@ -1,5 +1,5 @@
 @echo off
-rem Windows: instala (la primera vez) y arranca el Reproductor IPTV. Doble clic para usarlo.
+rem Windows: instala (la primera vez) y arranca Teleteca IPTV. Doble clic para usarlo.
 chcp 65001 >nul
 cd /d "%~dp0"
 where node >nul 2>nul
