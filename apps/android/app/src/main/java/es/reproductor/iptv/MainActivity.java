@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
             actualizador.actualizar();
         }
 
-        /** ¿Es la versión de Google Play? (No pide usuario y contraseña y la actualiza la tienda.) */
+        /** ¿Es la versión de una tienda, Google Play o Amazon? (No pide usuario y contraseña y la actualiza la tienda.) */
         @JavascriptInterface
         public boolean tienda() {
             return Actualizador.TIENDA;
@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
             return premium.estado();
         }
 
-        /** Abre el pago de Google Play. */
+        /** Abre el pago de la tienda (Google Play o Amazon). */
         @JavascriptInterface
         public void comprarPremium() {
             premium.comprar();

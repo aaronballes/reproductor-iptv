@@ -132,6 +132,8 @@ final class Textos {
                 "The payment couldn’t be opened. Check your connection and that this device has a Google account, then try again.");
         EN.put("Google Play no ha podido abrir el pago. Vuelve a intentarlo en un momento.",
                 "Google Play couldn’t open the payment. Try again in a moment.");
+        EN.put("Amazon no ha podido abrir el pago. Revisa la conexión y que este aparato tenga tu cuenta de Amazon, y vuelve a intentarlo.",
+                "Amazon couldn’t open the payment. Check your connection and that this device is signed in to your Amazon account, then try again.");
         EN.put("No se ha podido completar la compra y no se ha activado Premium. Vuelve a intentarlo en un momento.",
                 "The purchase couldn’t be completed and Premium wasn’t activated. Try again in a moment.");
         EN.put("Escribe el PIN que sale en la app, en «Compartir en la wifi».",

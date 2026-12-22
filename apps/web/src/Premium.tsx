@@ -15,17 +15,18 @@ const MOTIVOS: Record<Exclude<Motivo, ''>, string> = {
   copia: 'La copia de seguridad es una función Premium.',
 };
 
+const EN_LA_TELE = 'Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi';
 const VENTAJAS = [
   'Varias listas guardadas, para cambiar de una a otra',
   'Varios perfiles, cada uno con sus favoritos y lo que ha visto',
-  'Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi',
+  EN_LA_TELE,
   'Guía de programación completa, con todos los canales a la vez',
   'Avisos de tus programas y ver los ya emitidos, si tu proveedor los guarda',
   'Control parental con PIN',
   'Mini reproductor, ver más tarde y copia de seguridad',
 ];
 
-/** Ventana de Premium (solo en la versión de Google Play): qué da, cuánto cuesta y comprarlo. */
+/** Ventana de Premium (solo en las versiones de Google Play y Amazon): qué da, cuánto cuesta y comprarlo. */
 export function PremiumDialogo() {
   const [motivo, setMotivo] = useState<Motivo | null>(null);
   useEffect(() => alPedirPremium(setMotivo), []);
@@ -50,12 +51,17 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
   if (!premium) return null;
   const enPrueba = !comprado && activoPremium(premium);
   const dias = diasPrueba(premium);
+  const amazon = premium.tienda === 'amazon';
   return (
     <dialog ref={dialog} className="users premium" onClose={onClose}>
       <h2>{t('Premium')}</h2>
       {motivo && !comprado && !enPrueba && <p className="premium-motivo">{t(MOTIVOS[motivo])}</p>}
       {comprado ? (
-        <p className="notice">{t('Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Google.')}</p>
+        <p className="notice">
+          {amazon
+            ? t('Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Amazon.')
+            : t('Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Google.')}
+        </p>
       ) : enPrueba ? (
         <p className="hint-text premium-prueba">
           {dias === 1
@@ -69,13 +75,14 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
       )}
       <ul className="premium-ventajas">
         {VENTAJAS.map((v) => (
-          <li key={v}>{t(v)}</li>
+          // Los aparatos de Amazon no pueden enviar a un Chromecast.
+          <li key={v}>{amazon && v === EN_LA_TELE ? t('Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi') : t(v)}</li>
         ))}
       </ul>
       {!comprado && (
         <>
           <button ref={primero} className="premium-comprar" onClick={comprarPremium}>
-            {premium.precio ? t('Comprar por {precio}', { precio: premium.precio }) : t('Comprar en Google Play')}
+            {premium.precio ? t('Comprar por {precio}', { precio: premium.precio }) : t(amazon ? 'Comprar en Amazon' : 'Comprar en Google Play')}
           </button>
           <p className="hint-text premium-nota">
             {t('Un solo pago, sin suscripción. Premium es para el reproductor: no incluye canales ni listas.')}
@@ -83,7 +90,11 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
         </>
       )}
       {premium.pendiente && (
-        <p className="notice">{t('Google está confirmando tu pago. Premium se activará solo en cuanto termine.')}</p>
+        <p className="notice">
+          {amazon
+            ? t('Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.')
+            : t('Google está confirmando tu pago. Premium se activará solo en cuanto termine.')}
+        </p>
       )}
       {premium.error && (
         <p className="error" role="alert">

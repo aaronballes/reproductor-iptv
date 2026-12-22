@@ -471,6 +471,12 @@ export const EN: Record<string, string> = {
   'Mini reproductor, ver más tarde y copia de seguridad': 'Mini player, watch later and backup',
   'Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Google.':
     'You have Premium. Thank you! It works on every device with your Google account.',
+  'Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Amazon.':
+    'You have Premium. Thank you! It works on every device with your Amazon account.',
+  'Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi': 'Watch on TV: send video from your phone and share over Wi-Fi',
+  'Comprar en Amazon': 'Buy on Amazon',
+  'Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.':
+    'An adult still has to approve the purchase on Amazon. Premium will turn on by itself as soon as they do.',
   'Lo estás probando gratis: queda 1 día. Al acabar no se cobra nada.': 'You’re on a free trial: 1 day left. You won’t be charged when it ends.',
   'Lo estás probando gratis: quedan {n} días. Al acabar no se cobra nada.':
     'You’re on a free trial: {n} days left. You won’t be charged when it ends.',

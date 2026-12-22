@@ -49,7 +49,7 @@ interface Puente {
   actualizacion?(): string;
   /** Descarga e instala la versión nueva. */
   actualizar?(): void;
-  /** ¿Es la versión de Google Play? (Solo existe en las versiones nuevas.) */
+  /** ¿Es la versión de una tienda, Google Play o Amazon? (Solo existe en las versiones nuevas.) */
   tienda?(): boolean;
   /** Premium (premium.ts): JSON de EstadoPremium, o vacío si está todo desbloqueado; y abrir el pago. */
   premium?(): string;
@@ -101,7 +101,7 @@ declare global {
 export const nativo = typeof window !== 'undefined' && Boolean(window.IPTVNativo);
 
 /**
- * ¿Es la versión de Google Play? La descarga cualquiera: no pide usuario y contraseña al abrirla
+ * ¿Es la versión de una tienda (Google Play o Amazon)? La descarga cualquiera: no pide usuario y contraseña al abrirla
  * y avisa de que no incluye canales.
  */
 export const tienda = nativo && typeof window.IPTVNativo!.tienda === 'function' && Boolean(window.IPTVNativo!.tienda());

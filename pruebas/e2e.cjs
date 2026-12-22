@@ -2122,6 +2122,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('Premium: después de pagar funciona lo que estaba bloqueado',
     /✓/.test(await gratis.textContent('.ficha-despues')) && (await gratis.locator('dialog.premium').count()) === 0);
   await gratis.close();
+
+  // La versión de Amazon es la misma, pero cobra Amazon: no puede nombrar a Google ni a Chromecast.
+  const amazon = await abrirPlay({ tienda: 'amazon', hasta: Date.now() - DIA });
+  await amazon.click('.premium-btn');
+  const deAmazon = await amazon.textContent('dialog.premium');
+  check('Premium en Amazon: el pago es de Amazon y no se nombra a Google ni a Chromecast',
+    /Comprar en Amazon/.test(deAmazon) && /mandar el vídeo desde el móvil/.test(deAmazon) && !/Google|Chromecast/.test(deAmazon));
+  await amazon.evaluate(() => window.iptvPremium(JSON.stringify({ ...window.__premium, pendiente: true })));
+  check('Premium en Amazon: si falta el permiso de un adulto, lo dice',
+    await amazon.waitForSelector('dialog.premium .notice', { timeout: 5000 })
+      .then(async (e) => /un adulto apruebe/.test(await e.textContent()), () => false));
+  await amazon.evaluate(() => window.iptvPremium(JSON.stringify({ ...window.__premium, comprado: true })));
+  check('Premium en Amazon: al pagar dice que vale para la cuenta de Amazon',
+    await amazon.waitForFunction(() => /tu cuenta de Amazon/.test(document.querySelector('dialog.premium').textContent), null, { timeout: 5000 })
+      .then(() => true, () => false));
+  await amazon.close();
   await appPlay.close();
 
   // --- Ids que no cambian: los favoritos siguen siendo los mismos cuando el proveedor cambia su lista ---
