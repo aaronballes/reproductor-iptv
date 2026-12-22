@@ -16,6 +16,7 @@ const MOTIVOS: Record<Exclude<Motivo, ''>, string> = {
 };
 
 const EN_LA_TELE = 'Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi';
+const MINI = 'Mini reproductor, ver más tarde y copia de seguridad';
 const VENTAJAS = [
   'Varias listas guardadas, para cambiar de una a otra',
   'Varios perfiles, cada uno con sus favoritos y lo que ha visto',
@@ -23,7 +24,7 @@ const VENTAJAS = [
   'Guía de programación completa, con todos los canales a la vez',
   'Avisos de tus programas y ver los ya emitidos, si tu proveedor los guarda',
   'Control parental con PIN',
-  'Mini reproductor, ver más tarde y copia de seguridad',
+  MINI,
 ];
 
 /** Ventana de Premium (solo en las versiones de Google Play y Amazon): qué da, cuánto cuesta y comprarlo. */
@@ -75,8 +76,12 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
       )}
       <ul className="premium-ventajas">
         {VENTAJAS.map((v) => (
-          // Los aparatos de Amazon no pueden enviar a un Chromecast.
-          <li key={v}>{amazon && v === EN_LA_TELE ? t('Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi') : t(v)}</li>
+          <li key={v}>
+            {/* En los Fire TV no hay Chromecast ni mini reproductor: no se puede vender. */}
+            {amazon && v === EN_LA_TELE
+              ? t('Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi')
+              : t(amazon && v === MINI ? 'Ver más tarde y copia de seguridad' : v)}
+          </li>
         ))}
       </ul>
       {!comprado && (

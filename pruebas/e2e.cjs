@@ -2127,8 +2127,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const amazon = await abrirPlay({ tienda: 'amazon', hasta: Date.now() - DIA });
   await amazon.click('.premium-btn');
   const deAmazon = await amazon.textContent('dialog.premium');
-  check('Premium en Amazon: el pago es de Amazon y no se nombra a Google ni a Chromecast',
-    /Comprar en Amazon/.test(deAmazon) && /mandar el vídeo desde el móvil/.test(deAmazon) && !/Google|Chromecast/.test(deAmazon));
+  check('Premium en Amazon: el pago es de Amazon y no se ofrece Google, Chromecast ni el mini reproductor, que ahí no están',
+    /Comprar en Amazon/.test(deAmazon) && /mandar el vídeo desde el móvil/.test(deAmazon) && !/Google|Chromecast|Mini reproductor/.test(deAmazon));
   await amazon.evaluate(() => window.iptvPremium(JSON.stringify({ ...window.__premium, pendiente: true })));
   check('Premium en Amazon: si falta el permiso de un adulto, lo dice',
     await amazon.waitForSelector('dialog.premium .notice', { timeout: 5000 })

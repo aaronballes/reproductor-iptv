@@ -474,6 +474,7 @@ export const EN: Record<string, string> = {
   'Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Amazon.':
     'You have Premium. Thank you! It works on every device with your Amazon account.',
   'Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi': 'Watch on TV: send video from your phone and share over Wi-Fi',
+  'Ver más tarde y copia de seguridad': 'Watch later and backup',
   'Comprar en Amazon': 'Buy on Amazon',
   'Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.':
     'An adult still has to approve the purchase on Amazon. Premium will turn on by itself as soon as they do.',
