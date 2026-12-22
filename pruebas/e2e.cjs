@@ -82,7 +82,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const anon = await (await browser.newContext()).request.get(`${XTREAM}/api/epg?ids=1`);
   check('guía: se consulta sin tener que entrar con usuario', anon.status() === 200);
   const epgJson = await (await admin.request.get(`${XTREAM}/api/epg?ids=1,2,3`)).text();
-  check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/4010|xmltv|password/.test(epgJson));
+  check('guía: la respuesta no lleva la dirección ni las credenciales del proveedor', !/127\.0\.0\.1|xmltv|password/.test(epgJson));
   const pideHls = admin.waitForRequest((r) => /\/api\/stream\/c999\?f=hls$/.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
   await admin.click('text=Canal Roto');
   check('avisa cuando un canal falla', await admin.waitForSelector('.player-msg.error').then(() => true, () => false));
