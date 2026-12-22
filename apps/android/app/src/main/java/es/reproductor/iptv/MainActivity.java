@@ -267,7 +267,19 @@ public class MainActivity extends Activity {
                 Mando.soyTele("", null);
                 return;
             }
-            Mando.soyTele(nombre, orden -> ejecutar("window.iptvOrden && window.iptvOrden(" + JSONObject.quote(orden) + ")"));
+            Mando.soyTele(nombre, orden -> {
+                // Pausar, adelantar o parar va directo al reproductor; lo demás lo pone la página.
+                if (Mando.esAccion(orden)) runOnUiThread(() -> PlayerActivity.accion(orden));
+                else ejecutar("window.iptvOrden && window.iptvOrden(" + JSONObject.quote(orden) + ")");
+            });
+        }
+
+        /** Móvil: cierra el vídeo de aquí antes de mandarlo a la tele (dirá por dónde iba). true si había uno. */
+        @JavascriptInterface
+        public boolean mandoSoltar() {
+            if (!PlayerActivity.abierto()) return false;
+            runOnUiThread(PlayerActivity::soltar);
+            return true;
         }
 
         /** Idioma de la app ('es' o 'en'), para los textos que pone Android. */

@@ -1192,8 +1192,31 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await mandoMovil.click('.channels >> text=Canal HLS');
   check('ver en la tele: lo siguiente que se elige también va a la tele',
     await sala.waitForFunction(() => /Canal HLS/.test((document.querySelector('header .now') || {}).textContent || ''), null, { timeout: 10000 }).then(() => true, () => false));
-  await mandoMovil.click('.mando-tele >> text=Dejar de mandar y verlo aquí');
-  check('ver en la tele: «Dejar de mandar» vuelve a ver en el móvil', await plays(mandoMovil));
+  // El móvil hace de mando.
+  const salaVe = (fn, arg) => sala.waitForFunction(fn, arg, { timeout: 10000 }).then(() => true, () => false);
+  await plays(sala);
+  await mandoMovil.click('.mando-pausa');
+  const pausada = await salaVe(() => document.querySelector('video').paused);
+  await mandoMovil.click('.mando-pausa');
+  check('mando: el móvil pausa la tele y la vuelve a poner en marcha', pausada && (await salaVe(() => !document.querySelector('video').paused)));
+  await mandoMovil.click('.mando-canal-mas');
+  check('mando: «Canal +» en el móvil cambia el canal de la tele',
+    await salaVe(() => /Canal TS/.test((document.querySelector('header .now') || {}).textContent || '')));
+  await mandoMovil.waitForSelector('.mando-parar', { timeout: 8000 });
+  await mandoMovil.click('.mando-parar');
+  const salaParada = await salaVe(() => !document.querySelector('video') && document.querySelector('.home-tile'));
+  check('mando: «Parar la tele» quita el vídeo de la tele y el móvil lo dice',
+    salaParada && await mandoMovil.waitForSelector('.mando-poner', { timeout: 8000 }).then(() => true, () => false));
+  await mandoMovil.click('.mando-poner');
+  check('mando: «Ponerlo otra vez» lo devuelve a la tele', await plays(sala));
+  await mandoMovil.waitForSelector('.mando-parar', { timeout: 8000 }).catch(() => {});
+  await mandoMovil.click('.mando-aqui');
+  check('mando: «Verlo aquí» para la tele y lo sigue el móvil',
+    (await salaVe(() => !document.querySelector('video'))) && (await plays(mandoMovil)));
+  // La tele se deja viendo un canal para lo que viene después.
+  if (await mandoMovil.locator('header .ver-tele-btn').count()) await mandoMovil.click('header .ver-tele-btn');
+  else await mandoMovil.selectOption('header select.ver-tele-sel', { label: 'Tele Hisense' });
+  await plays(sala);
   const malo = await mandoMovil.evaluate(async () => {
     const r = await fetch('/api/mando?tele=abcdefgh', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ media: { id: '1', name: 'x', kind: 'file', src: 'http://otra-web.example/v.mp4', live: false } }) });
@@ -1238,6 +1261,33 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   const vozSala = await salaPelis.waitForFunction(() => /Inglés/.test((document.querySelector('.vod-panel') || {}).textContent || ''), null, { timeout: 8000 }).then(() => true, () => false);
   check('ver en la tele: el idioma elegido en la ficha del móvil (voz en inglés, subtítulos en español) es el que pone la tele',
     idiomaSala === 'en|es' && vozSala);
+  // Por dónde va: de la tele al móvil y del móvil a la tele.
+  await movilPelis.waitForSelector('.mando-barra', { timeout: 8000 });
+  // La película dura 30 s: un solo salto, para que no se acabe mientras.
+  const antesSalto = await movilPelis.evaluate(() => Number(document.querySelector('.mando-barra input').value));
+  await movilPelis.click('.mando-adelante');
+  const segundo = (texto) => (texto || '').split(':').reduce((a, n) => a * 60 + Number(n), 0);
+  const salaEn = () => salaPelis.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('iptv.progress') || '{}');
+    return Math.max(0, ...Object.keys(p).map((k) => p[k].t));
+  });
+  await salaPelis.waitForFunction((n) => {
+    const p = JSON.parse(localStorage.getItem('iptv.progress') || '{}');
+    return Object.keys(p).some((k) => p[k].t >= n + 10);
+  }, antesSalto, { timeout: 12000 }).catch(() => {});
+  const adelantada = await salaEn();
+  check('mando: «+10 s» en el móvil adelanta la película de la tele', adelantada >= antesSalto + 10);
+  if (process.env.CAPTURAS) await movilPelis.screenshot({ path: `${process.env.CAPTURAS}/mando-movil.png` });
+  await movilPelis.click('.mando-aqui');
+  await plays(movilPelis);
+  const enMovilVa = segundo((await movilPelis.textContent('.vod-time')).split('/')[0].trim());
+  check('mando: «Verlo aquí» sigue la película en el móvil por donde iba la tele', enMovilVa >= antesSalto + 9);
+  // La tele olvida por dónde iba: lo que cuenta es lo que diga el móvil.
+  await salaPelis.evaluate(() => localStorage.setItem('iptv.progress', '{}'));
+  await movilPelis.click('header .ver-tele-btn');
+  await salaPelis.waitForSelector('.app.watching', { timeout: 10000 }).catch(() => {});
+  await salaPelis.waitForTimeout(1500);
+  check('ver en la tele: la película sigue en la tele por donde iba en el móvil', (await salaEn()) >= antesSalto + 9);
   await movilPelis.close();
   await salaPelis.close();
   await mandoMovil.close();
@@ -1643,6 +1693,20 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     check('compartir en la wifi: «Ver en la tele» apunta la tele, le manda el canal y avisa si la tele no está',
       espera.estado === 200 && listaTeles.some((x) => x.id === 'teleprueba1' && x.nombre === 'Tele Hisense')
       && mandada.estado === 200 && recibida && recibida.media.name === 'Canal Uno HD' && aNadie.estado === 404);
+    // Lo que cuenta la tele llega al móvil, y lo que se manda llega al momento aunque la tele ya estuviera preguntando.
+    const estado = { media: orden.media, t: 12, d: 0, pausa: true };
+    const mando = (ruta, cuerpo) => api(ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    await mando('/api/mando/estado?tele=teleprueba1', estado);
+    const contado = JSON.parse((await api('/api/mando/teles')).texto).teles.find((x) => x.id === 'teleprueba1');
+    const antesDe = Date.now();
+    const preguntando = api('/api/mando/espera?tele=teleprueba1&nombre=Tele&ms=8000');
+    await new Promise((ok) => setTimeout(ok, 500));
+    const pausa = await mando('/api/mando?tele=teleprueba1', { accion: 'pausa' });
+    const oida = JSON.parse((await preguntando).texto).orden;
+    const rara = await mando('/api/mando?tele=teleprueba1', { accion: 'borrar' });
+    check('compartir en la wifi: el móvil sabe qué pone la tele y la pausa le llega al momento',
+      contado && JSON.stringify(JSON.parse(contado.estado)) === JSON.stringify(estado)
+      && pausa.estado === 200 && oida && oida.accion === 'pausa' && Date.now() - antesDe < 4000 && rara.estado !== 200);
     const conHost = (host) => new Promise((ok) => {
       http.get({ host: '127.0.0.1', port: Number(process.env.WIFI_PUERTO), path: '/', headers: { host } }, (r) => { r.resume(); ok(r.statusCode); })
         .on('error', () => ok(0));
@@ -1735,6 +1799,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     window.__compartir = { pedido: false, activo: false, direccion: 'http://192.168.1.50:8080', pin: '4821', error: '' };
     window.__teles = [];
     window.__mandado = [];
+    window.__acciones = [];
     Object.assign(window.IPTVNativo, {
       estadoCompartir: () => JSON.stringify(window.__compartir),
       compartir: (si) => { Object.assign(window.__compartir, { pedido: si, activo: si }); return JSON.stringify(window.__compartir); },
@@ -1742,7 +1807,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       mandoTeles: () => JSON.stringify({ teles: window.__teles }),
       mandoMandar: (tele, orden) => {
         if (!window.__teles.some((x) => x.id === tele)) return false;
-        window.__mandado.push({ tele, ...JSON.parse(orden) });
+        const o = JSON.parse(orden);
+        if (o.accion) window.__acciones.push(o.accion);
+        else window.__mandado.push({ tele, ...o });
         return true;
       },
       mandoSoyTele: () => {},
@@ -1782,7 +1849,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await appMovil.waitForFunction(() => window.__mandado.length > 0, null, { timeout: 5000 }).catch(() => {});
   check('app en el móvil: con la tele abierta, el botón de un canal lo pone en ella con un solo toque, en el idioma del móvil',
     (await mandados()).join('|') === 'Canal Dos' && (await appMovil.evaluate(() => window.__mandado[0].voz)) === 'es-419' && (await appMovil.evaluate(() => window.__reproducido.length)) === 0);
-  await appMovil.tap('.mando-tele >> text=Dejar de mandar y verlo aquí');
+  await appMovil.evaluate(() => {
+    const c = window.__mandado[0].media;
+    window.__teles[0].estado = JSON.stringify({ media: c, t: 0, d: 0, pausa: false });
+  });
+  await appMovil.waitForSelector('.mando-aqui');
+  await appMovil.waitForSelector('.mando-parar', { timeout: 5000 }).catch(() => {});
+  if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/mando-canal.png` });
+  await appMovil.tap('.mando-aqui');
+  check('app en el móvil: «Verlo aquí» para la tele y abre el canal en el reproductor de Android',
+    await appMovil.waitForFunction(() => window.__acciones.join() === 'parar' && window.__reproducido.length === 1, null, { timeout: 5000 }).then(() => true, () => false));
+  await appMovil.evaluate(() => { delete window.__teles[0].estado; window.iptvNativoCerrado('{"last":"","progress":[]}'); });
   // Serie: al elegir la tele no se manda lo último que se vio, solo el capítulo que se toca.
   await appMovil.tap('.sections >> text=Series');
   await appMovil.tap('.cats button >> nth=0');

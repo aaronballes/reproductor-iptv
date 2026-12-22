@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   type Category,
@@ -31,7 +31,8 @@ import { hayIdsViejos, pasarIds } from './migrar';
 import { AjustesApp, CopiaSeguridad } from './Ajustes';
 import { Ficha } from './Ficha';
 import { activoPremium, conPremium, usePremium, verPremium } from './premium';
-import { mandar, puedeMandar, useTeleEscucha, useTeles } from './mando';
+import { informar, mandar, mandarAccion, puedeMandar, soltarVideo, useTeleEscucha, useTeles, type Accion, type OrdenAccion } from './mando';
+import { MandoTele } from './MandoTele';
 import { useCompartir, VerEnTele } from './VerEnTele';
 import { dejarDeEnviar, direccionLocal, enviarALaTele, pausaEnLaTele, segundoEnLaTele, useCast } from './cast';
 
@@ -98,6 +99,9 @@ export interface Inicio {
   serie?: SerieRef;
   /** Volver a abrirlo aunque ya se esté viendo (ha cambiado el idioma). */
   denuevo?: boolean;
+  /** Segundo por el que iba en el móvil y cuántos segundos hace. */
+  desde?: number;
+  hace?: number;
   /** Enseñar la ficha de esta película o serie. */
   ficha?: Channel;
 }
@@ -190,6 +194,17 @@ const clock = (t: number) => {
 
 const MAX_PROGRESS = 300;
 const UP_NEXT_SECS = 10;
+
+/** Lo apuntado, con lo que dice el móvil de por dónde iba si es más reciente. null si no cambia nada. */
+function conDesde(todo: Record<string, Progress>, inicio: Inicio | null): Record<string, Progress> | null {
+  const m = inicio && inicio.play;
+  if (!m || m.live || inicio!.desde === undefined) return null;
+  const mio = todo[m.id];
+  const haceMio = mio && mio.at ? (Date.now() - mio.at) / 1000 : Infinity;
+  const hace = inicio!.hace === undefined ? Infinity : inicio!.hace;
+  if (mio && haceMio <= hace && haceMio !== Infinity) return null;
+  return { ...todo, [m.id]: { t: inicio!.desde, d: mio ? mio.d : 0, at: Date.now() } };
+}
 
 /** Segundo por el que seguir, o 0 si apenas se empezó o ya se terminó. */
 const resumeAt = (p?: Progress) => (p && !p.done && p.t >= 10 ? Math.floor(p.t) : 0);
@@ -318,6 +333,15 @@ export function App() {
 
   // «Ver en la tele»: en modo tele, lo que se elige en el móvil se pone aquí.
   const listaParaVer = dentro && alDia && session !== undefined && perfil !== null && Boolean(nombreDe(perfil));
+  const accionTele = useRef<(a: OrdenAccion) => void>(() => {});
+  const alPedir = (a: OrdenAccion) => {
+    if (a.accion !== 'parar') {
+      accionTele.current(a);
+      return;
+    }
+    setPedido(null);
+    setScreen('home');
+  };
   useTeleEscucha(tv && listaParaVer, (o) => {
     setDormido(false);
     // Idioma elegido en el móvil: se guarda aquí antes de abrir el vídeo.
@@ -327,9 +351,9 @@ export function App() {
     // Lo que hubiera abierto encima taparía el vídeo.
     setShowEnlace(false);
     setShowAjustes(false);
-    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: { ...inicioDeMedia(o.media), denuevo } }));
+    setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(o.media), inicio: { ...inicioDeMedia(o.media), denuevo, desde: o.desde, hace: o.hace } }));
     setScreen('main');
-  });
+  }, alPedir);
 
   // Avisos de programas de Android («Ver ahora» en la notificación o encima del vídeo).
   useEffect(() => {
@@ -475,6 +499,7 @@ export function App() {
           onAjustes={() => setShowAjustes(true)}
           onGuia={irAGuia}
           compartida={Boolean(session.compartida)}
+          accionTele={accionTele}
           sueno={sueno}
           quedan={quedan}
           onSueno={cambiarSueno}
@@ -523,6 +548,7 @@ function Main({
   onAjustes,
   onGuia,
   compartida,
+  accionTele,
 }: {
   pedido: Pedido;
   /** Fuera de la lista (inicio, buscador): solo el vídeo, pequeño, en una esquina. */
@@ -545,6 +571,8 @@ function Main({
   onGuia: () => void;
   /** Abierta con «Compartir en la wifi» desde la app de Android (allí no hay ffmpeg). */
   compartida: boolean;
+  /** Tele: aquí se deja lo que hay que hacer cuando pausan o adelantan desde el móvil. */
+  accionTele: MutableRefObject<(a: OrdenAccion) => void>;
 }) {
   const parental = useParental();
   const [showGuide, setShowGuide] = useState(false);
@@ -612,7 +640,10 @@ function Main({
   // Hace reaparecer el rótulo al adelantar o pausar una película.
   const [osdTick, setOsdTick] = useState(0);
   const player = useRef<PlayerHandle>(null);
-  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>(clave('progress'), {});
+  const [progresoInicial] = useState(() => conDesde(leer<Record<string, Progress>>(clave('progress'), {}), pedido.inicio) || undefined);
+  const [progressMap, setProgressMap] = useStored<Record<string, Progress>>(clave('progress'), {}, progresoInicial);
+  const progressRef = useRef(progressMap);
+  progressRef.current = progressMap;
   // Siguiente capítulo que va a empezar solo, con la cuenta atrás.
   const [upNext, setUpNext] = useState<{ media: Media; secs: number } | null>(null);
   // Aviso de que se sigue donde se dejó.
@@ -795,7 +826,7 @@ function Main({
       // Una película vista entera sale sola de «Ver más tarde».
       if (p.done && id.indexOf('/') < 0) setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : l));
       setProgressMap((all) => {
-        const next = { ...all, [id]: p };
+        const next = { ...all, [id]: { ...p, at: Date.now() } };
         // Se guarda solo lo último que se ha visto para no llenar el almacenamiento.
         const ids = Object.keys(next);
         if (ids.length > MAX_PROGRESS) for (const old of ids.slice(0, ids.length - MAX_PROGRESS)) delete next[old];
@@ -872,19 +903,68 @@ function Main({
   // Lo que se quiere poner mientras se elige la tele o se espera a que se abra una.
   const [paraTele, setParaTele] = useState<ParaTele | null>(null);
   const conTele = !tv && puedeMandar();
-  const teles = useTeles(conTele, paraTele ? 1500 : undefined);
+  const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
+  const teles = useTeles(conTele, paraTele || destino ? 1500 : undefined);
   const [compartiendo] = useCompartir(3000, conTele);
   // En cada canal y capítulo, solo si hay una tele a la que mandarlo o se está compartiendo.
   const filaTele = conTele && (teles.length > 0 || compartida || Boolean(compartiendo && compartiendo.pedido));
-  const [destino, setDestino] = useState<{ id: string; nombre: string } | null>(null);
   const mandado = useRef('');
+  // La tele ya ha puesto lo último que se le mandó: si luego pone otra cosa (el capítulo siguiente,
+  // o se cambia con su mando), aquí se sigue.
+  const confirmado = useRef(false);
+  /** Se ha parado la tele desde aquí. */
+  const [parada, setParada] = useState(false);
+  const teleDestino = destino ? teles.find((x) => x.id === destino.id) : undefined;
+  const estadoTele = (teleDestino && teleDestino.estado) || null;
+  useEffect(() => {
+    if (!destino || !estadoTele) return;
+    const m = estadoTele.media;
+    if (current && current.id === m.id) confirmado.current = true;
+    else if (!confirmado.current) return;
+    else {
+      mandado.current = destino.id + m.id + m.src;
+      setCurrent(m);
+    }
+    // Por dónde va: así se puede seguir aquí después.
+    if (!m.live && estadoTele.t > 0) {
+      saveProgress(m.id, { t: Math.floor(estadoTele.t), d: Math.floor(estadoTele.d), done: estadoTele.d > 0 && estadoTele.t >= estadoTele.d * 0.95 });
+    }
+    // Solo cuando la tele cuenta algo nuevo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destino, estadoTele]);
+  const accionEnTele = (accion: Accion, valor?: number) => {
+    if (!destino) return Promise.resolve();
+    setAvisoTele('');
+    return mandarAccion(destino.id, accion, valor).then(() => accion === 'parar' && setParada(true)).catch((e: Error) => setAvisoTele(e.message));
+  };
+  /** «Verlo aquí»: la tele para (el proveedor suele dejar una sola conexión) y se sigue en este aparato. */
+  const [trayendo, setTrayendo] = useState(false);
+  const traerAqui = () => {
+    if (!destino || trayendo) return;
+    setTrayendo(true);
+    const parar = teleDestino ? mandarAccion(destino.id, 'parar').then(() => new Promise((ok) => setTimeout(ok, 1000))) : Promise.resolve();
+    parar
+      .catch(() => {})
+      .then(() => {
+        setTrayendo(false);
+        setAvisoTele('');
+        setDestino(null);
+        if (nativo && current) setWatching(true);
+      });
+  };
   const verEnTele = (id: string, que: ParaTele = {}) => {
     if (!conPremium('tele')) return;
     const tele = teles.find((x) => x.id === id);
     if (!tele) return;
     setParaTele(null);
+    // Lo que se estuviera viendo aquí sigue en la tele por el mismo punto.
+    const s = !nativo && current && !current.live && player.current ? Math.floor(player.current.time()) : 0;
+    if (s > 0) saveProgress(current!.id, { t: s, d: progressMap[current!.id] ? progressMap[current!.id].d : 0 });
+    // Si la tele ya tiene algo puesto y aquí no se está viendo nada, solo se coge el mando.
+    const soloMando = nativo && !que.media && !que.serie && Boolean(tele.estado);
+    confirmado.current = soloMando;
     // Al abrir los capítulos de una serie todavía no se manda nada: se manda el que se toque.
-    mandado.current = que.serie && current ? tele.id + current.id + current.src : '';
+    mandado.current = (que.serie || soloMando) && current ? tele.id + current.id + current.src : '';
     setWatching(false);
     setDestino({ id: tele.id, nombre: nombreTeleDe(tele, teles) });
     if (que.serie) openSeries(que.serie);
@@ -906,12 +986,21 @@ function Main({
     const k = destino.id + current.id + current.src;
     if (mandado.current === k) return;
     mandado.current = k;
+    confirmado.current = false;
+    setParada(false);
     setAvisoTele('');
-    mandar(destino.id, current).catch((e: Error) => {
-      // Al volver a tocarlo se intenta otra vez.
-      mandado.current = '';
-      setAvisoTele(e.message);
-    });
+    soltarVideo()
+      .then(() => {
+        // Mientras se cerraba el vídeo se ha elegido otra cosa: se manda esa.
+        if (mandado.current !== k) return;
+        const p = progressRef.current[current.id];
+        return mandar(destino.id, current, p ? { t: resumeAt(p), at: p.at } : undefined);
+      })
+      .catch((e: Error) => {
+        // Al volver a tocarlo se intenta otra vez.
+        mandado.current = '';
+        setAvisoTele(e.message);
+      });
   }, [destino, current]);
 
   /** Botón «Ver» de la ficha; con `tele`, primero se elige esa tele para que lo ponga ella. */
@@ -934,6 +1023,46 @@ function Main({
     }
     play(channelMedia(f));
   };
+
+  // Tele en el navegador: lo que piden desde el móvil y contarle qué se está viendo. (En la app de
+  // Fire TV lo hace su reproductor.)
+  accionTele.current = ({ accion, valor }) => {
+    const video = document.querySelector('video');
+    if (!video || !current) return;
+    if (accion === 'pausa') video.pause();
+    else if (accion === 'seguir') void Promise.resolve(video.play()).catch(() => {});
+    else if (!current.live && player.current) player.current.seek(accion === 'ir' ? valor : player.current.time() + valor);
+    if (watching && !current.live) verPanel('ver');
+  };
+  useEffect(() => {
+    if (!tv || nativo) return;
+    let clave = '';
+    let ultimo = 0;
+    let t0 = 0;
+    const mirar = () => {
+      const m = currentRef.current;
+      const video = document.querySelector('video');
+      const p = player.current;
+      if (!m || !video || !p) return;
+      const pausa = video.paused && video.readyState >= 2;
+      const pos = m.live ? 0 : p.time();
+      const dur = m.live ? 0 : p.duration();
+      const ahora = Date.now();
+      const k = `${m.id} ${m.src} ${pausa}`;
+      const salto = Math.abs(pos - (t0 + (pausa || m.live ? 0 : (ahora - ultimo) / 1000))) > 3;
+      // Al momento si cambia algo; si no, de vez en cuando para que el móvil no se descuadre.
+      if (k === clave && !salto && ahora - ultimo < 4000) return;
+      clave = k;
+      ultimo = ahora;
+      t0 = pos;
+      informar({ media: m, t: Math.floor(pos) || 0, d: isFinite(dur) && dur > 0 ? Math.floor(dur) : 0, pausa });
+    };
+    const timer = setInterval(mirar, 1000);
+    return () => {
+      clearInterval(timer);
+      informar(null);
+    };
+  }, [tv]);
 
   // Al cambiar de vídeo: se avisa si se sigue donde se dejó y se olvida la cuenta atrás.
   useEffect(() => {
@@ -1057,7 +1186,7 @@ function Main({
           if (!u) return;
           if (i === start) r.start = r.items.length;
           if (previo && x.id === previo.id) r.anterior = r.items.length;
-          r.items.push({ id: x.id, name: x.name, url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
+          r.items.push({ id: x.id, name: x.name, src: x.src, kind: m.live ? 'hls' : 'file', url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}) });
         });
         if (!urls[start]) throw new Error('missing');
         reproducir(r);
@@ -1157,6 +1286,12 @@ function Main({
     if (!pendiente || !listo) return;
     setPendiente(null);
     const { play: m, serie, ficha: f, denuevo } = pendiente;
+    // Desde el móvil: por donde iba allí, si es más reciente que lo de aquí.
+    const nuevo = conDesde(progressMap, pendiente);
+    if (nuevo) {
+      setProgressMap(nuevo);
+      if (m && !nativo && !denuevo && current && current.id === m.id) player.current?.seek(pendiente.desde!);
+    }
     if (f) {
       setFicha(f);
       return;
@@ -1655,20 +1790,17 @@ function Main({
         {destino ? (
           <div className="player en-tele mando-tele" role="region" aria-label={t('Viendo en otra tele')}>
             <div className="nativo-card">
-              <span className="nativo-label">{t('Se está viendo en «{tele}»', { tele: destino.nombre })}</span>
-              <strong className="nativo-name">{current ? current.name : t('Elige algo en la lista')}</strong>
-              <p className="nativo-hint">{t('Lo que elijas en la lista se pondrá en la tele.')}</p>
-              <div className="en-tele-botones">
-                <button
-                  className="ghost"
-                  onClick={() => {
-                    setDestino(null);
-                    setAvisoTele('');
-                  }}
-                >
-                  {t('Dejar de mandar y verlo aquí')}
-                </button>
-              </div>
+              <MandoTele
+                tele={destino.nombre}
+                media={current}
+                estado={estadoTele}
+                parada={Boolean(teleDestino) && !estadoTele && (parada || confirmado.current)}
+                trayendo={trayendo}
+                onAccion={accionEnTele}
+                onCanal={section === 'live' && !open && current && current.live && items.length > 1 && items.some((ch) => ch.id === current.id) ? zap : undefined}
+                onPoner={() => current && play(current)}
+                onAqui={traerAqui}
+              />
               {avisoTele && <p className="error">{avisoTele}</p>}
             </div>
           </div>

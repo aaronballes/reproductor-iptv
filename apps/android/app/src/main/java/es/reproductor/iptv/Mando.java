@@ -1,5 +1,6 @@
 package es.reproductor.iptv;
 
+import java.util.ArrayDeque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,17 +28,26 @@ final class Mando {
     private static final long VIVA_MS = 15000L;
     private static final int MAX_TELES = 20;
     private static final int MAX_ORDEN = 4000;
+    private static final int MAX_ORDENES = 10;
+    /** Pausar, adelantar, parar… lo que está puesto (saltar e ir llevan los segundos). */
+    private static final Pattern ACCION = Pattern.compile(
+            "^\\{\"accion\":\"(pausa|seguir|parar|saltar|ir)\"(,\"valor\":-?\\d{1,6})?\\}$");
     private static final Pattern ID = Pattern.compile("^[A-Za-z0-9_-]{6,40}$");
 
     private static final class Registro {
         String nombre;
         long visto;
-        String orden;
+        /** Lo que está poniendo (JSON que escribe la tele), o vacío. */
+        String estado = "";
+        /** Última pregunta: si la tele recarga la página, la de antes ya no se lleva nada. */
+        int turno;
+        final ArrayDeque<String> ordenes = new ArrayDeque<>();
     }
 
     private static final Map<String, Registro> teles = new LinkedHashMap<>();
     private static Oyente oyente;
     private static String nombreLocal = "";
+    private static String estadoLocal = "";
 
     private Mando() {
     }
@@ -71,16 +81,66 @@ final class Mando {
         StringBuilder b = new StringBuilder("{\"teles\":[");
         boolean primera = true;
         if (oyente != null) {
-            b.append("{\"id\":\"").append(ESTA).append("\",\"nombre\":\"").append(nombreLocal).append("\"}");
+            b.append("{\"id\":\"").append(ESTA).append("\",\"nombre\":\"").append(nombreLocal)
+                    .append("\",\"estado\":").append(texto(estadoLocal)).append('}');
             primera = false;
         }
         for (Map.Entry<String, Registro> e : teles.entrySet()) {
             if (!primera) b.append(',');
             primera = false;
-            b.append("{\"id\":\"").append(e.getKey()).append("\",\"nombre\":\"").append(e.getValue().nombre).append("\"}");
+            b.append("{\"id\":\"").append(e.getKey()).append("\",\"nombre\":\"").append(e.getValue().nombre)
+                    .append("\",\"estado\":").append(texto(e.getValue().estado)).append('}');
         }
         return b.append("]}").toString();
     }
+
+    /** Un texto cualquiera como cadena JSON. */
+    private static String texto(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c < 0x20) b.append(' ');
+            else b.append(c);
+        }
+        return b.append('"').toString();
+    }
+
+    static boolean esAccion(String orden) {
+        return ACCION.matcher(orden).matches();
+    }
+
+    /** Este aparato (una tele) cuenta qué está poniendo su reproductor; vacío si nada. */
+    static synchronized void estadoLocal(String estado) {
+        estadoLocal = estado;
+    }
+
+    /** Una tele abierta en el navegador cuenta qué está poniendo. */
+    static synchronized void informar(String id, String estado) {
+        Registro r = teles.get(id);
+        if (r != null && estado.length() <= MAX_ORDEN) r.estado = estado;
+    }
+
+    /**
+     * Como esperar(), pero si no hay nada deja la pregunta abierta hasta «ms» por si lo mandan
+     * mientras: así la tele obedece al momento.
+     */
+    static synchronized String escuchar(String id, String nombre, long ms) throws InterruptedException {
+        long fin = System.currentTimeMillis() + ms;
+        String r = esperar(id, nombre);
+        Registro yo = teles.get(id);
+        int turno = yo == null ? 0 : ++yo.turno;
+        while (r.equals(NADA)) {
+            long queda = fin - System.currentTimeMillis();
+            if (queda <= 0) break;
+            Mando.class.wait(queda);
+            Registro x = teles.get(id);
+            if (x != null && x.turno == turno && !x.ordenes.isEmpty()) r = esperar(id, nombre);
+        }
+        return r;
+    }
+
+    private static final String NADA = "{\"orden\":null}";
 
     /** La tele pregunta: queda apuntada y se lleva lo que le hayan mandado. JSON {"orden": …}. */
     static synchronized String esperar(String id, String nombre) {
@@ -88,22 +148,22 @@ final class Mando {
         limpiar(ahora);
         Registro r = teles.get(id);
         if (r == null) {
-            if (teles.size() >= MAX_TELES) return "{\"orden\":null}";
+            if (teles.size() >= MAX_TELES) return NADA;
             r = new Registro();
             teles.put(id, r);
         }
         r.visto = ahora;
         r.nombre = nombreValido(nombre);
-        String orden = r.orden;
-        r.orden = null;
-        return "{\"orden\":" + (orden == null ? "null" : orden) + "}";
+        String orden = r.ordenes.poll();
+        return orden == null ? NADA : "{\"orden\":" + orden + "}";
     }
 
     /** Deja algo para una tele. false si esa tele ya no está encendida o no vale lo mandado. */
     static boolean mandar(String id, String orden) {
         if (orden == null || orden.length() > MAX_ORDEN) return false;
         String o = orden.trim();
-        if (!o.startsWith("{\"media\":{") || !o.endsWith("}")) return false;
+        boolean accion = esAccion(o);
+        if (!accion && (!o.startsWith("{\"media\":{") || !o.endsWith("}"))) return false;
         Oyente local;
         synchronized (Mando.class) {
             if (ESTA.equals(id)) {
@@ -112,7 +172,10 @@ final class Mando {
                 limpiar(System.currentTimeMillis());
                 Registro r = teles.get(id);
                 if (r == null) return false;
-                r.orden = o;
+                // Un vídeo nuevo deja sin sentido lo que hubiera pendiente para el anterior.
+                if (!accion) r.ordenes.clear();
+                if (r.ordenes.size() < MAX_ORDENES) r.ordenes.add(o);
+                Mando.class.notifyAll();
                 return true;
             }
         }

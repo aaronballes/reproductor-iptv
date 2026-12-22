@@ -72,6 +72,8 @@ interface Puente {
   mandoTeles?(): string;
   mandoMandar?(tele: string, orden: string): boolean;
   mandoSoyTele?(nombre: string): void;
+  /** Móvil: cierra el vídeo de la ventanita antes de mandarlo a la tele. true si había uno. */
+  mandoSoltar?(): boolean;
 }
 
 declare global {
@@ -398,8 +400,8 @@ export interface Reproduccion {
   start: number;
   /** Segundo por el que empezar el primero (seguir donde se dejó). */
   startAt: number;
-  /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. */
-  items: { id: string; name: string; url: string; hls: boolean; alt?: string }[];
+  /** alt: el mismo canal pedido de otra forma (HLS), por si así no arranca. src y kind: para contarle al móvil qué se está viendo. */
+  items: { id: string; name: string; url: string; hls: boolean; alt?: string; src?: string; kind?: string }[];
   /** En directo: posición en items del canal que se veía antes (◀ o la tecla de canal anterior vuelve a él). */
   anterior?: number;
   /** Temporizador para dormir: hora (ms) a la que parar el vídeo. */
