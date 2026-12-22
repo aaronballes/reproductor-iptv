@@ -1817,8 +1817,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     window.iptvPremium(JSON.stringify(window.__premium));
   });
   check('Premium: al pagar se activa al momento, sin perder el foco del mando',
-    /Ya tienes Premium/.test(await gratis.textContent('dialog.premium'))
-    && await gratis.evaluate(() => document.activeElement.classList.contains('close')));
+    await gratis.waitForFunction(() => /Ya tienes Premium/.test(document.querySelector('dialog.premium').textContent)
+      && document.activeElement.classList.contains('close'), null, { timeout: 3000 }).then(() => true, () => false));
   await gratis.click('dialog.premium .close');
   await gratis.click('.ficha-despues');
   check('Premium: después de pagar funciona lo que estaba bloqueado',
