@@ -19,7 +19,7 @@ play=$("$aapt" dump badging "$2")
 ok 'Downloader: mismo identificador de siempre' si "$descarga" "^package: name='es\.reproductor\.iptv'"
 ok 'Downloader: puede instalar versiones nuevas' si "$descarga" 'REQUEST_INSTALL_PACKAGES'
 ok 'Downloader: mantiene Android 14 como destino' si "$descarga" "^targetSdkVersion:'34'"
-ok 'Play: identificador propio' si "$play" "^package: name='es\.reproductoriptv\.app'"
+ok 'Play: identificador propio' si "$play" "^package: name='es\.teleteca\.app'"
 ok 'Play: sin permiso para instalar apps' no "$play" 'REQUEST_INSTALL_PACKAGES'
 ok 'Play: destino Android 16 (API 36)' si "$play" "^targetSdkVersion:'36'"
 ok 'Play: puede cobrar con Google Play' si "$play" 'com\.android\.vending\.BILLING'

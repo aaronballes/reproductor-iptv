@@ -2,7 +2,7 @@
 
 ## Nombre (máximo 30 caracteres)
 
-Reproductor IPTV
+Teleteca IPTV
 
 ## Descripción breve (máximo 80 caracteres)
 
@@ -10,7 +10,7 @@ Reproduce tu propia lista IPTV en el móvil y en Android TV. No incluye canales.
 
 ## Descripción completa
 
-Reproductor IPTV es un reproductor para ver la lista que ya tienes, en el móvil, la tableta y Android TV.
+Teleteca IPTV es un reproductor para ver la lista que ya tienes, en el móvil, la tableta y Android TV.
 
 IMPORTANTE: la app no incluye canales, películas, series ni listas, y no los vende ni los recomienda. Tienes que añadir tu propia lista M3U o los datos de Xtream Codes de un servicio que tengas derecho a usar.
 

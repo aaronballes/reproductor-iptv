@@ -146,7 +146,7 @@ const servidor = http.createServer((req, res) => {
     const p = await navegador.newPage({ viewport: { width, height } });
     await p.setContent(`<body style="margin:0;height:${height}px;display:flex;align-items:center;justify-content:center;
       background:linear-gradient(135deg,#17233f,#2a1d5c);color:#fff;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
-      <img src="${svg}" width="${logo}" height="${logo}"><div style="margin-left:${logo / 5}px;font-size:${letra}px;font-weight:700;line-height:1.1">Reproductor<br>IPTV
+      <img src="${svg}" width="${logo}" height="${logo}"><div style="margin-left:${logo / 5}px;font-size:${letra}px;font-weight:700;line-height:1.1">Teleteca<br>IPTV
       <div style="font-size:${letra * 0.4}px;font-weight:400;margin-top:14px;opacity:.85">Tu lista, en el móvil y en la tele</div></div></body>`);
     await p.screenshot({ path: path.join(salida, `${nombre}.png`) });
   }
