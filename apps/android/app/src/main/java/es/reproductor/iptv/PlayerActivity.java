@@ -5,21 +5,24 @@ import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Rational;
 import android.util.TypedValue;
-import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -27,6 +30,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
+import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
@@ -43,6 +47,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.ui.PlayerControlView;
 import androidx.media3.ui.PlayerView;
 
 import org.json.JSONArray;
@@ -108,16 +113,15 @@ public class PlayerActivity extends Activity {
     private TextView aviso;
     /** Móvil: enviar a una tele con Chromecast (null si el aparato no puede). */
     private Enviar enviar;
-    private TextView enviarBtn;
+    private ImageButton enviarBtn;
     /** Tele a la que se está enviando ahora, o null. */
     private String teleActual;
     private boolean iniciandoEnvio;
     /** Por dónde iba la tele al dejar de enviar (ms), o -1. */
     private long posTele = -1;
     private boolean live;
-    /** Móvil o tableta: se maneja con el dedo (deslizar para cambiar de canal). */
+    /** Móvil o tableta: se maneja con el dedo (los controles salen al tocar el vídeo). */
     private boolean tactil;
-    private GestureDetector gestos;
     /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
     private int actual;
     private int elegido;
@@ -146,7 +150,8 @@ public class PlayerActivity extends Activity {
     private boolean premium;
     /** Se ha tocado algo de Premium sin tenerlo: la página lo explica al cerrarse el reproductor. */
     private String pidePremium = "";
-    private TextView minimizarBtn;
+    /** Móvil: vuelve al canal que se veía antes (null en la tele, que tiene ◀). */
+    private ImageButton anteriorBtn;
     private LinearLayout botones;
     private AlertDialog idiomas;
     private AlertDialog avisoPrograma;
@@ -267,26 +272,7 @@ public class PlayerActivity extends Activity {
         if (!tactil) handler.postDelayed(contar, 1000);
         premium = Premium.activo(this);
         montarPantalla();
-        if (tactil) {
-            pantallaCompleta();
-            // En directo: deslizar hacia arriba o abajo cambia de canal.
-            gestos = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-                @Override
-                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                    if (!live || e1 == null || items.size() < 2) return false;
-                    float dy = e2.getY() - e1.getY();
-                    float dx = e2.getX() - e1.getX();
-                    // Deslizar hacia la derecha: el canal que se veía antes.
-                    if (dx > dp(80) && Math.abs(dx) > Math.abs(dy) * 1.5f && previo >= 0) {
-                        irAlAnterior();
-                        return true;
-                    }
-                    if (Math.abs(dy) < dp(60) || Math.abs(dy) < Math.abs(dx) * 1.5f) return false;
-                    cambiarCanal(dy < 0 ? 1 : -1);
-                    return true;
-                }
-            });
-        }
+        if (tactil) pantallaCompleta();
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Descarga.UA)
@@ -310,7 +296,7 @@ public class PlayerActivity extends Activity {
         else if (!subtitulos.isEmpty()) pistas.setPreferredTextLanguage(subtitulos);
         player.setTrackSelectionParameters(pistas.build());
         player.addListener(new Oyente());
-        view.setPlayer(player);
+        view.setPlayer(tactil && live && items.size() > 1 ? new ConCanales(player) : player);
         if (tactil) {
             iniciandoEnvio = true;
             enviar = Enviar.crear(this, this::cambioEnvio);
@@ -339,66 +325,138 @@ public class PlayerActivity extends Activity {
         view.setKeepScreenOn(true);
         view.setControllerShowTimeoutMs(4000);
         if (live) {
-            view.setShowNextButton(false);
-            view.setShowPreviousButton(false);
+            // Móvil: los botones ⏮ ⏭ de siempre, a los lados de la pausa, cambian de canal.
+            boolean canales = tactil && items.size() > 1;
+            view.setShowNextButton(canales);
+            view.setShowPreviousButton(canales);
             view.setShowFastForwardButton(false);
             view.setShowRewindButton(false);
         }
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             if (visibility == View.VISIBLE && !live) mostrarRotulo(items.get(player.getCurrentMediaItemIndex()).name, "", 4000);
+            else if (visibility == View.VISIBLE && tactil) mostrarRotulo(items.get(elegido).name, "", 4000);
+            pintarBotones();
         });
+        if (tactil) {
+            // Sin animación, los controles se van de una vez y a la par que los botones de arriba.
+            PlayerControlView controles = view.findViewById(androidx.media3.ui.R.id.exo_controller);
+            if (controles != null) controles.setAnimationEnabled(false);
+        }
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
         rotulo = new TextView(this);
         rotulo.setTextColor(Color.WHITE);
-        rotulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        rotulo.setBackgroundColor(0xCC111827);
+        rotulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, tactil ? 18 : 22);
+        rotulo.setBackground(fondo());
         int pad = dp(16);
         rotulo.setPadding(pad, pad / 2, pad, pad / 2);
         FrameLayout.LayoutParams lr = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        lr.setMargins(dp(32), dp(24), dp(32), 0);
+        // En el móvil, sin llegar a los botones de arriba a la derecha.
+        if (tactil) lr.setMargins(dp(24), dp(16), dp(24 + 3 * 48 + 16), 0);
+        else lr.setMargins(dp(32), dp(24), dp(32), 0);
         root.addView(rotulo, lr);
 
         aviso = new TextView(this);
         aviso.setTextColor(Color.WHITE);
-        aviso.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        aviso.setTextSize(TypedValue.COMPLEX_UNIT_SP, tactil ? 15 : 20);
         aviso.setGravity(Gravity.CENTER);
-        aviso.setBackgroundColor(0xCC111827);
-        aviso.setPadding(pad * 2, pad, pad * 2, pad);
+        aviso.setBackground(fondo());
+        aviso.setPadding(pad * 2, tactil ? pad / 2 : pad, pad * 2, tactil ? pad / 2 : pad);
         aviso.setVisibility(View.GONE);
         FrameLayout.LayoutParams la = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         la.setMargins(dp(64), 0, dp(64), 0);
+        if (tactil) {
+            // En el móvil, debajo de los botones del centro: con un canal que falla hay que poder cambiar.
+            la.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            la.setMargins(dp(24), 0, dp(24), dp(80));
+        }
         root.addView(aviso, la);
 
-        // Móvil: arriba a la derecha, «Minimizar» (el vídeo sigue en una ventanita) y «Enviar a la
-        // tele» (Chromecast, solo si hay alguna tele).
-        botones = new LinearLayout(this);
-        botones.setOrientation(LinearLayout.HORIZONTAL);
-        minimizarBtn = new TextView(this);
-        minimizarBtn.setTextColor(Color.WHITE);
-        minimizarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        minimizarBtn.setBackgroundColor(0xCC111827);
-        minimizarBtn.setPadding(pad, pad / 2, pad, pad / 2);
-        minimizarBtn.setText(puedeVentanita() ? Textos.t("Minimizar") : Textos.t("Volver a la lista"));
-        minimizarBtn.setVisibility(tactil ? View.VISIBLE : View.GONE);
-        minimizarBtn.setOnClickListener(v -> minimizar());
-        botones.addView(minimizarBtn);
-        enviarBtn = new TextView(this);
-        enviarBtn.setTextColor(Color.WHITE);
-        enviarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        enviarBtn.setBackgroundColor(0xCC111827);
-        enviarBtn.setPadding(pad, pad / 2, pad, pad / 2);
-        enviarBtn.setText("Enviar a la tele");
-        enviarBtn.setVisibility(View.GONE);
-        enviarBtn.setOnClickListener(v -> enviarATele());
-        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(-2, -2);
-        lb.setMargins(dp(12), 0, 0, 0);
-        botones.addView(enviarBtn, lb);
-        FrameLayout.LayoutParams le = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        le.setMargins(0, dp(24), dp(32), 0);
-        root.addView(botones, le);
+        if (tactil) {
+            // Arriba a la derecha y solo con los controles a la vista: el canal de antes, enviar a la
+            // tele (Chromecast, solo si hay alguna) y minimizar (el vídeo sigue en una ventanita).
+            botones = new LinearLayout(this);
+            botones.setOrientation(LinearLayout.HORIZONTAL);
+            anteriorBtn = boton(R.drawable.ic_canal_antes, "Volver al canal que veías antes", this::irAlAnterior);
+            enviarBtn = boton(R.drawable.ic_enviar, "Enviar a la tele", this::enviarATele);
+            enviarBtn.setVisibility(View.GONE);
+            if (puedeVentanita()) boton(R.drawable.ic_minimizar, "Minimizar", this::minimizar);
+            else boton(R.drawable.ic_volver, "Volver a la lista", this::minimizar);
+            FrameLayout.LayoutParams le = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            le.setMargins(0, dp(16), dp(24), 0);
+            root.addView(botones, le);
+            pintarBotones();
+        }
 
         setContentView(root);
+    }
+
+    /** Botón de arriba a la derecha: solo el icono, como los demás controles del vídeo. */
+    private ImageButton boton(int icono, String texto, Runnable alTocar) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(icono);
+        GradientDrawable circulo = new GradientDrawable();
+        circulo.setShape(GradientDrawable.OVAL);
+        circulo.setColor(Color.WHITE);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, circulo));
+        ponerTexto(b, texto);
+        b.setOnClickListener(v -> alTocar.run());
+        botones.addView(b, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return b;
+    }
+
+    /** Lo que hace el botón: lo dice el lector de pantalla y sale al dejar el dedo encima. */
+    private static void ponerTexto(ImageButton b, String texto) {
+        b.setContentDescription(Textos.t(texto));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setTooltipText(Textos.t(texto));
+    }
+
+    /** Los botones de arriba salen y se van con los controles (y se quedan mientras se envía a la tele). */
+    private void pintarBotones() {
+        if (botones == null) return;
+        boolean ver = !enVentanita() && (view.isControllerFullyVisible() || teleActual != null);
+        botones.setVisibility(ver ? View.VISIBLE : View.GONE);
+        anteriorBtn.setVisibility(live && previo >= 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** Fondo de los rótulos: en el móvil, con las esquinas redondeadas. */
+    private GradientDrawable fondo() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xCC111827);
+        if (tactil) g.setCornerRadius(dp(10));
+        return g;
+    }
+
+    /**
+     * Móvil, en directo: para los controles del vídeo siempre hay «siguiente» y «anterior», y son los
+     * canales de la lista.
+     */
+    private final class ConCanales extends ForwardingPlayer {
+        ConCanales(Player p) {
+            super(p);
+        }
+
+        @Override
+        public Player.Commands getAvailableCommands() {
+            return super.getAvailableCommands().buildUpon()
+                    .addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_PREVIOUS)
+                    .build();
+        }
+
+        @Override
+        public boolean isCommandAvailable(int command) {
+            return command == COMMAND_SEEK_TO_NEXT || command == COMMAND_SEEK_TO_PREVIOUS || super.isCommandAvailable(command);
+        }
+
+        @Override
+        public void seekToNext() {
+            cambiarCanal(1);
+        }
+
+        @Override
+        public void seekToPrevious() {
+            cambiarCanal(-1);
+        }
     }
 
     /** Cambios en el envío a la tele: se para aquí al empezar y se sigue aquí al dejarlo. */
@@ -408,15 +466,17 @@ public class PlayerActivity extends Activity {
         teleActual = tele;
         if (enviarBtn != null) {
             enviarBtn.setVisibility(hayTeles || tele != null ? View.VISIBLE : View.GONE);
-            enviarBtn.setText(tele != null ? Textos.t("Dejar de enviar") : Textos.t("Enviar a la tele"));
+            enviarBtn.setImageResource(tele != null ? R.drawable.ic_enviando : R.drawable.ic_enviar);
+            ponerTexto(enviarBtn, tele != null ? "Dejar de enviar" : "Enviar a la tele");
         }
+        pintarBotones();
         if (player == null) return;
         if (tele != null && !antes) {
             // La tele se conecta ella al proveedor: aquí se para para no gastar otra conexión.
             apuntar(false);
             handler.removeCallbacks(reintentar);
             player.stop();
-            mostrarAviso(Textos.t("Se está viendo en «") + tele + Textos.t("».\nToca «Dejar de enviar» para seguir viendo aquí."));
+            mostrarAviso(Textos.t("Se está viendo en «") + tele + Textos.t("».\nToca el icono de la tele, arriba a la derecha, para seguir viendo aquí."));
         } else if (tele == null && antes) {
             aviso.setVisibility(View.GONE);
             if (!live && posTele >= 0) player.seekTo(posTele);
@@ -475,6 +535,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void abrirCanal() {
+        pintarBotones();
         if (teleActual != null && enviar != null) {
             // Se está viendo en la tele: el canal nuevo se pone allí.
             Enviar.Video v = videoParaTele(actual, 0);
@@ -493,8 +554,7 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         String ayuda = items.size() < 2 ? ""
-                : tactil ? (previo >= 0 ? Textos.t("Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior")
-                        : Textos.t("Desliza hacia arriba o abajo para cambiar de canal"))
+                : tactil ? Textos.t("Toca la pantalla para cambiar de canal")
                 : previo >= 0 ? Textos.t("▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver")
                 : Textos.t("▲▼ cambiar de canal · OK idioma y opciones · Atrás volver");
         mostrarRotulo(it.name, ayuda, 4000);
@@ -609,7 +669,7 @@ public class PlayerActivity extends Activity {
                 mostrarAviso(Textos.t("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde."));
                 return;
             }
-            String otro = tactil ? Textos.t("Desliza para probar otro canal o vuelve atrás.")
+            String otro = tactil ? Textos.t("Toca la pantalla para probar otro canal o vuelve atrás.")
                     : Textos.t("Prueba otro canal con ▲▼ o vuelve con Atrás.");
             if (lentos >= MAX_LENTOS) {
                 mostrarAviso((ocupada ? enUso : Textos.t("No se puede ver este canal ahora mismo.")) + "\n" + otro);
@@ -677,14 +737,6 @@ public class PlayerActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_DOWN && seguirViendo()) return true;
-        if (gestos != null && gestos.onTouchEvent(e)) {
-            // Ha sido un deslizamiento para cambiar de canal: el reproductor no lo toma como un toque.
-            MotionEvent cancelar = MotionEvent.obtain(e);
-            cancelar.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancelar);
-            cancelar.recycle();
-            return true;
-        }
         return super.dispatchTouchEvent(e);
     }
 
@@ -1033,12 +1085,14 @@ public class PlayerActivity extends Activity {
         if (view == null) return;
         // En la ventanita no caben los controles ni los rótulos.
         view.setUseController(!enVentana);
-        if (botones != null) botones.setVisibility(enVentana ? View.GONE : View.VISIBLE);
         if (enVentana) {
             rotulo.setVisibility(View.GONE);
             view.hideController();
             if (idiomas != null && idiomas.isShowing()) idiomas.dismiss();
+        } else {
+            view.showController();
         }
+        pintarBotones();
         // La lista de la app vuelve a verse detrás de la ventanita para elegir otra cosa.
         MainActivity.ejecutar("window.iptvNativoMinimizado && window.iptvNativoMinimizado(" + enVentana + ")");
     }

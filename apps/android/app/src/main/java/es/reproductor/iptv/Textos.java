@@ -57,15 +57,15 @@ final class Textos {
         EN.put("Dejar de enviar", "Stop casting");
         EN.put("Enviar a la tele", "Cast to TV");
         EN.put("Se está viendo en «", "Playing on “");
-        EN.put("».\nToca «Dejar de enviar» para seguir viendo aquí.", "”.\nTap “Stop casting” to keep watching here.");
+        EN.put("».\nToca el icono de la tele, arriba a la derecha, para seguir viendo aquí.",
+                "”.\nTap the TV icon at the top right to keep watching here.");
         EN.put("Este canal no se puede enviar a la tele", "This channel can’t be cast to the TV");
         EN.put("Chromecast solo admite canales en HLS y tu proveedor lo da en otro formato.",
                 "Chromecast only supports HLS channels and your provider uses another format.");
         EN.put("En «", "On “");
         EN.put("»", "”");
-        EN.put("Desliza arriba o abajo para cambiar de canal, a la derecha para el anterior",
-                "Swipe up or down to change channel, right for the last one");
-        EN.put("Desliza hacia arriba o abajo para cambiar de canal", "Swipe up or down to change channel");
+        EN.put("Toca la pantalla para cambiar de canal", "Tap the screen to change channel");
+        EN.put("Volver al canal que veías antes", "Back to the last channel");
         EN.put("▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver",
                 "▲▼ change channel · ◀ last channel · OK language and options · Back exit");
         EN.put("▲▼ cambiar de canal · OK idioma y opciones · Atrás volver",
@@ -78,7 +78,7 @@ final class Textos {
         EN.put("Probando otra forma de conectar con el canal…", "Trying another way to connect to the channel…");
         EN.put("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.",
                 "This video couldn’t be opened.\nGo back and try again later.");
-        EN.put("Desliza para probar otro canal o vuelve atrás.", "Swipe to try another channel or go back.");
+        EN.put("Toca la pantalla para probar otro canal o vuelve atrás.", "Tap the screen to try another channel or go back.");
         EN.put("Prueba otro canal con ▲▼ o vuelve con Atrás.", "Try another channel with ▲▼ or press Back.");
         EN.put("No se puede ver este canal ahora mismo.", "This channel can’t be watched right now.");
         EN.put("\nSe volverá a intentar sola en 20 segundos. ", "\nIt will retry automatically in 20 seconds. ");
