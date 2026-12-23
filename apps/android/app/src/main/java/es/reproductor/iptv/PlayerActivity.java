@@ -116,6 +116,13 @@ public class PlayerActivity extends Activity {
     private ImageButton enviarBtn;
     /** Tele a la que se está enviando ahora, o null. */
     private String teleActual;
+    /** Hay algún Chromecast en la wifi. */
+    private boolean hayCast;
+    /** Teles de la wifi con esta app abierta: {id, nombre}. */
+    private final List<String[]> cercanas = new ArrayList<>();
+    /** La que se ha elegido: la página le manda lo que se estaba viendo al cerrarse el reproductor. */
+    private String[] irATele;
+    private AlertDialog elegirTele;
     private boolean iniciandoEnvio;
     /** Por dónde iba la tele al dejar de enviar (ms), o -1. */
     private long posTele = -1;
@@ -133,6 +140,8 @@ public class PlayerActivity extends Activity {
     /** Se está probando el canal en su otra forma (HLS). */
     private boolean usandoAlt;
     private int lentos;
+    /** Ya no se va a intentar más seguido: se le cuenta al móvil que mandó esto. */
+    private boolean fallido;
     /** Temporizador para dormir: aviso en pantalla, se siguió viendo o se paró solo. */
     private boolean avisoSueno;
     private String temporizador = "";
@@ -188,6 +197,7 @@ public class PlayerActivity extends Activity {
             if (i < 0 || i >= items.size() || items.get(i).src.isEmpty()) return;
             Item it = items.get(i);
             long d = player.getDuration();
+            int como = player.getPlaybackState();
             try {
                 Mando.estadoLocal(new JSONObject()
                         .put("media", new JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind)
@@ -195,10 +205,31 @@ public class PlayerActivity extends Activity {
                         .put("t", live ? 0 : player.getCurrentPosition() / 1000)
                         .put("d", live || d == C.TIME_UNSET ? 0 : d / 1000)
                         .put("pausa", !player.getPlayWhenReady())
+                        .put("cargando", como != Player.STATE_READY && como != Player.STATE_ENDED)
+                        .put("error", como == Player.STATE_IDLE && (fallido || reintentos > 3))
                         .toString());
             } catch (JSONException ignored) {
                 // No se cuenta esta vez.
             }
+        }
+    };
+
+    /** Móvil: teles con esta app a las que se puede pasar el vídeo. */
+    private final Runnable buscarCercanas = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, 3000);
+            cercanas.clear();
+            try {
+                JSONArray l = new JSONObject(Cercanas.teles(PlayerActivity.this)).getJSONArray("teles");
+                for (int i = 0; i < l.length(); i++) {
+                    JSONObject o = l.getJSONObject(i);
+                    cercanas.add(new String[]{o.getString("id"), o.getString("nombre")});
+                }
+            } catch (JSONException ignored) {
+                // Ninguna.
+            }
+            verEnviar();
         }
     };
 
@@ -269,7 +300,8 @@ public class PlayerActivity extends Activity {
         handler.postDelayed(mirarAvisos, 5000);
         elegido = actual;
         tactil = !MainActivity.esTele(this);
-        if (!tactil) handler.postDelayed(contar, 1000);
+        if (!tactil) handler.postDelayed(contar, 200);
+        else handler.post(buscarCercanas);
         premium = Premium.activo(this);
         montarPantalla();
         if (tactil) pantallaCompleta();
@@ -382,7 +414,7 @@ public class PlayerActivity extends Activity {
 
         if (tactil) {
             // Arriba a la derecha y solo con los controles a la vista: el canal de antes, enviar a la
-            // tele (Chromecast, solo si hay alguna) y minimizar (el vídeo sigue en una ventanita).
+            // tele (con esta app o Chromecast, solo si hay alguna) y minimizar (el vídeo sigue en una ventanita).
             botones = new LinearLayout(this);
             botones.setOrientation(LinearLayout.HORIZONTAL);
             anteriorBtn = boton(R.drawable.ic_canal_antes, "Volver al canal que veías antes", this::irAlAnterior);
@@ -472,8 +504,9 @@ public class PlayerActivity extends Activity {
         if (iniciandoEnvio || !premium) tele = null;
         boolean antes = teleActual != null;
         teleActual = tele;
+        hayCast = hayTeles;
+        verEnviar();
         if (enviarBtn != null) {
-            enviarBtn.setVisibility(hayTeles || tele != null ? View.VISIBLE : View.GONE);
             enviarBtn.setImageResource(tele != null ? R.drawable.ic_enviando : R.drawable.ic_enviar);
             ponerTexto(enviarBtn, tele != null ? "Dejar de enviar" : "Enviar a la tele");
         }
@@ -495,9 +528,36 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private void verEnviar() {
+        if (enviarBtn == null) return;
+        enviarBtn.setVisibility(hayCast || teleActual != null || !cercanas.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Sigue en una tele con esta app: se cierra aquí y la página se lo manda. */
+    private void pasarA(String[] tele) {
+        irATele = tele;
+        finish();
+    }
+
+    private void elegirTele() {
+        List<String[]> teles = new ArrayList<>(cercanas);
+        List<String> nombres = new ArrayList<>();
+        for (String[] t : teles) nombres.add(t[1]);
+        if (hayCast) nombres.add("Chromecast");
+        elegirTele = new AlertDialog.Builder(this)
+                .setTitle(Textos.t("Ver en la tele"))
+                .setItems(nombres.toArray(new String[0]), (d, n) -> {
+                    if (n < teles.size()) pasarA(teles.get(n));
+                    else enviarAChromecast();
+                })
+                .setNegativeButton(Textos.t("Cerrar"), null)
+                .create();
+        elegirTele.show();
+    }
+
     /** Botón «Enviar a la tele»: pone en la tele lo que se está viendo (o deja de enviar). */
     private void enviarATele() {
-        if (enviar == null || player == null) return;
+        if (player == null) return;
         if (!premium) {
             pidePremium = "tele";
             finish();
@@ -508,6 +568,13 @@ public class PlayerActivity extends Activity {
             enviar.dejar();
             return;
         }
+        if (cercanas.size() == 1 && !hayCast) pasarA(cercanas.get(0));
+        else if (!cercanas.isEmpty()) elegirTele();
+        else enviarAChromecast();
+    }
+
+    private void enviarAChromecast() {
+        if (enviar == null || player == null) return;
         Enviar.Video v = videoParaTele(live ? actual : player.getCurrentMediaItemIndex(), live ? 0 : player.getCurrentPosition());
         if (v != null) enviar.enviar(v);
     }
@@ -554,6 +621,7 @@ public class PlayerActivity extends Activity {
         reintentos = 0;
         lentos = 0;
         visto = false;
+        fallido = false;
         usandoAlt = false;
         handler.removeCallbacks(reintentar);
         ocultarAviso();
@@ -612,6 +680,7 @@ public class PlayerActivity extends Activity {
             if (state == Player.STATE_READY) {
                 reintentos = 0;
                 lentos = 0;
+                fallido = false;
                 visto = true;
                 ocultarAviso();
             } else if (state == Player.STATE_ENDED && live) {
@@ -657,6 +726,7 @@ public class PlayerActivity extends Activity {
         String enUso = Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n")
                 + Textos.t("Cierra la app en el otro aparato o espera a que terminen.");
         handler.removeCallbacks(reintentar);
+        fallido = ocupada || reintentos >= MAX_REINTENTOS;
         if (!live && ocupada) {
             mostrarAviso(enUso + Textos.t(" Luego vuelve a intentarlo."));
             return;
@@ -831,6 +901,7 @@ public class PlayerActivity extends Activity {
             out.put("progress", list);
             out.put("temporizador", temporizador);
             if (reemplazado) out.put("reemplazado", true);
+            if (irATele != null) out.put("tele", irATele[0]).put("teleNombre", irATele[1]);
             if (!pidePremium.isEmpty()) out.put("premium", pidePremium);
             if (vozElegida != null) out.put("voz", vozElegida);
             if (subsElegidos != null) out.put("subtitulos", subsElegidos);
@@ -840,9 +911,11 @@ public class PlayerActivity extends Activity {
         setResult(RESULT_OK, new Intent().putExtra(CIERRE, out.toString()));
         if (idiomas != null && idiomas.isShowing()) idiomas.dismiss();
         if (avisoPrograma != null && avisoPrograma.isShowing()) avisoPrograma.dismiss();
+        if (elegirTele != null && elegirTele.isShowing()) elegirTele.dismiss();
         // Se suelta ya la conexión con el proveedor (por si se está abriendo otro vídeo).
         if (player != null) player.stop();
         handler.removeCallbacks(contar);
+        handler.removeCallbacks(buscarCercanas);
         if (!tactil) Mando.estadoLocal("");
         if (activa.get() == this) activa = new WeakReference<>(null);
         super.finish();

@@ -1,3 +1,4 @@
+import { BotonVerTele } from './BarraTele';
 import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
@@ -278,6 +279,7 @@ export function Home({
         <button className="home-guia" title={t('Lo que echan ahora y después en todos los canales')} onClick={onGuia}>
           {t('Guía')}
         </button>
+        <BotonVerTele className="home-guia" />
         {ultimo && (
           <button className="home-volver" title={t('Volver al último canal que viste')} onClick={() => onOpenMedia(ultimo)}>
             <span className="home-volver-label">{t('Volver a')}</span>

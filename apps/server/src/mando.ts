@@ -90,8 +90,8 @@ export function accionValida(o: unknown): AccionValida | null {
 export function estadoValido(o: unknown): string {
   const orden = ordenValida(o);
   if (!orden) return '';
-  const x = o as { t?: unknown; d?: unknown; pausa?: unknown };
-  return JSON.stringify({ media: orden.media, t: segundos(x.t) ? x.t : 0, d: segundos(x.d) ? x.d : 0, pausa: Boolean(x.pausa) });
+  const x = o as { t?: unknown; d?: unknown; pausa?: unknown; cargando?: unknown };
+  return JSON.stringify({ media: orden.media, t: segundos(x.t) ? x.t : 0, d: segundos(x.d) ? x.d : 0, pausa: Boolean(x.pausa), ...(x.cargando ? { cargando: true } : {}) });
 }
 
 /** Buzón de las teles (en memoria: si se reinicia el servidor, las teles vuelven a apuntarse solas). */
