@@ -18,6 +18,10 @@ export interface EstadoTele {
   t: number;
   d: number;
   pausa: boolean;
+  /** Todavía se está abriendo (o se ha quedado sin señal un momento). */
+  cargando?: boolean;
+  /** La tele no consigue abrirlo. */
+  error?: boolean;
 }
 
 export interface Tele {
@@ -100,7 +104,7 @@ function leerAccion(o: unknown): OrdenAccion | null {
 function leerEstado(texto: unknown): EstadoTele | null {
   const o = typeof texto === 'string' && texto ? parseJson(texto) : null;
   const media = leerMedia(o);
-  return media ? { media, t: numero(o!.t), d: numero(o!.d), pausa: Boolean(o!.pausa) } : null;
+  return media ? { media, t: numero(o!.t), d: numero(o!.d), pausa: Boolean(o!.pausa), cargando: Boolean(o!.cargando), error: Boolean(o!.error) } : null;
 }
 
 /** Número de esta tele: se inventa la primera vez y se guarda en el aparato. */

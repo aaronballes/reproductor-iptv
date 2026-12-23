@@ -39,6 +39,7 @@ export function Ficha({
   onVer,
   onClose,
   audioSrc,
+  tele,
   children,
 }: {
   item: Channel;
@@ -54,6 +55,8 @@ export function Ficha({
   onClose: () => void;
   /** Película: dirección en la app, para mirar qué voces y subtítulos trae al abrir «Idioma». */
   audioSrc?: string;
+  /** Tele conectada: «Ver» lo pone en ella. */
+  tele?: string;
   /** Botones de más, tras «Ver» (ver en la tele…). */
   children?: ReactNode;
 }) {
@@ -178,7 +181,7 @@ export function Ficha({
           {error && <p className="ficha-cargando">{error}</p>}
           <div className="ficha-botones">
             <button ref={primero} className="ficha-ver" onClick={() => onVer(false)}>
-              {serie ? t('▶ Ver capítulos') : seguir ? t('▶ Seguir viendo ({time})', { time: reloj(seguir) }) : t('▶ Ver')}
+              {serie ? t('▶ Ver capítulos') : tele ? t('📺 Ver en «{tele}»', { tele }) : seguir ? t('▶ Seguir viendo ({time})', { time: reloj(seguir) }) : t('▶ Ver')}
             </button>
             {seguir > 0 && (
               <button className="ghost ficha-principio" onClick={() => onVer(true)}>

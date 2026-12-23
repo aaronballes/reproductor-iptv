@@ -12,12 +12,10 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,6 +27,7 @@ final class BuscarTeles {
     /** Varias rondas sin contestar: la tele ya no está. */
     private static final long VIVA_MS = 25_000;
     private static final int MAX_TELES = 20;
+    private static final long BUSCAR_MS = 4000;
 
     private static final class Tele {
         String nombre;
@@ -47,6 +46,8 @@ final class BuscarTeles {
     private final String yo;
     private final Map<String, Tele> teles = new LinkedHashMap<>();
     private boolean buscando;
+    /** Última vez que se buscó en toda la red. */
+    private long buscado;
 
     BuscarTeles(String nombre, TeleCercana.Almacen almacen, int puerto) {
         this.nombre = nombre;
@@ -97,7 +98,24 @@ final class BuscarTeles {
 
     // ---------- Buscar ----------
 
+    /**
+     * Primero se pregunta a las teles conocidas, para que el móvil sepa enseguida cómo van; y cada
+     * pocos segundos (o si no se conoce ninguna) se busca en toda la red, que tarda más.
+     */
     private void ronda() {
+        Set<String> antes = ids();
+        for (String id : antes) mirarEstado(id);
+        if (!ids().isEmpty() && System.currentTimeMillis() - buscado < BUSCAR_MS) return;
+        buscado = System.currentTimeMillis();
+        preguntarATodos();
+        for (String id : ids()) if (!antes.contains(id)) mirarEstado(id);
+    }
+
+    private synchronized Set<String> ids() {
+        return new LinkedHashSet<>(teles.keySet());
+    }
+
+    private void preguntarATodos() {
         try (DatagramSocket u = new DatagramSocket()) {
             u.setBroadcast(true);
             byte[] p = (TeleCercana.MARCA + " ?").getBytes("UTF-8");
@@ -121,11 +139,6 @@ final class BuscarTeles {
         } catch (IOException | RuntimeException e) {
             // Sin red.
         }
-        List<String> ids;
-        synchronized (this) {
-            ids = new ArrayList<>(teles.keySet());
-        }
-        for (String id : ids) mirarEstado(id);
     }
 
     /** Toda la red (por cada conexión del aparato) y, por si el router no lo reparte, la última dirección conocida. */
