@@ -12,34 +12,33 @@ const reloj = (s: number) => {
 
 /** El móvil como mando de la tele: lo que está puesto, por dónde va y los botones para manejarlo. */
 export function MandoTele({
-  tele,
+  titulo,
+  ayuda,
+  mal,
   media,
   estado,
-  parada,
-  permiso,
-  trayendo,
   onAccion,
   onCanal,
   onPoner,
   onAqui,
+  onParar,
 }: {
-  tele: string;
+  /** Qué está pasando («Se está viendo en «Fire TV»»). */
+  titulo: string;
+  /** Qué hacer, si hace falta algo o ha ido mal. */
+  ayuda: string;
+  mal: boolean;
   /** Lo último que se ha mandado (o lo que está puesto). */
   media: Media | null;
   /** Lo que cuenta la tele, o null si no hay nada puesto o todavía no ha contestado. */
   estado: EstadoTele | null;
-  /** La tele está encendida pero ha dejado de ver lo que se le mandó. */
-  parada: boolean;
-  /** La tele está preguntando si deja mandar («pedido») o ha dicho que no («no»). */
-  permiso?: string;
-  /** Se está pasando el vídeo de la tele a este aparato. */
-  trayendo: boolean;
   onAccion: (accion: Accion, valor?: number) => void;
   /** Canal anterior (-1) o siguiente (1) de la lista, si se puede. */
   onCanal?: (paso: number) => void;
-  /** Vuelve a poner en la tele lo último. */
-  onPoner: () => void;
+  /** Vuelve a poner en la tele lo último, si ha dejado de verse. */
+  onPoner?: () => void;
   onAqui: () => void;
+  onParar: () => void;
 }) {
   // Entre una noticia y otra de la tele se cuenta aquí, y lo que se toca se enseña ya sin esperarla.
   const [base, setBase] = useState({ t: 0, pausa: false, en: 0 });
@@ -98,10 +97,11 @@ export function MandoTele({
 
   return (
     <>
-      <span className="nativo-label">
-        {permiso ? t('Falta el permiso de «{tele}»', { tele }) : parada ? t('En «{tele}» no hay nada puesto', { tele }) : t('Se está viendo en «{tele}»', { tele })}
+      <span className="nativo-label" role="status">
+        {titulo}
       </span>
-      <strong className="nativo-name">{media ? media.name : t('Elige algo en la lista')}</strong>
+      <strong className="nativo-name">{media ? media.name : t('Toca lo que quieras ver')}</strong>
+      {ayuda && <p className={mal ? 'error' : 'nativo-hint'}>{ayuda}</p>}
       {vod && d > 0 && (
         <div className="mando-barra">
           <span>{reloj(pos)}</span>
@@ -138,28 +138,19 @@ export function MandoTele({
           )}
         </div>
       )}
-      {!estado && (
-        <p className="nativo-hint" role="status">
-          {permiso === 'pedido'
-            ? t('Mira la tele y elige «Permitir» con el mando. Solo lo pregunta la primera vez.')
-            : permiso
-              ? t('La tele no ha dado permiso. Espera un momento, vuelve a tocar lo que quieras ver y elige «Permitir» en la tele.')
-              : t('Lo que elijas en la lista se pondrá en la tele.')}
-        </p>
-      )}
       <div className="en-tele-botones">
-        {parada && media && (
+        {onPoner && media && (
           <button className="mando-poner" onClick={onPoner}>
             {t('▶ Ponerlo otra vez')}
           </button>
         )}
-        {estado && (
-          <button className="ghost mando-parar" onClick={() => onAccion('parar')}>
-            {t('Parar la tele')}
+        {media && (
+          <button className="ghost mando-aqui" onClick={onAqui}>
+            {t('Verlo en el móvil')}
           </button>
         )}
-        <button className="ghost mando-aqui" disabled={trayendo} onClick={onAqui}>
-          {trayendo ? t('Parando la tele…') : t('Verlo aquí')}
+        <button className="ghost mando-parar" onClick={onParar}>
+          {estado ? t('Parar la tele') : t('Dejar de mandar a la tele')}
         </button>
       </div>
     </>

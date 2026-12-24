@@ -241,6 +241,8 @@ aside > * + * { margin-top: 0.5rem; }
 dialog.ver-tele .ver-tele-que { margin: 0 0 1rem; font-size: 1.15rem; font-weight: 700; }
 dialog.ver-tele .ver-tele-opcion { display: block; width: 100%; margin-bottom: 0.6rem; padding: 0.8rem; }
 dialog.ver-tele .ver-tele-pin strong { font-size: 1.6rem; letter-spacing: 0.25em; margin-left: 0.4rem; }
+dialog.ver-tele .ver-tele-abre { margin: 0 0 0.4rem; font-size: 1.15rem; font-weight: 700; }
+dialog.ver-tele .ver-tele-otra { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
 dialog.ver-tele .ver-tele-espera { margin: 1rem 0; color: #ffd166; }
 .sin-sonido { position: absolute; top: 1.2rem; left: 1.2rem; z-index: 3; margin: 0; padding: 0.6rem 1rem; border-radius: 0.5rem; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 1.1rem; }
 .fav.on, .channels li:hover .fav.on { color: #ffd166; }
@@ -970,9 +972,47 @@ html.tv .ficha-botones button:focus { outline: none; background: var(--accent); 
 .mando-botones button { flex: 1; margin-right: 0.5rem; padding: 0.8rem 0.4rem; white-space: nowrap; }
 .mando-botones button:last-child { margin-right: 0; }
 .mando-botones button.ghost { border: 1px solid var(--line); color: var(--text); }
-.mando-tele .nativo-card { width: 100%; max-width: 34rem; padding: 0 1rem; }
-@media (max-width: 800px) {
-  html:not(.tv) .player.mando-tele { height: auto; min-height: 9rem; padding: 1rem 0 0.5rem; }
+/* Con una tele conectada: barra fija abajo en todas las pantallas, y el mando al tocarla. */
+.barra-tele {
+  position: fixed;
+  left: 50%;
+  bottom: 0.5rem;
+  z-index: 50;
+  display: flex;
+  align-items: stretch;
+  width: calc(100% - 1rem);
+  max-width: 40rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.8rem;
+  background: #3d1d0c;
+  box-shadow: 0 0.3rem 1.5rem rgba(0, 0, 0, 0.7);
+  transform: translateX(-50%);
+}
+.barra-tele button { border: 0; background: none; color: var(--text); }
+.barra-tele-abrir { display: flex; flex: 1; align-items: center; min-width: 0; padding: 0.6rem 0.5rem 0.6rem 0.9rem; text-align: left; font-weight: 400; }
+.barra-tele-icono { flex: none; margin-right: 0.8rem; font-size: 1.5rem; }
+.barra-tele-textos { flex: 1; min-width: 0; }
+.barra-tele-textos > * { display: block; }
+.barra-tele-fase { color: var(--accent); font-size: 0.85rem; font-weight: 600; }
+.barra-tele-textos strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.barra-tele-ayuda { margin-top: 0.15rem; font-size: 0.85rem; line-height: 1.3; }
+.barra-tele-ayuda.error { color: var(--warn); }
+.barra-tele-boton { flex: none; width: 3.6rem; padding: 0; font-size: 1.2rem; }
+.barra-tele.abriendo .barra-tele-icono,
+.barra-tele.permiso .barra-tele-icono { animation: latir 1s ease-in-out infinite alternate; }
+@keyframes latir { from { opacity: 1; } to { opacity: 0.25; } }
+html.con-tele .home,
+html.con-tele aside { padding-bottom: 6.5rem; }
+.va-a-tele { margin: 0.5rem 0 0; padding: 0.45rem 0.75rem; border-radius: 0.5rem; background: #3d1d0c; color: var(--text); font-size: 0.95rem; }
+.channels li.en-la-tele .channel::after { content: '📺'; flex: none; margin-left: 0.5rem; }
+.channels.carteles li.en-la-tele .channel::after { position: absolute; top: 0.6rem; left: 0.6rem; margin: 0; }
+.channels.carteles li.en-la-tele { position: relative; }
+dialog.mando-tele { width: 34rem; }
+dialog.mando-tele .nativo-hint { margin-top: 0.8rem; }
+dialog.mando-tele .close { width: 100%; margin-top: 0.75rem; }
+@media (max-width: 640px) {
+  /* En el móvil sale desde abajo, donde llega el pulgar. */
+  dialog.mando-tele { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 1rem 1rem 0 0; }
 }
 .en-tele-botones button.ghost { border: 1px solid var(--line); color: var(--text); }
 

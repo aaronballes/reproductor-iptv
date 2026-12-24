@@ -206,21 +206,28 @@ si solo permite una, no se pueden ver dos cosas a la vez.
 
 ### Ver en la tele: elegir en el móvil y que lo ponga la tele
 
-Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace** (o con la app
-que está compartiendo en la wifi), arriba
-en el móvil sale **📺 Ver en «…»**. Al pulsarlo, lo que se elija en el móvil se pone en la tele y
-el móvil no reproduce nada (así solo la tele gasta la conexión del proveedor).
+Con la app abierta en la tele (en modo tele) y el móvil abierto con **el mismo enlace** (o con la app en
+la misma wifi), se pulsa **📺 Ver en la tele**: está arriba en todas las pantallas, también en el inicio.
+Si en el móvil se estaba viendo algo, sigue en la tele por donde iba. En la app del móvil, el icono de la
+tele del reproductor a pantalla completa hace lo mismo.
 
-Mientras tanto el móvil hace de mando: pausa, adelanta o retrocede, cambia de canal y para la tele. La
-película sigue en la tele por donde iba en el móvil, y con **Verlo aquí** la tele para y se sigue en el
-móvil por donde iba ella.
+Mientras el móvil está conectado:
 
-También se puede mandar algo directamente: con el botón **📺** de cada canal y de cada capítulo, o
-con **Ver en la tele** en la ficha de una película o serie. La tele lo pone con la voz y los subtítulos
-elegidos en el móvil. Si no hay ninguna tele abierta, explica
-cómo abrirla (dirección y PIN) y, en cuanto entra, lo elegido se pone solo. El navegador de la tele
-no se puede abrir desde el móvil: hay que dejar la app abierta en ella. Si nadie ha tocado la tele,
-su navegador puede obligar a empezar sin sonido; se oye al pulsar OK en el mando.
+- **Lo que se toque se ve en la tele**: otro canal, una película, un capítulo o algo del inicio. El móvil
+  no reproduce nada (así solo la tele gasta la conexión del proveedor).
+- **Abajo hay una barra fija en todas las pantallas** con lo que está pasando en la tele: abriendo,
+  viéndose, en pausa, falta el permiso, no se puede abrir o la tele ya no contesta. Tiene la pausa, y al
+  tocarla sale el mando entero: adelantar o retroceder, cambiar de canal, **Verlo en el móvil** (la tele
+  para y se sigue aquí por donde iba) y **Parar la tele** (para y se desconecta).
+- No se suelta la tele al volver al inicio, buscar o cerrar la app del móvil: al abrirla otra vez, la
+  recupera si la tele sigue encendida.
+
+También se puede mandar algo directamente, sin conectarse antes: con el botón **📺** de cada canal y de
+cada capítulo, o con **Ver en la tele** en la ficha de una película o serie. La tele lo pone con la voz y
+los subtítulos elegidos en el móvil. Si no hay ninguna tele abierta, explica cómo abrirla y, en cuanto
+entra, lo elegido se pone solo. La app de la tele no se puede abrir desde el móvil: hay que dejarla
+abierta. Si nadie ha tocado la tele, su navegador puede obligar a empezar sin sonido; se oye al pulsar OK
+en el mando.
 
 - Con el servidor (ordenador, Raspberry o Tailscale): la tele y el móvil con el enlace de siempre.
 - Con la app en la tele (Fire TV o Android TV) y en el móvil, los dos en la misma wifi: abre la app en

@@ -56,6 +56,21 @@ export function VerEnTele({
   const compartiendo = !nativo || Boolean(estado && estado.activo);
   const direccion = nativo ? (estado ? estado.direccion : '') : direccionLocal() ? '' : location.origin;
 
+  const espera = (
+    <p className="ver-tele-espera" role="status">
+      {que
+        ? t('Esperando a la tele… En cuanto entre, se pondrá sola.')
+        : t('Esperando a la tele… En cuanto entre, lo que elijas aquí se pondrá allí.')}
+    </p>
+  );
+  const abrir = (
+    <>
+      <p className="ver-tele-abre">{t('Abre Teleteca IPTV en tu Fire TV o Android TV')}</p>
+      <p className="hint-text">{t('Tiene que estar en la misma wifi que este móvil. La tele aparecerá aquí sola.')}</p>
+      {espera}
+    </>
+  );
+
   return (
     <dialog ref={dialog} className="users ver-tele" onClose={onClose}>
       <h2>{t('Ver en la tele')}</h2>
@@ -68,9 +83,9 @@ export function VerEnTele({
         ))
       ) : !compartiendo ? (
         <>
-          <p className="hint-text">{t('Si tu tele tiene esta app (Fire TV o Android TV), ábrela en ella y conecta los dos aparatos a la misma wifi: saldrá aquí sola.')}</p>
-          <p className="hint-text">{t('Si tu tele no tiene la app, enciende «Compartir en la wifi» y ábrela en su navegador.')}</p>
-          <button className="compartir-boton" disabled={Boolean(estado && estado.pedido && !estado.error)} onClick={() => setEstado(compartir(true))}>
+          {abrir}
+          <p className="hint-text ver-tele-otra">{t('Si tu tele no tiene la app, enciende «Compartir en la wifi» y ábrela en su navegador.')}</p>
+          <button className="ghost compartir-boton" disabled={Boolean(estado && estado.pedido && !estado.error)} onClick={() => setEstado(compartir(true))}>
             {estado && estado.pedido && !estado.error ? t('Encendiendo…') : t('Compartir en la wifi')}
           </button>
           {estado && estado.error && (
@@ -85,7 +100,10 @@ export function VerEnTele({
         </p>
       ) : (
         <>
-          <p className="hint-text">{t('No hay ninguna tele abierta todavía. En la tele, abre el navegador (en un Fire TV, Silk) y escribe:')}</p>
+          {nativo && abrir}
+          <p className={nativo ? 'hint-text ver-tele-otra' : 'hint-text'}>
+            {nativo ? t('Si tu tele no tiene la app, abre su navegador y escribe:') : t('No hay ninguna tele abierta todavía. En la tele, abre el navegador (en un Fire TV, Silk) y escribe:')}
+          </p>
           <strong className="compartir-direccion">{direccion || t('La dirección de este ordenador en tu red')}</strong>
           {nativo && estado && (
             <p className="ver-tele-pin">
@@ -93,11 +111,7 @@ export function VerEnTele({
             </p>
           )}
           {compartida && <p className="hint-text">{t('El PIN está en el aparato que comparte, en «Compartir en la wifi».')}</p>}
-          <p className="ver-tele-espera" role="status">
-            {que
-              ? t('Esperando a la tele… En cuanto entre, se pondrá sola.')
-              : t('Esperando a la tele… En cuanto entre, lo que elijas aquí se pondrá allí.')}
-          </p>
+          {!nativo && espera}
           <p className="hint-text">{t('Deja la app abierta en la tele y la próxima vez se pondrá al momento. Si ya está abierta y no sale aquí, pulsa «Modo tele» en la tele.')}</p>
         </>
       )}

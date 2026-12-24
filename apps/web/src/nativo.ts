@@ -424,6 +424,9 @@ export interface Cierre {
   reemplazado?: boolean;
   /** Se ha tocado algo de Premium sin tenerlo: «tele» o «mini». */
   premium?: string;
+  /** Se ha pedido seguir en esta tele (id y nombre). */
+  tele?: string;
+  teleNombre?: string;
   /** Voz o subtítulos elegidos en el reproductor (para las siguientes veces), si se cambiaron. */
   voz?: string;
   subtitulos?: string;
@@ -511,6 +514,8 @@ export function alCerrar(fn: (c: Cierre) => void) {
         temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
         reemplazado: c.reemplazado === true,
         premium: typeof c.premium === 'string' ? c.premium : '',
+        tele: typeof c.tele === 'string' ? c.tele : '',
+        teleNombre: typeof c.teleNombre === 'string' ? c.teleNombre : '',
         voz: typeof c.voz === 'string' ? c.voz : undefined,
         subtitulos: typeof c.subtitulos === 'string' ? c.subtitulos : undefined,
       });
