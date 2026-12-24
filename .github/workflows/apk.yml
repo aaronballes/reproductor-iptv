@@ -2,6 +2,7 @@
 # de Google Play (AAB), que se queda guardado en la compilación para subirlo a mano.
 # - En main: versión nueva en .../releases/latest/download/reproductor-iptv.apk
 # - En una propuesta de cambios (PR): versión de prueba en .../releases/download/app-prueba/reproductor-iptv.apk
+#   y la de Google Play, para probarla en un móvil sin la tienda, en .../app-prueba/teleteca-play-prueba.apk
 name: App Fire TV (APK)
 
 on:
@@ -105,4 +106,6 @@ jobs:
               --title "App Fire TV: versión de prueba" \
               --notes "Versión de prueba de la propuesta de cambios abierta. Dirección para Downloader: https://github.com/${{ github.repository }}/releases/download/app-prueba/reproductor-iptv.apk"
           fi
+          cp reproductor-iptv-play-prueba.apk teleteca-play-prueba.apk
           gh release upload app-prueba reproductor-iptv.apk --clobber
+          gh release upload app-prueba teleteca-play-prueba.apk --clobber

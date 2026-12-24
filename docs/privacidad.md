@@ -1,6 +1,6 @@
 # Política de privacidad de Teleteca IPTV
 
-Última actualización: 22 de diciembre de 2026.
+Última actualización: 24 de diciembre de 2026.
 
 Esta política es de la app **Teleteca IPTV** para Android y Android TV, publicada en Google Play.
 
@@ -32,6 +32,12 @@ sus datos en los ajustes de Android.
 
 Si enciendes esta función, otros aparatos de tu misma red pueden abrir la app escribiendo un PIN. El
 vídeo pasa de tu aparato al otro dentro de tu red. Está apagada hasta que tú la enciendes.
+
+## Del móvil a la tele
+
+Para mandar un vídeo a la tele, el móvil busca en tu wifi otros aparatos que tengan esta app abierta.
+La primera vez, la tele te pregunta si das permiso a ese móvil. Se envían el nombre del móvil, lo que
+quieres ver y por dónde ibas, y las órdenes del mando, siempre dentro de tu red; nunca los datos de tu proveedor.
 
 ## Avisos de programas
 

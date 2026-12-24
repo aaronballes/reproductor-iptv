@@ -805,6 +805,9 @@ button.peligro { background: var(--warn); color: #1a1000; }
   html:not(.tv) header .brand-logo { margin-right: 0; }
   html:not(.tv) .parrilla header .brand-logo { margin-right: 0.5rem; }
   html:not(.tv) .home header .now { min-width: 0; }
+  /* La cabecera se desliza si no cabe: que Premium quede a la vista y lo que asome sea lo último. */
+  html:not(.tv) .home .ajustes-btn { order: 1; }
+  html:not(.tv) .home .compartir-btn { order: 2; }
   html:not(.tv) .perfil-btn-nombre { display: none; }
   html:not(.tv) .perfil-btn .avatar { margin-right: 0; }
   /* 16 px como mínimo: así el móvil no amplía la página al escribir. */

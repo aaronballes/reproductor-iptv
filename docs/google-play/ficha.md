@@ -20,10 +20,11 @@ GRATIS
 • Idioma del audio y subtítulos, si el vídeo los trae
 • Lo que echan ahora en cada canal, si tu lista tiene guía
 • Pensada para el mando en Android TV y para el dedo en el móvil
+• En español y en inglés
 
 PREMIUM (un solo pago, sin suscripción)
 • Varios perfiles, cada uno con sus favoritos
-• Ver en la tele: Chromecast, mandar el vídeo desde el móvil y compartir en la wifi
+• Ver en la tele: Chromecast, mandar el vídeo del móvil a la app de la tele, usar el móvil como mando y compartir en la wifi
 • Guía de programación completa
 • Avisos cuando empieza un programa y ver los ya emitidos, si tu proveedor los guarda
 • Varias listas y control parental con PIN
@@ -45,11 +46,13 @@ Se pegan en Play Console, en «Acceso a la aplicación».
 > This app is a media player only. It ships with no channels, playlists or content. No account or login is needed.
 >
 > To test it with openly licensed Blender Foundation videos:
-> 1. Open the app and choose "Enlace" on the home screen.
-> 2. In "Tipo", choose "Dirección de una lista M3U".
-> 3. Enter this address and press "Guardar":
+> 1. Open the app and press "Add your list".
+> 2. In "Type", choose "M3U list address".
+> 3. Enter this address in "List address" and press "Save":
 >    https://raw.githubusercontent.com/aaronballes/reproductor-iptv/main/docs/google-play/lista-prueba.m3u
-> 4. Go back and open "TV en directo" or "Películas".
+> 4. On the home screen, open "Live TV" or "Movies".
+>
+> The app is in English or Spanish, following the device language.
 >
 > All Premium features are unlocked for the first 7 days after installation.
 
@@ -58,4 +61,4 @@ Se pegan en Play Console, en «Acceso a la aplicación».
 Play Console pide explicar para qué es y un vídeo corto grabado con el móvil: abrir la app, pulsar
 **Compartir en la wifi**, encenderlo y abrir la dirección desde otro aparato.
 
-> The user turns on "Compartir en la wifi" (Share over Wi-Fi) to open the player from the browser of another device on the same home network, protected by a PIN. The foreground service keeps that local web server running while the other device is playing video. If it were deferred or interrupted, playback on the other device would stop. It starts only after the user turns it on, shows a persistent notification with a stop button, and no other service type covers a local web server.
+> The user turns on "Share over Wi-Fi" ("Compartir en la wifi") to open the player from the browser of another device on the same home network, protected by a PIN. The foreground service keeps that local web server running while the other device is playing video. If it were deferred or interrupted, playback on the other device would stop. It starts only after the user turns it on, shows a persistent notification with a stop button, and no other service type covers a local web server.
