@@ -167,7 +167,9 @@ final class TeleCercana {
         while (!t.isClosed()) {
             try {
                 Socket s = t.accept();
-                if (!cupo.tryAcquire()) {
+                // Al cerrar puede colarse la última llamada: si se atendiera, el móvil creería que la
+                // tele ha recibido algo que ya no va a poner.
+                if (t.isClosed() || !cupo.tryAcquire()) {
                     s.close();
                     continue;
                 }

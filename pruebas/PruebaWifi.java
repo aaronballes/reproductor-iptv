@@ -103,7 +103,7 @@ public final class PruebaWifi {
         datos.put("ultimas", "127.0.0.1");
         BuscarTeles movil = new BuscarTeles("Móvil de prueba", memoria(datos), puerto);
         String lista = hasta(movil, "Fire TV del salón", true);
-        espero(!lista.contains("c1"), "sin permiso no se cuenta lo que se ve");
+        espero(lista.contains("\"estado\":\"\""), "sin permiso no se cuenta lo que se ve");
         String id = lista.replaceAll("^.*?\"id\":\"([a-f0-9]+)\".*$", "$1");
         String canal = "{\"media\":{\"id\":\"c1\",\"name\":\"Cañón\"}}";
         espero(movil.mandar(id, canal), "la tele está y se le puede mandar");
