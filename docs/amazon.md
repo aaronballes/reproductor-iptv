@@ -16,9 +16,9 @@ No hace falta crear una clave de firma: Amazon
    rellena los datos de cobro y de impuestos.
 2. **App.** En la consola de Amazon (My Apps), crea una app de Android llamada
    `Teleteca IPTV`.
-3. **Clave pública.** En la app, busca «Additional information» y pulsa «View public key». Descarga
-   `AppstoreAuthenticationKey.pem` y guárdalo en `apps/android/app/src/amazon/assets/`. No es secreta.
-   Al subirla a `main` sale el APK definitivo. **Sin ella no se puede cobrar.**
+3. **Clave pública.** Ya está puesta, en `apps/android/app/src/amazon/assets/`. No es secreta. Es la de
+   esta app: si algún día se crea otra en la consola, hay que cambiarla por la que dé Amazon en «Policies
+   and Compliance» › «Additional information» › «View public key». Sin la suya no se puede cobrar.
 4. **Premium.** En In-App Items, crea uno de tipo *Entitlement* con el SKU exacto
    `es.teleteca.app.premium`, el precio y los textos de [`amazon/ficha.md`](amazon/ficha.md). La app lee
    el precio de ahí.
