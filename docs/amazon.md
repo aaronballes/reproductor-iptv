@@ -30,7 +30,32 @@ No hace falta crear una clave de firma: Amazon
 7. **Probar antes de publicar.** Con [Live App Testing](https://developer.amazon.com/apps-and-games/blogs/2025/10/how-to-choose-the-right-tool-for-IAP-testing)
    la instalas en tu Fire TV desde la tienda y las compras no se cobran. Envía el producto Premium con
    «Submit to Test».
+   Si el Fire TV usa la cuenta de Amazon de otra persona, prueba la compra como se explica abajo.
 8. **Enviar.** Amazon la revisa. Si la rechaza, manda el motivo.
+
+## Probar la compra sin la tienda
+
+Con [App Tester](https://developer.amazon.com/docs/in-app-purchasing/iap-app-tester-user-guide), una app
+gratuita de Amazon que hace de tienda. No depende de la cuenta del Fire TV ni cobra nada, pero necesita
+un ordenador con `adb` en la misma red. El Appstore SDK solo le hace caso si el APK es de depuración:
+por eso está aparte `teleteca-amazon-compras.apk`, en la versión de prueba `app-prueba`.
+
+1. En el Fire TV: instala «Amazon App Tester» desde su tienda y activa Ajustes › Mi Fire TV › Opciones
+   para desarrolladores › Depuración ADB.
+2. En el ordenador, con la IP del Fire TV:
+
+   ```
+   adb connect IP:5555
+   adb install -r teleteca-amazon-compras.apk
+   adb shell appops set com.amazon.sdktestclient SYSTEM_ALERT_WINDOW allow
+   adb push docs/amazon/amazon.sdktester.json /sdcard/amazon.sdktester.json
+   adb shell setprop debug.amazon.sandboxmode debug
+   adb shell am force-stop es.teleteca.app
+   ```
+3. Abre Teleteca, pulsa Premium y compra. Cierra la app, vuelve a abrirla y mira que siga activado.
+4. Al acabar: `adb shell setprop debug.amazon.sandboxmode none`.
+
+Esto prueba la app, pero no que el producto esté bien creado en la consola: comprueba a mano el SKU.
 
 ## Qué mirar en el Fire TV
 
