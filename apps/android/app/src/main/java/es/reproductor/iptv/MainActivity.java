@@ -141,7 +141,6 @@ public class MainActivity extends Activity {
         });
         actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
-        actualizador.comprobar();
         premium = new Premium(this, json -> ejecutar(
                 "window.iptvPremium && window.iptvPremium(" + JSONObject.quote(json) + ")"));
         web.addJavascriptInterface(pantallita != null ? new PuenteTele() : new Puente(), "IPTVNativo");
@@ -198,6 +197,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void actualizar() {
             actualizador.actualizar();
+        }
+
+        /** Mira ahora si hay versión nueva y lo cuenta (iptvActualizacion). */
+        @JavascriptInterface
+        public void buscarActualizacion() {
+            actualizador.buscar();
+        }
+
+        /** Versión instalada, para Ajustes. */
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
         }
 
         /** ¿Es la versión de Google Play? (No pide usuario y contraseña y la actualiza la tienda.) */
@@ -468,6 +483,7 @@ public class MainActivity extends Activity {
         super.onResume();
         delante = true;
         web.onResume();
+        actualizador.comprobar();
         // Una compra puede confirmarse con la app en segundo plano.
         premium.repasar();
     }

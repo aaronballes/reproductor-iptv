@@ -255,6 +255,10 @@ export const EN: Record<string, string> = {
   'Escribe al menos dos letras. Busca a la vez en TV en directo, películas y series.':
     'Type at least two letters. Searches live TV, movies and series at once.',
   'Buscando…': 'Searching…',
+  'Ya tienes la última versión.': 'You have the latest version.',
+  'No se ha podido mirar si hay una versión nueva. Revisa la conexión e inténtalo otra vez.': 'Couldn’t check for a new version. Check your connection and try again.',
+  'Versión de la app: {v}': 'App version: {v}',
+  'Buscar versión nueva': 'Check for a new version',
   'No hay nada que se llame así. Prueba con otra palabra.': 'Nothing found with that name. Try another word.',
   'Y {n} más. Escribe más letras para afinar.': 'And {n} more. Type more letters to narrow it down.',
 

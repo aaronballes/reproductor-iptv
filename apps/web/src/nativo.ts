@@ -50,6 +50,9 @@ interface Puente {
   sitioPantallita?(json: string): void;
   /** Versión nueva de la app: JSON de Actualizacion, o vacío. (No existe en las primeras versiones.) */
   actualizacion?(): string;
+  /** Mira ahora si hay versión nueva; y la versión instalada (Ajustes). */
+  buscarActualizacion?(): void;
+  version?(): string;
   /** Descarga e instala la versión nueva. */
   actualizar?(): void;
   /** ¿Es la versión de Google Play? (Solo existe en las versiones nuevas.) */
@@ -586,15 +589,40 @@ const leerActualizacion = (json: string | undefined): Actualizacion | null => {
   return a && (a.estado === 'disponible' || a.estado === 'descargando' || a.estado === 'error') ? a : null;
 };
 
-/** Lo que se sabe ahora y, después, cada cambio (la app mira en GitHub al abrirse). */
+type Busqueda = 'buscando' | 'al-dia' | 'sin-respuesta';
+const oyentes: ((a: Actualizacion | null, b: Busqueda | null) => void)[] = [];
+
+function oir(fn: (typeof oyentes)[number]) {
+  oyentes.push(fn);
+  window.iptvActualizacion = (json: string) => {
+    const e = (parseJson(json) || {}).estado;
+    const b: Busqueda | null = e === 'buscando' || e === 'al-dia' || e === 'sin-respuesta' ? e : null;
+    oyentes.slice().forEach((o) => o(leerActualizacion(json), b));
+  };
+  return () => {
+    oyentes.splice(oyentes.indexOf(fn), 1);
+  };
+}
+
+/** Lo que se sabe ahora y, después, cada cambio (la app mira en GitHub al abrirse y al volver a ella). */
 export function alActualizacion(fn: (a: Actualizacion | null) => void) {
   const puente = window.IPTVNativo;
   if (!puente || typeof puente.actualizacion !== 'function') return () => {};
   fn(leerActualizacion(puente.actualizacion()));
-  window.iptvActualizacion = (json: string) => fn(leerActualizacion(json));
-  return () => {
-    window.iptvActualizacion = undefined;
-  };
+  // Lo que se busca a mano se cuenta en Ajustes: el aviso del inicio se queda como estaba.
+  return oir((a, b) => !b && fn(a));
+}
+
+/** Versión instalada de la app, o vacío si no lo dice. */
+export function versionApp(): string {
+  const p = window.IPTVNativo;
+  return p && typeof p.version === 'function' ? p.version() : '';
+}
+
+/** «Buscar versión nueva» de Ajustes: cuenta cómo va. */
+export const alBuscar = (fn: (a: Actualizacion | null, b: Busqueda | null) => void) => oir(fn);
+export function buscarActualizacion() {
+  window.IPTVNativo?.buscarActualizacion?.();
 }
 
 /** Copia de seguridad en la app: la guarda o la lee Android en la carpeta Descargas. */
