@@ -1,0 +1,8 @@
+{
+  "es.teleteca.app.premium": {
+    "itemType": "ENTITLED",
+    "price": 4.99,
+    "title": "Premium",
+    "description": "Unlocks every player feature with a one-time payment. Does not include channels or lists."
+  }
+}

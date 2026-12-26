@@ -29,6 +29,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.ForwardingPlayer;
@@ -365,6 +366,13 @@ public class PlayerActivity extends Activity {
         return new ExoPlayer.Builder(c)
                 .setRenderersFactory(new DefaultRenderersFactory(c).setEnableDecoderFallback(true))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                // Que no suene a la vez que otra app (al volver de la música, por ejemplo), y que se
+                // pare al apagar la tele, cambiarla de entrada o quitar los auriculares. Amazon lo prueba.
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(), true)
+                .setHandleAudioBecomingNoisy(true)
                 .build();
     }
 

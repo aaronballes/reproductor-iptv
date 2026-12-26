@@ -147,7 +147,7 @@ function VersionApp() {
   );
 }
 
-/** Google Play pide que la política de privacidad se pueda leer dentro de la app. */
+/** Las tiendas piden que la política de privacidad se pueda leer dentro de la app. */
 function Privacidad() {
   return (
     <section className="privacidad">

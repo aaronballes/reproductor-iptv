@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 
 /**
- * Versión de Google Play: la actualiza la tienda, así que aquí no se busca ni se instala nada.
+ * Versiones de tienda (Google Play y Amazon): las actualiza la tienda, así que aquí no se busca ni se instala nada.
  * El actualizador de verdad está en src/descarga (la versión de Downloader).
  */
 final class Actualizador {

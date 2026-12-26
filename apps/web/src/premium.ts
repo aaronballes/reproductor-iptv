@@ -1,16 +1,18 @@
-// Premium: solo existe en la versión de Google Play. En la web y en el APK de Downloader está todo
+// Premium: solo existe en las versiones de tienda (Google Play y Amazon). En la web y en el APK de Downloader está todo
 // desbloqueado y nada de esto se ve. El cobro y los días de prueba los lleva Android (Premium.java).
 
 import { useEffect, useState } from 'react';
 import { parseJson } from '../../server/src/catalogo';
 
 export interface EstadoPremium {
+  /** Quién cobra, para nombrarlo bien. */
+  tienda: 'google' | 'amazon';
   comprado: boolean;
   /** Fin de los días de prueba (ms). */
   hasta: number;
-  /** Precio con su moneda, tal como lo da Google Play. Vacío si aún no se sabe. */
+  /** Precio con su moneda, tal como lo da la tienda. Vacío si aún no se sabe. */
   precio: string;
-  /** Pago empezado que Google aún no ha confirmado. */
+  /** Pago empezado que la tienda aún no ha confirmado. */
   pendiente: boolean;
   error: string;
 }
@@ -29,6 +31,7 @@ function leerEstado(json: string | undefined): EstadoPremium | null {
   const e = json ? parseJson(json) : null;
   if (!e || typeof e.hasta !== 'number') return null;
   return {
+    tienda: e.tienda === 'amazon' ? 'amazon' : 'google',
     comprado: Boolean(e.comprado),
     hasta: e.hasta,
     precio: typeof e.precio === 'string' ? e.precio : '',

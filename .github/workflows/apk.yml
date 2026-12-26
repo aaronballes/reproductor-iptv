@@ -1,5 +1,6 @@
 # Compila la app de Fire TV (APK) y la publica para descargarla con Downloader, y el paquete
-# de Google Play (AAB), que se queda guardado en la compilación para subirlo a mano.
+# de Google Play (AAB), que se queda guardado en la compilación para subirlo a mano. El APK de la
+# tienda de Amazon va en la misma página de descarga, como teleteca-amazon.apk (docs/amazon.md).
 # - En main: versión nueva en .../releases/latest/download/reproductor-iptv.apk
 # - En una propuesta de cambios (PR): versión de prueba en .../releases/download/app-prueba/reproductor-iptv.apk
 name: App Fire TV (APK)
@@ -53,13 +54,13 @@ jobs:
             echo "PLAY_JKS=$RUNNER_TEMP/play.jks" >> "$GITHUB_ENV"
           fi
 
-      - name: Compilar el APK y el paquete de Google Play
+      - name: Compilar los APK y el paquete de Google Play
         working-directory: apps/android
         env:
           PLAY_JKS_CLAVE: ${{ secrets.PLAY_JKS_CLAVE }}
           PLAY_JKS_ALIAS: ${{ secrets.PLAY_JKS_ALIAS }}
         run: |
-          if ! gradle --no-daemon --console=plain assembleDescargaRelease bundlePlayRelease assemblePlayDebug > build.log 2>&1; then
+          if ! gradle --no-daemon --console=plain assembleDescargaRelease bundlePlayRelease assemblePlayDebug assembleAmazonRelease assembleAmazonDebug > build.log 2>&1; then
             cat build.log
             resumen=$(grep -E -A4 'error:|What went wrong|e: |Could not' build.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
             echo "::error title=No se ha podido compilar el APK::${resumen}"
@@ -67,11 +68,14 @@ jobs:
           fi
           tail -5 build.log
           cp app/build/outputs/apk/descarga/release/app-descarga-release.apk ../../reproductor-iptv.apk
+          cp app/build/outputs/apk/amazon/release/app-amazon-release.apk ../../teleteca-amazon.apk
+          # Solo para probar la compra sin pagar (docs/amazon.md). No vale para la tienda.
+          cp app/build/outputs/apk/amazon/debug/app-amazon-debug.apk ../../teleteca-amazon-compras.apk
           cp app/build/outputs/bundle/playRelease/app-play-release.aab ../../reproductor-iptv-play.aab
           cp app/build/outputs/apk/play/debug/app-play-debug.apk ../../reproductor-iptv-play-prueba.apk
 
-      - name: Comprobar las dos versiones
-        run: bash apps/android/comprobar.sh reproductor-iptv.apk reproductor-iptv-play-prueba.apk
+      - name: Comprobar las tres versiones
+        run: bash apps/android/comprobar.sh reproductor-iptv.apk reproductor-iptv-play-prueba.apk teleteca-amazon.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,7 +94,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "app-v${{ github.run_number }}" reproductor-iptv.apk \
+          gh release create "app-v${{ github.run_number }}" reproductor-iptv.apk teleteca-amazon.apk \
             --target "${{ github.sha }}" --latest \
             --title "App Fire TV 1.${{ github.run_number }}" \
             --notes "Para instalarla o actualizarla en el Fire TV, escribe en Downloader: https://github.com/${{ github.repository }}/releases/latest/download/reproductor-iptv.apk"
@@ -105,4 +109,4 @@ jobs:
               --title "App Fire TV: versión de prueba" \
               --notes "Versión de prueba de la propuesta de cambios abierta. Dirección para Downloader: https://github.com/${{ github.repository }}/releases/download/app-prueba/reproductor-iptv.apk"
           fi
-          gh release upload app-prueba reproductor-iptv.apk --clobber
+          gh release upload app-prueba reproductor-iptv.apk teleteca-amazon.apk teleteca-amazon-compras.apk --clobber
