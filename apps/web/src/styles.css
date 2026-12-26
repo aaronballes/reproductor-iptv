@@ -594,6 +594,15 @@ html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
 .nativo-next { color: var(--muted); }
 .nativo-hint { margin: 1.8rem 0 0; color: var(--muted); }
 
+/* El canal en pequeño: Android pone el vídeo justo encima de este hueco (16:9). */
+.nativo-info.con-pantallita { display: block; overflow: hidden; }
+.pantallita { position: relative; width: 100%; padding-top: 56.25%; background: #000; }
+.con-pantallita .nativo-card { width: auto; max-width: none; padding: 0.8rem 1rem; }
+.con-pantallita .nativo-name { margin-top: 0.2rem; font-size: 1.4rem; }
+.con-pantallita .nativo-prog { margin-top: 0.5rem; }
+.con-pantallita .nativo-prog .bar { margin: 0.35rem 0; }
+.con-pantallita .nativo-hint { margin-top: 0.6rem; }
+
 /* Aviso de versión nueva de la app de Fire TV */
 .update-note {
   display: flex;

@@ -168,11 +168,11 @@ Español o inglés. Sale en el del aparato y se cambia en **Ajustes**. Los texto
 | Mando | En la lista | Viendo un canal |
 |---|---|---|
 | ▲ ▼ | Moverse | Canal anterior / siguiente |
-| OK | Ver el canal a pantalla completa | Volver a la lista |
+| OK | Ver el canal en pequeño; otra vez, a pantalla completa | Volver a la lista (en la app de Fire TV, idioma y opciones) |
 | ▶ | Ir a la estrella de favorito | Volver a la lista |
-| ◀ | Pantalla completa | Volver a la lista |
+| ◀ | Pantalla completa | Volver al canal que se veía antes |
 | Canal + / − | Cambiar de canal | Cambiar de canal |
-| Atrás | Pantalla completa | Volver a la lista |
+| Atrás | Volver al inicio | Volver a la lista, con el canal en pequeño |
 
 Viendo una película o un capítulo se ven abajo la barra de progreso y el tiempo. ◀ ▶
 retroceden y adelantan 10 segundos y Atrás vuelve a la lista. OK (o ▲ ▼) saca los botones
