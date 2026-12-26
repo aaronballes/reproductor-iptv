@@ -96,11 +96,12 @@ final class Premium {
         return comprado(c) || System.currentTimeMillis() < finPrueba(c);
     }
 
-    /** {comprado, hasta (fin de la prueba, en ms), precio, pendiente, error} */
+    /** {tienda, comprado, hasta (fin de la prueba, en ms), precio, pendiente, error} */
     String estado() {
         ProductDetails.OneTimePurchaseOfferDetails o = oferta;
         try {
             return new JSONObject()
+                    .put("tienda", "google")
                     .put("comprado", comprado(activity))
                     .put("hasta", finPrueba(activity))
                     .put("precio", o == null ? "" : o.getFormattedPrice())

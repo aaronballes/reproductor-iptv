@@ -238,7 +238,10 @@ export const EN: Record<string, string> = {
   '▲▼ moverse · OK ver capítulo · Atrás volver a las series': '▲▼ move · OK play episode · Back to series',
   '◀▶▲▼ moverse · OK abrir categoría': '◀▶▲▼ move · OK open category',
   '◀▶▲▼ moverse · OK ver la ficha · Atrás categorías': '◀▶▲▼ move · OK details · Back to categories',
-  '▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa': '▲▼ move · OK watch · ▶ favorite · ◀ full screen',
+  '▲▼ moverse · OK ver · OK otra vez, en grande · ▶ favorito': '▲▼ move · OK watch · OK again, full screen · ▶ favorite',
+  'Abriendo el canal…': 'Opening the channel…',
+  'Viendo ahora': 'Now watching',
+  'Pulsa OK otra vez en el mismo canal para verlo a pantalla completa, o elige otro.': 'Press OK again on the same channel to watch full screen, or choose another.',
   'Mini reproductor': 'Mini player',
   'Volver a la lista con el vídeo en grande': 'Back to the list with the full-size video',
   'Ver en grande': 'Expand',
@@ -252,6 +255,10 @@ export const EN: Record<string, string> = {
   'Escribe al menos dos letras. Busca a la vez en TV en directo, películas y series.':
     'Type at least two letters. Searches live TV, movies and series at once.',
   'Buscando…': 'Searching…',
+  'Ya tienes la última versión.': 'You have the latest version.',
+  'No se ha podido mirar si hay una versión nueva. Revisa la conexión e inténtalo otra vez.': 'Couldn’t check for a new version. Check your connection and try again.',
+  'Versión de la app: {v}': 'App version: {v}',
+  'Buscar versión nueva': 'Check for a new version',
   'No hay nada que se llame así. Prueba con otra palabra.': 'Nothing found with that name. Try another word.',
   'Y {n} más. Escribe más letras para afinar.': 'And {n} more. Type more letters to narrow it down.',
 
@@ -323,6 +330,7 @@ export const EN: Record<string, string> = {
   'sábado': 'Saturday',
   'Guía de programación': 'TV guide',
   'Categoría': 'Category',
+  'Elige una categoría': 'Choose a category',
   'Todos los canales': 'All channels',
   '◀ Antes': '◀ Earlier',
   'Después ▶': 'Later ▶',
@@ -482,6 +490,13 @@ export const EN: Record<string, string> = {
   'Mini reproductor, ver más tarde y copia de seguridad': 'Mini player, watch later and backup',
   'Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Google.':
     'You have Premium. Thank you! It works on every device with your Google account.',
+  'Ya tienes Premium. ¡Gracias! Vale en todos los aparatos con tu cuenta de Amazon.':
+    'You have Premium. Thank you! It works on every device with your Amazon account.',
+  'Ver en la tele: mandar el vídeo desde el móvil y compartir en la wifi': 'Watch on TV: send video from your phone and share over Wi-Fi',
+  'Ver más tarde y copia de seguridad': 'Watch later and backup',
+  'Comprar en Amazon': 'Buy on Amazon',
+  'Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.':
+    'An adult still has to approve the purchase on Amazon. Premium will turn on by itself as soon as they do.',
   'Lo estás probando gratis: queda 1 día. Al acabar no se cobra nada.': 'You’re on a free trial: 1 day left. You won’t be charged when it ends.',
   'Lo estás probando gratis: quedan {n} días. Al acabar no se cobra nada.':
     'You’re on a free trial: {n} days left. You won’t be charged when it ends.',

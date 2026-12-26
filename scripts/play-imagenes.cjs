@@ -1,5 +1,6 @@
-// Imágenes de la ficha de Google Play: capturas de tele y móvil, gráfico destacado y banner.
-// Uso: npm run build -w apps/web && node scripts/play-imagenes.cjs carpeta
+// Imágenes de la ficha de Google Play (capturas de tele y móvil, gráfico destacado y banner) y,
+// con «amazon» detrás, las de la tienda de Amazon (tele en español y en inglés, icono y fondo).
+// Uso: npm run build -w apps/web && node scripts/play-imagenes.cjs carpeta [amazon]
 // (necesita Playwright con Chromium, el mismo de las pruebas).
 // Google no admite canales ni carátulas de otros: todo lo que sale aquí es inventado.
 const fs = require('fs');
@@ -10,12 +11,13 @@ const { chromium } = require('playwright');
 const raiz = path.join(__dirname, '..');
 const dist = path.join(raiz, 'apps/web/dist');
 const salida = path.resolve(process.argv[2] || 'imagenes-play');
+const paraAmazon = process.argv[3] === 'amazon';
 fs.mkdirSync(salida, { recursive: true });
 
 const PROVEEDOR = 'http://ejemplo.test';
 const COLORES = [['#0ea5e9', '#1e3a8a'], ['#f97316', '#7f1d1d'], ['#22c55e', '#134e4a'], ['#a855f7', '#312e81'],
   ['#eab308', '#7c2d12'], ['#ec4899', '#4c1d95'], ['#14b8a6', '#1e293b'], ['#6366f1', '#0f172a']];
-const CANALES = [
+let CANALES = [
   ['Canal Sol', 'General', 'Mañanas al sol', 'Noticias del mediodía'],
   ['Norte Noticias', 'Noticias', 'Informativo de la mañana', 'La entrevista'],
   ['Órbita Deportes', 'Deportes', 'Resumen de la jornada', 'Tertulia deportiva'],
@@ -25,8 +27,30 @@ const CANALES = [
   ['Ritmo Uno', 'Música', 'Conciertos en directo', 'Clásicos de siempre'],
   ['Cocina Abierta', 'Estilo de vida', 'Recetas de temporada', 'Pan en casa'],
 ];
-const PELIS = ['El último faro', 'Marea alta', 'La ruta del viento', 'Noche en Orión', 'Verano sin mapas', 'El relojero', 'Bosque de cristal', 'Kilómetro cero'];
-const SERIES = ['Puerto Niebla', 'Los del quinto', 'Código Lince', 'Tierra de sal', 'Medianoche', 'La academia', 'Isla Norte', 'Señales'];
+let PELIS = ['El último faro', 'Marea alta', 'La ruta del viento', 'Noche en Orión', 'Verano sin mapas', 'El relojero', 'Bosque de cristal', 'Kilómetro cero'];
+let SERIES = ['Puerto Niebla', 'Los del quinto', 'Código Lince', 'Tierra de sal', 'Medianoche', 'La academia', 'Isla Norte', 'Señales'];
+
+// La ficha principal de Amazon es en inglés: el mismo contenido inventado, traducido.
+let GENEROS_PELIS = ['Aventuras', 'Drama', 'Ciencia ficción'];
+let GENEROS_SERIES = ['Misterio', 'Comedia', 'Drama'];
+let ARGUMENTO = 'La farera de una isla sin nombre recibe una señal que nadie más puede ver. Una historia inventada para enseñar la ficha de la app.';
+function enIngles() {
+  CANALES = [
+    ['Sun Channel', 'General', 'Sunny Mornings', 'Midday News'],
+    ['North News', 'News', 'Morning Report', 'The Interview'],
+    ['Orbit Sports', 'Sports', 'Matchday Highlights', 'Sports Talk'],
+    ['Lighthouse Movies', 'Movies', 'The House on the Cliff', 'Adventure Afternoon'],
+    ['Blue World', 'Documentaries', 'Life Under the Ice', 'Distant Forests'],
+    ['Little Moon', 'Kids', 'The Explorers', 'Bedtime Stories'],
+    ['Rhythm One', 'Music', 'Live Concerts', 'All-Time Classics'],
+    ['Open Kitchen', 'Lifestyle', 'Seasonal Recipes', 'Homemade Bread'],
+  ];
+  PELIS = ['The Last Lighthouse', 'High Tide', 'The Wind Route', 'North of Orion', 'Summer Without Maps', 'The Watchmaker', 'Glass Forest', 'Kilometre Zero'];
+  SERIES = ['Fog Harbour', 'The Fifth Floor', 'Lynx Code', 'Land of Salt', 'Midnight', 'The Academy', 'North Island', 'Signals'];
+  GENEROS_PELIS = ['Adventure', 'Drama', 'Science fiction'];
+  GENEROS_SERIES = ['Mystery', 'Comedy', 'Drama'];
+  ARGUMENTO = 'The keeper of a nameless island’s lighthouse receives a signal nobody else can see. A made-up story to show the app’s detail page.';
+}
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 // Cartel inventado: degradado, unas formas y el título.
@@ -46,7 +70,7 @@ ${lineas.map((x, n) => `<text x="30" y="${560 - (lineas.length - 1 - n) * 52}" f
 const logoCanal = (i, n) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" rx="40" fill="${COLORES[i % 8][0]}"/>
 <text x="100" y="130" text-anchor="middle" font-family="Inter,'DejaVu Sans',sans-serif" font-weight="700" font-size="88" fill="#fff">${n.split(' ').map((x) => x[0]).join('').slice(0, 2)}</text></svg>`;
 
-const cats = [...new Set(CANALES.map((c) => c[1]))];
+const categorias = () => [...new Set(CANALES.map((c) => c[1]))];
 const vods = (nombres, base, tipo) => nombres.map((name, i) => ({
   name, category_id: String(base + (i % 3)), [tipo === 'vod' ? 'stream_id' : 'series_id']: base * 10 + i,
   [tipo === 'vod' ? 'stream_icon' : 'cover']: `${PROVEEDOR}/${tipo}/${i}.svg`, container_extension: 'mp4', rating: '7.8',
@@ -68,15 +92,16 @@ function responder(url) {
       CANALES.map((c, i) => [c[2], c[3]].map((p, n) =>
         `<programme start="${h(ini + n * 5400000 - i * 240000)}" stop="${h(ini + (n + 1) * 5400000 - i * 240000)}" channel="c${i}"><title>${esc(p)}</title></programme>`).join('')).join('')}</tv>`];
   }
+  const cats = categorias();
   const json = {
     get_live_categories: () => generos(1, cats),
     get_live_streams: () => CANALES.map((c, i) => ({ stream_id: 100 + i, name: c[0], stream_icon: `${PROVEEDOR}/canal/${i}.svg`, category_id: String(1 + cats.indexOf(c[1])), epg_channel_id: `c${i}` })),
-    get_vod_categories: () => generos(20, ['Aventuras', 'Drama', 'Ciencia ficción']),
+    get_vod_categories: () => generos(20, GENEROS_PELIS),
     get_vod_streams: () => vods(PELIS, 20, 'vod'),
-    get_series_categories: () => generos(30, ['Misterio', 'Comedia', 'Drama']),
+    get_series_categories: () => generos(30, GENEROS_SERIES),
     get_series: () => vods(SERIES, 30, 'serie'),
-    get_vod_info: () => ({ info: { movie_image: `${PROVEEDOR}/vod/0.svg`, releasedate: '2024-05-10', duration_secs: 6480, rating: '7.8', genre: 'Aventuras',
-      plot: 'La farera de una isla sin nombre recibe una señal que nadie más puede ver. Una historia inventada para enseñar la ficha de la app.' }, movie_data: {} }),
+    get_vod_info: () => ({ info: { movie_image: `${PROVEEDOR}/vod/0.svg`, releasedate: '2024-05-10', duration_secs: 6480, rating: '7.8', genre: GENEROS_PELIS[0],
+      plot: ARGUMENTO }, movie_data: {} }),
   }[u.searchParams.get('action')];
   return ['application/json', JSON.stringify(json ? json() : { user_info: { auth: 1, max_connections: '1', active_cons: '0', allowed_output_formats: ['m3u8'] } })];
 }
@@ -94,8 +119,8 @@ const servidor = http.createServer((req, res) => {
   const web = `http://127.0.0.1:${servidor.address().port}/`;
   const navegador = await chromium.launch();
 
-  const abrir = async (tele, viewport, escala) => {
-    const p = await (await navegador.newContext({ viewport, deviceScaleFactor: escala, isMobile: !tele, hasTouch: !tele, serviceWorkers: 'block', locale: 'es-ES' })).newPage();
+  const abrir = async (tele, viewport, escala, locale = 'es-ES') => {
+    const p = await (await navegador.newContext({ viewport, deviceScaleFactor: escala, isMobile: !tele, hasTouch: !tele, serviceWorkers: 'block', locale })).newPage();
     await p.addInitScript(({ esTele, host }) => {
       window.IPTVNativo = {
         reproducir: () => {}, actualizacion: () => '', actualizar: () => {}, esTele: () => esTele, tienda: () => true,
@@ -138,14 +163,36 @@ const servidor = http.createServer((req, res) => {
     await foto(p, `${pre}-4-buscar`);
   };
   await recorrido(await abrir(true, { width: 1280, height: 720 }, 1.5), 'tele'); // 1920×1080
-  await recorrido(await abrir(false, { width: 360, height: 640 }, 3), 'movil'); // 1080×1920
+  if (!paraAmazon) await recorrido(await abrir(false, { width: 360, height: 640 }, 3), 'movil'); // 1080×1920
 
   // Gráfico destacado (1024×500) y banner de la tele (1280×720), sin transparencia.
   const icono = (f, cambiar = (x) => x) =>
     `data:image/svg+xml;base64,${Buffer.from(cambiar(fs.readFileSync(path.join(raiz, 'apps/web/public/iconos', f), 'utf8'))).toString('base64')}`;
+  // Amazon: icono de la tele (sin transparencia), fondo de la ficha (sin letras: Amazon pone encima
+  // las suyas a la izquierda) e iconos del producto Premium.
+  const imagenesAmazon = async () => {
+    const hacer = async (nombre, width, height, html, omitBackground = false) => {
+      const p = await navegador.newPage({ viewport: { width, height } });
+      await p.setContent(`<body style="margin:0">${html}</body>`);
+      await p.waitForLoadState('networkidle');
+      await p.screenshot({ path: path.join(salida, `${nombre}.png`), omitBackground });
+      await p.close();
+    };
+    await hacer('icono-tele', 1280, 720, `<div style="height:720px;display:flex;align-items:center;justify-content:center;background:#ff6b2c">
+      <img src="${icono('logo.svg')}" width="420" height="420"><img src="${letras}" width="660" style="margin-left:36px"></div>`);
+    await hacer('fondo', 1920, 1080, `<div style="height:1080px;position:relative;overflow:hidden;background:linear-gradient(100deg,#160d0a 35%,#7a2f12 75%,#ff6b2c)">
+      <img src="${icono('logo.svg')}" width="760" height="760" style="position:absolute;right:120px;top:160px"></div>`);
+    for (const lado of [114, 512]) {
+      await hacer(`premium-${lado}`, lado, lado, `<img src="${icono('logo.svg')}" width="${lado}" height="${lado}" style="display:block">`, true);
+    }
+  };
   // Mismos colores que el banner de scripts/iconos.cjs: naranja y «IPTV» en oscuro.
   const letras = icono('nombre.svg', (x) => x.replace('#ff8a55', '#3a1606'));
-  for (const [nombre, width, height, logo, ancho] of [['grafico-destacado', 1024, 500, 300, 520], ['banner-tele', 1280, 720, 400, 640]]) {
+  if (paraAmazon) {
+    enIngles();
+    await recorrido(await abrir(true, { width: 1280, height: 720 }, 1.5, 'en-US'), 'en-tele');
+    await imagenesAmazon();
+  } else for (const [nombre, width, height, logo, ancho] of [['grafico-destacado', 1024, 500, 300, 520], ['banner-tele', 1280, 720, 400, 640]]) {
     const p = await navegador.newPage({ viewport: { width, height } });
     await p.setContent(`<body style="margin:0;height:${height}px;display:flex;align-items:center;justify-content:center;
       background:#ff6b2c;color:#3a1606;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
@@ -153,7 +200,7 @@ const servidor = http.createServer((req, res) => {
       <img src="${letras}" width="${ancho}" style="display:block"><div style="font-size:${ancho / 19}px;font-weight:600;margin-top:${ancho / 26}px">Tu lista, en el móvil y en la tele</div></div></body>`);
     await p.screenshot({ path: path.join(salida, `${nombre}.png`) });
   }
-  fs.copyFileSync(path.join(raiz, 'apps/web/public/iconos/icono-512.png'), path.join(salida, 'icono-512.png'));
+  if (!paraAmazon) fs.copyFileSync(path.join(raiz, 'apps/web/public/iconos/icono-512.png'), path.join(salida, 'icono-512.png'));
   await navegador.close();
   servidor.close();
   console.log(`Imágenes en ${salida}`);

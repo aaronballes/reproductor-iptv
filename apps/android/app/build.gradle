@@ -39,10 +39,11 @@ android {
         }
     }
 
-    // Dos versiones de la misma app:
+    // Tres versiones de la misma app:
     // - descarga: la que se instala con Downloader (Fire TV). Se actualiza sola desde GitHub.
     // - play: la de Google Play (móvil, tableta y Android TV). La actualiza la tienda, que no
     //   permite otra cosa: no lleva el actualizador ni su permiso (src/play y src/descarga).
+    // - amazon: la de la Amazon Appstore (Fire TV con Fire OS). Como la de Play, pero cobra Amazon.
     flavorDimensions 'canal'
     productFlavors {
         descarga {
@@ -61,6 +62,15 @@ android {
             minSdk 23
             if (clavePlay) signingConfig signingConfigs.play
         }
+        amazon {
+            dimension 'canal'
+            // Una vez publicado en Amazon ya no se puede cambiar.
+            applicationId 'es.teleteca.app'
+            // Los Fire TV más nuevos con Fire OS son Android 14.
+            targetSdk 34
+            // Vale la firma del repositorio: Amazon la quita y pone la suya, que solo tiene Amazon.
+            signingConfig signingConfigs.firma
+        }
     }
 
     buildTypes {
@@ -77,6 +87,9 @@ android {
         main {
             assets.srcDirs = ['../../web/dist']
         }
+        // Lo común a las tiendas: sin actualizador propio.
+        play.java.srcDir 'src/tienda/java'
+        amazon.java.srcDir 'src/tienda/java'
     }
 
     // Lo que exige Google Play se comprueba en GitHub Actions sobre el APK ya hecho.
@@ -103,4 +116,6 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     // Pago único de Premium, solo en la versión de Google Play.
     playImplementation 'com.android.billingclient:billing:9.2.1'
+    // Lo mismo en la versión de Amazon.
+    amazonImplementation 'com.amazon.device:amazon-appstore-sdk:3.0.9'
 }

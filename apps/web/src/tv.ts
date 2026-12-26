@@ -68,6 +68,18 @@ export const digitOf = (e: KeyboardEvent): number | null => {
 export const isTextInput = (el: EventTarget | null) =>
   el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
 
+/**
+ * ¿Esa flecha es para moverse por el texto que se está escribiendo? En la orilla (o con el campo
+ * vacío) ya no: si no, con el mando no se podría salir del buscador hacia los lados.
+ */
+export const mueveCursor = (e: KeyboardEvent, dir: Dir | null): boolean => {
+  if (!isTextInput(e.target) || (dir !== 'left' && dir !== 'right')) return false;
+  const campo = e.target as HTMLInputElement;
+  // Algunos campos (los de números) no dicen por dónde va el cursor.
+  if (campo.selectionStart === null || campo.selectionStart !== campo.selectionEnd) return campo.value !== '';
+  return campo.selectionStart !== (dir === 'left' ? 0 : campo.value.length);
+};
+
 /** La ventana abierta (la de encima, que es la que tiene el foco, si hay varias). */
 export const dialogoAbierto = (): HTMLDialogElement | null => {
   const a = document.activeElement;
@@ -115,9 +127,15 @@ export function moveFocus(dir: Dir, scope: ParentNode & Node = document): boolea
         : gap(a.top, a.bottom, b.top, b.bottom);
     // A los lados solo se va a lo que está en la misma fila: desde la lista, ◀ no salta a
     // un botón de la cabecera, sino que pone el vídeo a pantalla completa.
-    if ((dir === 'left' || dir === 'right') && aside > 0) continue;
+    // Las filas de carátulas se tocan: rozarse no es estar en la misma fila.
+    if ((dir === 'left' || dir === 'right') && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 1) continue;
     // Se prefiere lo que está alineado con el control actual.
-    const score = Math.max(0, ahead) + aside * 3;
+    // Dos carátulas seguidas se tocan: sin mirar también el centro, ▼ se iría a la de al lado.
+    const centro =
+      dir === 'up' || dir === 'down'
+        ? Math.abs(a.left + a.right - b.left - b.right)
+        : Math.abs(a.top + a.bottom - b.top - b.bottom);
+    const score = Math.max(0, ahead) + aside * 3 + centro * 0.01;
     if (score < bestScore) {
       bestScore = score;
       best = el;

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { decimal, t } from './i18n';
-import { dialogoAbierto, isBack, isTextInput, keyDir, moveFocus } from './tv';
+import { dialogoAbierto, isBack, keyDir, moveFocus, mueveCursor } from './tv';
 
 /** Iniciales para los canales sin logotipo: "Canal Dos" → "CD". */
 export const initials = (name: string) =>
@@ -84,7 +84,7 @@ export function useFlechas(onBack?: () => void) {
       }
       const dir = keyDir(e);
       if (!dir) return;
-      if (isTextInput(e.target) && (dir === 'left' || dir === 'right')) return;
+      if (mueveCursor(e, dir)) return;
       e.preventDefault();
       moveFocus(dir, dialog ?? document);
     };

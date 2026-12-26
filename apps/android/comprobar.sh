@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Comprueba los APK ya hechos: que la versión de Google Play cumple lo que pide la tienda y que la
-# de Downloader sigue pudiéndose actualizar sola. Uso: comprobar.sh descarga.apk play.apk
+# Comprueba los APK ya hechos: que las de Google Play y Amazon cumplen lo que pide cada tienda y que la
+# de Downloader sigue pudiéndose actualizar sola. Uso: comprobar.sh descarga.apk play.apk amazon.apk
 set -euo pipefail
 aapt=$(ls -d "${ANDROID_HOME:?falta el SDK de Android}"/build-tools/*/aapt2 | sort -V | tail -1)
 fallos=0
@@ -15,6 +15,8 @@ ok() {
 }
 descarga=$("$aapt" dump badging "$1")
 play=$("$aapt" dump badging "$2")
+amazon=$("$aapt" dump badging "$3")
+amazon_manifiesto=$("$aapt" dump xmltree --file AndroidManifest.xml "$3")
 
 ok 'Downloader: mismo identificador de siempre' si "$descarga" "^package: name='es\.reproductor\.iptv'"
 ok 'Downloader: puede instalar versiones nuevas' si "$descarga" 'REQUEST_INSTALL_PACKAGES'
@@ -30,6 +32,16 @@ ok 'Play: lleva banner para la tele' si "$("$aapt" dump xmltree --file AndroidMa
 ok 'Play: no exige pantalla táctil, wifi ni otra pieza que falte en teles' no "$play" \
   "uses(-implied)?-feature: name='android\.hardware\.(touchscreen|wifi|telephony|camera|location|microphone|screen\.portrait)'"
 # Con código nativo habría que cumplir además los 64 bits y las páginas de 16 KB.
-ok 'Las dos: sin código nativo' no "$(unzip -l "$1"; unzip -l "$2")" 'lib/.*\.so$'
+ok 'Todas: sin código nativo' no "$(unzip -l "$1"; unzip -l "$2"; unzip -l "$3")" 'lib/.*\.so$'
 ok 'Play: sin rastro del actualizador' no "$(unzip -p "$2" 'classes*.dex' | strings)" 'releases/latest/download'
+ok 'Amazon: identificador propio' si "$amazon" "^package: name='es\.teleteca\.app'"
+ok 'Amazon: vale para los Fire TV desde Fire OS 5' si "$amazon" "^(minSdkVersion|sdkVersion):'22'"
+ok 'Amazon: sin permiso para instalar apps' no "$amazon" 'REQUEST_INSTALL_PACKAGES'
+ok 'Amazon: sin el cobro de Google Play' no "$amazon" 'com\.android\.vending\.BILLING'
+ok 'Amazon: puede cobrar con Amazon' si "$amazon_manifiesto" 'com\.amazon\.device\.iap\.ResponseReceiver'
+ok 'Amazon: no exige pantalla táctil, wifi ni otra pieza que falte en teles' no "$amazon" \
+  "uses(-implied)?-feature: name='android\.hardware\.(touchscreen|wifi|telephony|camera|location|microphone|screen\.portrait)'"
+ok 'Amazon: sin rastro del actualizador' no "$(unzip -p "$3" 'classes*.dex' | strings)" 'releases/latest'
+# La clave pública que da Amazon para esta app (docs/amazon.md). Sin ella no se puede cobrar.
+ok 'Amazon: lleva la clave pública de la app' si "$(unzip -l "$3")" 'assets/AppstoreAuthenticationKey\.pem'
 exit $fallos

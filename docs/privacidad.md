@@ -2,7 +2,8 @@
 
 Última actualización: 24 de diciembre de 2026.
 
-Esta política es de la app **Teleteca IPTV** para Android y Android TV, publicada en Google Play.
+Esta política es de la app **Teleteca IPTV** para Android, Android TV y Fire TV, publicada en Google Play y en la
+tienda de Amazon.
 
 ## En pocas palabras
 
@@ -27,6 +28,9 @@ sus datos en los ajustes de Android.
 - **Con Google**, para comprar Premium y para enviar el vídeo a un Chromecast. El pago lo gestiona
   Google Play: la app no ve los datos de tu tarjeta. Se aplica la
   [política de privacidad de Google](https://policies.google.com/privacy).
+- **Con Amazon**, en la versión de su tienda, para comprar Premium. El pago lo gestiona Amazon: la app no
+  ve los datos de tu tarjeta. Se aplica el
+  aviso de privacidad de Amazon, que está al pie de su web.
 
 ## Compartir en la wifi
 
@@ -58,4 +62,12 @@ La app no va dirigida a niños y no recoge datos de nadie, tampoco de menores.
 ## Contacto
 
 Para cualquier duda sobre tu privacidad, escribe al correo de contacto que aparece en la ficha de la
-app en Google Play. Si esta política cambia, se publicará aquí con su nueva fecha.
+app en la tienda. Si esta política cambia, se publicará aquí con su nueva fecha.
+
+## Summary in English
+
+Teleteca IPTV has no ads, analytics or sign-up, and sends no data to its author. The provider details you
+type, your profiles, favorites, history and settings stay on your device. The app connects only to the
+provider you enter, to the image addresses in your list, and to Google or Amazon to handle the Premium
+purchase (and Google Cast, where available). Sharing over Wi-Fi is off until you turn it on and stays
+inside your home network. Backups are made only when you ask for them.
