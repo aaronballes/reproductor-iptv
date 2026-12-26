@@ -323,6 +323,7 @@ export const EN: Record<string, string> = {
   'sábado': 'Saturday',
   'Guía de programación': 'TV guide',
   'Categoría': 'Category',
+  'Elige una categoría': 'Choose a category',
   'Todos los canales': 'All channels',
   '◀ Antes': '◀ Earlier',
   'Después ▶': 'Later ▶',

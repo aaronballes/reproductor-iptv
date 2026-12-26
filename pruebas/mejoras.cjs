@@ -94,6 +94,97 @@ const si = (promesa) => promesa.then(() => true, () => false);
   check('categorías: los nombres largos se leen enteros en el móvil, el ordenador y la tele', !cortados.length);
   if (cortados.length) console.log(cortados.join('\n'));
 
+  // ---- Filtro por categoría dentro de la lista de películas ----
+  const conFiltro = async (page) => {
+    await largos(page);
+    await page.route('**/api/channels?*section=movie*', (r) => {
+      const u = new URL(r.request().url());
+      const cat = u.searchParams.get('category') || 'Todas';
+      const q = u.searchParams.get('q') || '';
+      const items = [1, 2, 3, 4, 5, 6].map((n) => ({ ...peli, id: `p${n}${LARGOS.indexOf(cat)}`, name: `${q || 'Peli'} ${n} de ${cat}`, category: cat }));
+      return r.fulfill({ json: { total: items.length, items } });
+    });
+  };
+  const primera = (page, texto) =>
+    si(page.waitForFunction((x) => (document.querySelector('.carteles .name') || {}).textContent === x, texto, { timeout: 5000 }));
+  const entero = (page, sel) => page.evaluate((x) => [...document.querySelectorAll(x)].every((n) =>
+    n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= innerWidth && n.getBoundingClientRect().height > 0), sel);
+  const LARGA = LARGOS[1];
+  let filtroBien = true;
+  for (const [donde, viewport, guardado] of [
+    ['móvil', { width: 360, height: 740 }, {}],
+    ['ordenador viendo algo', { width: 1280, height: 720 }, { 'iptv.current': media(uno) }],
+    ['ordenador', { width: 1280, height: 720 }, {}],
+  ]) {
+    const p = await abrir(APP, { viewport, guardado, antes: conFiltro });
+    await p.click('.home-tile-movie');
+    await p.click('.cats li >> text="Cine"');
+    const antes = await primera(p, 'Peli 1 de Cine');
+    await p.click('.filtro-cat');
+    await p.waitForSelector('dialog.filtro-cats[open]');
+    const lista = await p.evaluate(() => ({
+      n: document.querySelectorAll('.filtro-op').length,
+      on: document.querySelector('.filtro-op.on .name').textContent,
+      columnas: new Set([...document.querySelectorAll('.filtro-op')].map((b) => b.getBoundingClientRect().left)).size,
+    }));
+    const enteros = await entero(p, '.filtro-op .name');
+    if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/filtro-abierto-${donde.replace(/ /g, '-')}.png` });
+    await p.click(`.filtro-op >> text="${LARGA}"`);
+    const despues = await primera(p, `Peli 1 de ${LARGA}`);
+    const boton = (await p.textContent('.filtro-cat strong')) === LARGA && (await entero(p, '.filtro-cat strong, .filtro-cat, .orden'));
+    if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/filtro-${donde.replace(/ /g, '-')}.png` });
+    // Lo escrito en el buscador se queda al cambiar de categoría.
+    await p.fill('input[type=search]', 'Luna');
+    await p.click('.filtro-cat');
+    await p.click('.filtro-op >> text="Todas"');
+    const buscando = await primera(p, 'Luna 1 de Todas');
+    const bien = antes && lista.n === 7 && lista.on === 'Cine' && (donde !== 'móvil' || lista.columnas === 1) && enteros && despues && boton && buscando;
+    if (!bien) console.log(`filtro, ${donde}:`, JSON.stringify({ antes, lista, enteros, despues, boton, buscando }));
+    filtroBien = filtroBien && bien;
+    await p.context().close();
+  }
+  check('filtro por categoría: se cambia sin salir de la lista, con los nombres enteros y sin perder la búsqueda', filtroBien);
+
+  const mando = await abrir(APP, { viewport: { width: 960, height: 540 }, guardado: { 'iptv.tv': '1' }, antes: conFiltro });
+  await mando.click('.home-tile-movie');
+  await mando.click('.cats li >> text="Cine"');
+  await primera(mando, 'Peli 1 de Cine');
+  const foco = () => mando.evaluate(() => { const a = document.activeElement; return a ? `${a.className}|${a.textContent}` : ''; });
+  const tecla = async (k) => { await mando.keyboard.press(k); await mando.waitForTimeout(80); };
+  const hasta = async (k, x) => { for (let i = 0; i < 6 && !(await foco()).includes(x); i++) await tecla(k); return (await foco()).includes(x); };
+  await si(mando.waitForFunction(() => /Peli 1/.test(document.activeElement.textContent), null, { timeout: 3000 }));
+  await tecla('ArrowUp');
+  const llega = await hasta('ArrowRight', 'filtro-cat');
+  await tecla('Enter');
+  const enLaSuya = (await foco()).startsWith('filtro-op on|Cine');
+  if (process.env.CAPTURAS) await mando.screenshot({ path: `${process.env.CAPTURAS}/filtro-abierto-tele.png` });
+  await tecla('Escape');
+  const cierra = (await mando.locator('dialog[open]').count()) === 0 && (await foco()).startsWith('filtro-cat');
+  await tecla('Enter');
+  const sube = await hasta('ArrowUp', LARGA);
+  await tecla('Enter');
+  const cambia = await primera(mando, `Peli 1 de ${LARGA}`);
+  const enPrimera = await si(mando.waitForFunction((x) => document.activeElement.textContent.includes(x), `Peli 1 de ${LARGA}`, { timeout: 3000 }));
+  if (process.env.CAPTURAS) await mando.screenshot({ path: `${process.env.CAPTURAS}/filtro-tele.png` });
+  await tecla('Escape');
+  await mando.waitForSelector('.cats');
+  await mando.waitForTimeout(200);
+  const alVolver = (await foco()).includes(LARGA);
+  check('filtro por categoría, con el mando: se abre en la que se ve, «atrás» lo cierra y OK lleva a la primera película',
+    llega && enLaSuya && cierra && sube && cambia && enPrimera && alVolver);
+  if (!(llega && enLaSuya && cierra && sube && cambia && enPrimera && alVolver))
+    console.log(JSON.stringify({ llega, enLaSuya, cierra, sube, cambia, enPrimera, alVolver }));
+  await mando.context().close();
+
+  const conPin = await abrir(APP, { guardado: { 'iptv.parental': { sal: 'x', pin: 'y', cats: [`movie|${LARGA}`] } }, antes: conFiltro });
+  await conPin.click('.home-tile-movie');
+  await conPin.click('.cats li >> text="Cine"');
+  await conPin.click('.filtro-cat');
+  await conPin.click(`.filtro-op >> text=${LARGA}`);
+  check('filtro por categoría: una bloqueada con el control parental pide el PIN',
+    (await si(conPin.waitForSelector('dialog.pin[open]', { timeout: 3000 }))) && (await conPin.textContent('.filtro-cat strong')) === 'Cine');
+  await conPin.context().close();
+
   // ---- «TV en directo» empieza en el último canal ----
   const vuelve = await abrir(APP, { guardado: { 'iptv.recientes': [media(peli), media(dos), media(uno)], 'iptv.current': media(peli) } });
   await vuelve.click('.home-tile-live');
