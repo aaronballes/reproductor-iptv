@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
+import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -39,6 +40,10 @@ final class Actualizador {
     private final Aviso aviso;
     private volatile String estado = "";
     private volatile boolean ocupado;
+    /** Cuándo se miró por última vez (0: hay que mirar). */
+    private volatile long mirado;
+    /** GitHub deja preguntar unas 60 veces por hora desde cada casa. */
+    private static final long CADA = 10 * 60_000L;
 
     Actualizador(Activity activity, Aviso aviso) {
         this.activity = activity;
@@ -73,8 +78,14 @@ final class Actualizador {
         }
     }
 
-    /** Pregunta a GitHub en segundo plano. Sin conexión no dice nada. */
+    /**
+     * Pregunta a GitHub en segundo plano, al abrir la app y cada vez que se vuelve a ella (al salir con
+     * el botón de inicio de la tele sigue abierta por detrás). Sin conexión no dice nada.
+     */
     void comprobar() {
+        long ahora = SystemClock.elapsedRealtime();
+        if (ocupado || (mirado != 0 && ahora - mirado < CADA)) return;
+        mirado = ahora;
         new Thread(() -> {
             try {
                 HttpURLConnection c = Descarga.abrir(ULTIMA);
@@ -83,9 +94,10 @@ final class Actualizador {
                 Matcher m = Pattern.compile("^app-v(\\d+)$").matcher(r.optString("tag_name"));
                 if (!m.find()) return;
                 int nueva = Integer.parseInt(m.group(1));
-                if (nueva > versionInstalada()) avisar(json("disponible", "version", "1." + nueva));
+                if (nueva > versionInstalada() && !ocupado) avisar(json("disponible", "version", "1." + nueva));
             } catch (Exception ignored) {
-                // Se volverá a mirar la próxima vez que se abra la app.
+                // Se volverá a mirar la próxima vez que se abra la app o se vuelva a ella.
+                mirado = 0;
             }
         }).start();
     }

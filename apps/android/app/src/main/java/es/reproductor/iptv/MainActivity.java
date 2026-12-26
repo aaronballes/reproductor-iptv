@@ -141,7 +141,6 @@ public class MainActivity extends Activity {
         });
         actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
-        actualizador.comprobar();
         premium = new Premium(this, json -> ejecutar(
                 "window.iptvPremium && window.iptvPremium(" + JSONObject.quote(json) + ")"));
         web.addJavascriptInterface(pantallita != null ? new PuenteTele() : new Puente(), "IPTVNativo");
@@ -468,6 +467,7 @@ public class MainActivity extends Activity {
         super.onResume();
         delante = true;
         web.onResume();
+        actualizador.comprobar();
         // Una compra puede confirmarse con la app en segundo plano.
         premium.repasar();
     }
