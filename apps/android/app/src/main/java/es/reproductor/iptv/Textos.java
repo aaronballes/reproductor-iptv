@@ -43,6 +43,7 @@ final class Textos {
                 "Tap the screen to pause, seek or choose audio and subtitles");
         EN.put("OK pausa · ◀▶ 10 s · ▼ idioma y subtítulos · ▲ menú · Atrás volver",
                 "OK pause · ◀▶ 10 s · ▼ language and subtitles · ▲ menu · Back exit");
+        EN.put("Prueba con otro de la lista.", "Try another one from the list.");
         EN.put("Minimizar", "Minimize");
         EN.put("Empieza a las ", "Starts at ");
         EN.put("Ha empezado a las ", "Started at ");

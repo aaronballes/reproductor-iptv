@@ -45,8 +45,14 @@ import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 interface Puente {
   /** Abre el reproductor de Android con una lista (JSON de Reproduccion). */
   reproducir(json: string): void;
+  /** Tele: pone un canal en pequeño encima de la página (JSON de EnPequeno; vacío para quitarlo) y dónde. */
+  pantallita?(json: string): void;
+  sitioPantallita?(json: string): void;
   /** Versión nueva de la app: JSON de Actualizacion, o vacío. (No existe en las primeras versiones.) */
   actualizacion?(): string;
+  /** Mira ahora si hay versión nueva; y la versión instalada (Ajustes). */
+  buscarActualizacion?(): void;
+  version?(): string;
   /** Descarga e instala la versión nueva. */
   actualizar?(): void;
   /** ¿Es la versión de una tienda, Google Play o Amazon? (Solo existe en las versiones nuevas.) */
@@ -422,6 +428,8 @@ export interface Cierre {
   temporizador?: string;
   /** Se ha cerrado porque se abría otra cosa (desde «Ver en la tele» o con la ventanita en el móvil). */
   reemplazado?: boolean;
+  /** Lo han parado desde el móvil que hace de mando. */
+  parado?: boolean;
   /** Se ha tocado algo de Premium sin tenerlo: «tele» o «mini». */
   premium?: string;
   /** Se ha pedido seguir en esta tele (id y nombre). */
@@ -503,6 +511,21 @@ export function reproducir(r: Reproduccion) {
   window.IPTVNativo?.reproducir(JSON.stringify(r));
 }
 
+/** El canal que se ve en pequeño al lado de la lista (en la tele). */
+export type EnPequeno = Reproduccion['items'][number] & { voz: string; subtitulos: string };
+
+/** ¿Puede la app poner un canal en pequeño al lado de la lista? */
+export const hayPantallita = nativo && typeof window.IPTVNativo!.pantallita === 'function';
+
+export function pantallita(c: EnPequeno | null) {
+  window.IPTVNativo?.pantallita?.(c ? JSON.stringify(c) : '');
+}
+
+/** Dónde va, en partes de la pantalla (de 0 a 1). tapada: hay algo de la página encima. */
+export function sitioPantallita(s: { x: number; y: number; w: number; h: number; tapada: boolean }) {
+  window.IPTVNativo?.sitioPantallita?.(JSON.stringify(s));
+}
+
 /** Avisa cuando se cierra el reproductor de Android. */
 export function alCerrar(fn: (c: Cierre) => void) {
   window.iptvNativoCerrado = (json: string) => {
@@ -513,6 +536,7 @@ export function alCerrar(fn: (c: Cierre) => void) {
         progress: Array.isArray(c.progress) ? c.progress : [],
         temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
         reemplazado: c.reemplazado === true,
+        parado: c.parado === true,
         premium: typeof c.premium === 'string' ? c.premium : '',
         tele: typeof c.tele === 'string' ? c.tele : '',
         teleNombre: typeof c.teleNombre === 'string' ? c.teleNombre : '',
@@ -565,15 +589,40 @@ const leerActualizacion = (json: string | undefined): Actualizacion | null => {
   return a && (a.estado === 'disponible' || a.estado === 'descargando' || a.estado === 'error') ? a : null;
 };
 
-/** Lo que se sabe ahora y, después, cada cambio (la app mira en GitHub al abrirse). */
+type Busqueda = 'buscando' | 'al-dia' | 'sin-respuesta';
+const oyentes: ((a: Actualizacion | null, b: Busqueda | null) => void)[] = [];
+
+function oir(fn: (typeof oyentes)[number]) {
+  oyentes.push(fn);
+  window.iptvActualizacion = (json: string) => {
+    const e = (parseJson(json) || {}).estado;
+    const b: Busqueda | null = e === 'buscando' || e === 'al-dia' || e === 'sin-respuesta' ? e : null;
+    oyentes.slice().forEach((o) => o(leerActualizacion(json), b));
+  };
+  return () => {
+    oyentes.splice(oyentes.indexOf(fn), 1);
+  };
+}
+
+/** Lo que se sabe ahora y, después, cada cambio (la app mira en GitHub al abrirse y al volver a ella). */
 export function alActualizacion(fn: (a: Actualizacion | null) => void) {
   const puente = window.IPTVNativo;
   if (!puente || typeof puente.actualizacion !== 'function') return () => {};
   fn(leerActualizacion(puente.actualizacion()));
-  window.iptvActualizacion = (json: string) => fn(leerActualizacion(json));
-  return () => {
-    window.iptvActualizacion = undefined;
-  };
+  // Lo que se busca a mano se cuenta en Ajustes: el aviso del inicio se queda como estaba.
+  return oir((a, b) => !b && fn(a));
+}
+
+/** Versión instalada de la app, o vacío si no lo dice. */
+export function versionApp(): string {
+  const p = window.IPTVNativo;
+  return p && typeof p.version === 'function' ? p.version() : '';
+}
+
+/** «Buscar versión nueva» de Ajustes: cuenta cómo va. */
+export const alBuscar = (fn: (a: Actualizacion | null, b: Busqueda | null) => void) => oir(fn);
+export function buscarActualizacion() {
+  window.IPTVNativo?.buscarActualizacion?.();
 }
 
 /** Copia de seguridad en la app: la guarda o la lee Android en la carpeta Descargas. */

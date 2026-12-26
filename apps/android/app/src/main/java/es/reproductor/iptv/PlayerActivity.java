@@ -3,6 +3,7 @@ package es.reproductor.iptv;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -57,10 +58,12 @@ import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reproductor de Android (ExoPlayer). Lee más formatos que el navegador (Dolby, HEVC, MKV) y deja
@@ -78,7 +81,7 @@ public class PlayerActivity extends Activity {
     private static final int MAX_LENTOS = 10;
     private static final long ESPERA_LENTA = 20000L;
 
-    private static final class Item {
+    static final class Item {
         final String id;
         final String name;
         final String url;
@@ -133,6 +136,12 @@ public class PlayerActivity extends Activity {
     /** Canal que se está viendo (directo) o canal elegido con ▲▼ que aún no se ha abierto. */
     private int actual;
     private int elegido;
+    /** Botones del mando que se han empezado a pulsar aquí. */
+    private final Set<Integer> pulsados = new HashSet<>();
+    private final Oyente oyente = new Oyente();
+    /** Se ha salido al menú de la tele o lo han parado desde el móvil: no sigue en pequeño. */
+    private boolean saliendo;
+    private boolean parado;
     /** Canal que se veía antes del actual (◀ o la tecla de canal anterior vuelve a él), o -1. */
     private int previo = -1;
     private int reintentos;
@@ -307,39 +316,15 @@ public class PlayerActivity extends Activity {
         montarPantalla();
         if (tactil) pantallaCompleta();
 
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(Descarga.UA)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(30000);
-        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
-                .setConstantBitrateSeekingEnabled(true)
-                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES);
-        player = new ExoPlayer.Builder(this)
-                .setRenderersFactory(new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
-                // Que no suene a la vez que otra app (al volver de la música, por ejemplo), y que se
-                // pare al apagar la tele, cambiarla de entrada o quitar los auriculares. Amazon lo prueba.
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                        .build(), true)
-                .setHandleAudioBecomingNoisy(true)
-                .build();
+        // Tele: si es el canal que se veía en pequeño al lado de la lista, sigue el mismo reproductor.
+        Pantallita.Traspaso traspaso = tactil ? null : MainActivity.ceder(live ? items.get(actual).url : "");
+        player = traspaso != null ? traspaso.player : crear(this);
         // Voz y subtítulos elegidos en Ajustes (español y sin subtítulos si no se ha elegido nada),
         // si el vídeo los trae. «sí» son unos subtítulos cualquiera.
         vozPedida = voz;
         subsPedidos = subtitulos;
-        TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage(voz);
-        // Sin subtítulos hay que apagarlos: si no se pide ninguno, ExoPlayer pone los que el archivo
-        // marca «por defecto» (en MKV, todos los que no digan lo contrario).
-        if (subtitulos.isEmpty()) pistas.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
-        else if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
-        // Con un idioma elegido, tampoco valen los de otro idioma por venir marcados así.
-        else pistas.setPreferredTextLanguage(subtitulos).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
-        player.setTrackSelectionParameters(pistas.build());
-        player.addListener(new Oyente());
+        ponerPistas(player, voz, subtitulos);
+        player.addListener(oyente);
         view.setPlayer(tactil && live && items.size() > 1 ? new ConCanales(player) : player);
         if (tactil) {
             iniciandoEnvio = true;
@@ -347,7 +332,14 @@ public class PlayerActivity extends Activity {
             iniciandoEnvio = false;
         }
 
-        if (live) {
+        if (live && traspaso != null && player.getPlaybackState() != Player.STATE_IDLE
+                && player.getPlaybackState() != Player.STATE_ENDED) {
+            usandoAlt = traspaso.usandoAlt;
+            visto = player.getPlaybackState() == Player.STATE_READY;
+            player.setPlayWhenReady(true);
+            oyente.onTracksChanged(player.getCurrentTracks());
+            rotuloCanal();
+        } else if (live) {
             abrirCanal();
         } else {
             List<MediaItem> list = new ArrayList<>();
@@ -359,6 +351,42 @@ public class PlayerActivity extends Activity {
                     ? Textos.t("Toca la pantalla para pausar, avanzar o elegir voz y subtítulos")
                     : Textos.t("OK pausa · ◀▶ 10 s · ▼ idioma y subtítulos · ▲ menú · Atrás volver"), 5000);
         }
+    }
+
+    /** El reproductor, igual a pantalla completa que en pequeño (Pantallita). */
+    static ExoPlayer crear(Context c) {
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(Descarga.UA)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(30000);
+        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES);
+        return new ExoPlayer.Builder(c)
+                .setRenderersFactory(new DefaultRenderersFactory(c).setEnableDecoderFallback(true))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                // Que no suene a la vez que otra app (al volver de la música, por ejemplo), y que se
+                // pare al apagar la tele, cambiarla de entrada o quitar los auriculares. Amazon lo prueba.
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(), true)
+                .setHandleAudioBecomingNoisy(true)
+                .build();
+    }
+
+    /** Voz y subtítulos preferidos ('' sin subtítulos, «sí» unos cualquiera). */
+    static void ponerPistas(ExoPlayer player, String voz, String subtitulos) {
+        TrackSelectionParameters.Builder pistas = player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage(voz);
+        // Sin subtítulos hay que apagarlos: si no se pide ninguno, ExoPlayer pone los que el archivo
+        // marca «por defecto» (en MKV, todos los que no digan lo contrario).
+        if (subtitulos.isEmpty()) pistas.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+        else if ("sí".equals(subtitulos)) pistas.setSelectUndeterminedTextLanguage(true).setPreferredTextLanguage("und");
+        // Con un idioma elegido, tampoco valen los de otro idioma por venir marcados así.
+        else pistas.setPreferredTextLanguage(subtitulos).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
+        player.setTrackSelectionParameters(pistas.build());
     }
 
     private void montarPantalla() {
@@ -375,6 +403,8 @@ public class PlayerActivity extends Activity {
             view.setShowPreviousButton(canales);
             view.setShowFastForwardButton(false);
             view.setShowRewindButton(false);
+            // Tele: los controles solo salen con OK, no solos al abrir o si falla el canal.
+            if (!tactil) view.setControllerAutoShow(false);
         }
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             if (visibility == View.VISIBLE && !live) mostrarRotulo(items.get(player.getCurrentMediaItemIndex()).name, "", 4000);
@@ -608,7 +638,7 @@ public class PlayerActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private static MediaItem mediaItem(Item it, boolean alt) {
+    static MediaItem mediaItem(Item it, boolean alt) {
         MediaItem.Builder b = new MediaItem.Builder()
                 .setUri(alt ? it.alt : it.url)
                 .setMediaId(it.id)
@@ -637,11 +667,15 @@ public class PlayerActivity extends Activity {
         player.setMediaItem(mediaItem(it, false));
         player.prepare();
         player.setPlayWhenReady(true);
+        rotuloCanal();
+    }
+
+    private void rotuloCanal() {
         String ayuda = items.size() < 2 ? ""
                 : tactil ? Textos.t("Toca la pantalla para cambiar de canal")
                 : previo >= 0 ? Textos.t("▲▼ cambiar de canal · ◀ canal anterior · OK idioma y opciones · Atrás volver")
                 : Textos.t("▲▼ cambiar de canal · OK idioma y opciones · Atrás volver");
-        mostrarRotulo(it.name, ayuda, 4000);
+        mostrarRotulo(items.get(actual).name, ayuda, 4000);
     }
 
     /** Cambio de canal: el nombre sale al momento, pero se abre al dejar de pulsar (una sola conexión). */
@@ -729,8 +763,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void reconectar(PlaybackException error) {
-        int code = codigoHttp(error);
-        boolean ocupada = code == 429 || code == 458 || code == 509;
+        boolean ocupada = cuentaOcupada(error);
         String enUso = Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n")
                 + Textos.t("Cierra la app en el otro aparato o espera a que terminen.");
         handler.removeCallbacks(reintentar);
@@ -770,6 +803,12 @@ public class PlayerActivity extends Activity {
         }
         mostrarAviso(live ? Textos.t("Se ha cortado la señal. Volviendo a conectar…") : Textos.t("Se ha cortado el vídeo. Volviendo a conectar…"));
         handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
+    }
+
+    /** El proveedor dice que la cuenta ya se está usando en otro sitio. */
+    static boolean cuentaOcupada(Throwable error) {
+        int code = codigoHttp(error);
+        return code == 429 || code == 458 || code == 509;
     }
 
     private static int codigoHttp(Throwable e) {
@@ -832,6 +871,10 @@ public class PlayerActivity extends Activity {
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         boolean controles = view != null && view.isControllerFullyVisible();
         if (down && seguirViendo()) return true;
+        // Soltar un botón que se pulsó en la lista (el OK que ha abierto el vídeo) no cuenta: hacía
+        // salir los controles, y con ellos a la vista ▲▼ no cambiaban de canal.
+        if (down) pulsados.add(key);
+        else if (e.getAction() == KeyEvent.ACTION_UP && !pulsados.remove(key)) return true;
 
         if (key == KeyEvent.KEYCODE_BACK) {
             if (!down) return true;
@@ -855,9 +898,12 @@ public class PlayerActivity extends Activity {
             return true;
         }
         if (live) {
-            boolean arriba = key == KeyEvent.KEYCODE_CHANNEL_UP || (!controles && key == KeyEvent.KEYCODE_DPAD_UP);
-            boolean abajo = key == KeyEvent.KEYCODE_CHANNEL_DOWN || (!controles && key == KeyEvent.KEYCODE_DPAD_DOWN);
+            // Con el mando de la tele, ▲▼ cambian siempre de canal, también con los controles a la vista.
+            boolean flechas = !controles || !tactil;
+            boolean arriba = key == KeyEvent.KEYCODE_CHANNEL_UP || (flechas && key == KeyEvent.KEYCODE_DPAD_UP);
+            boolean abajo = key == KeyEvent.KEYCODE_CHANNEL_DOWN || (flechas && key == KeyEvent.KEYCODE_DPAD_DOWN);
             if (arriba || abajo) {
+                if (down && controles) view.hideController();
                 if (down) cambiarCanal(arriba ? -1 : 1);
                 return true;
             }
@@ -889,6 +935,13 @@ public class PlayerActivity extends Activity {
     @Override
     public void finish() {
         apuntar(false);
+        handler.removeCallbacks(abrirElegido);
+        handler.removeCallbacks(reintentar);
+        // Tele: al volver a la lista, el canal sigue en pequeño a su lado sin volver a conectar.
+        String enMarcha = live && !items.isEmpty() ? items.get(actual).url : "";
+        boolean sigue = live && !tactil && player != null && !reemplazado && !saliendo && !parado && temporizador.isEmpty();
+        // Se vuelve a mitad de cambiar de canal: vale el último que se ha elegido.
+        if (sigue) actual = elegido;
         JSONObject out = new JSONObject();
         try {
             String last = "";
@@ -909,6 +962,7 @@ public class PlayerActivity extends Activity {
             out.put("progress", list);
             out.put("temporizador", temporizador);
             if (reemplazado) out.put("reemplazado", true);
+            if (parado) out.put("parado", true);
             if (irATele != null) out.put("tele", irATele[0]).put("teleNombre", irATele[1]);
             if (!pidePremium.isEmpty()) out.put("premium", pidePremium);
             if (vozElegida != null) out.put("voz", vozElegida);
@@ -921,7 +975,12 @@ public class PlayerActivity extends Activity {
         if (avisoPrograma != null && avisoPrograma.isShowing()) avisoPrograma.dismiss();
         if (elegirTele != null && elegirTele.isShowing()) elegirTele.dismiss();
         // Se suelta ya la conexión con el proveedor (por si se está abriendo otro vídeo).
-        if (player != null) player.stop();
+        if (sigue) {
+            player.removeListener(oyente);
+            view.setPlayer(null);
+            Pantallita.devolver(new Pantallita.Traspaso(player, enMarcha, usandoAlt));
+            player = null;
+        } else if (player != null) player.stop();
         handler.removeCallbacks(contar);
         handler.removeCallbacks(buscarCercanas);
         if (!tactil) Mando.estadoLocal("");
@@ -974,6 +1033,7 @@ public class PlayerActivity extends Activity {
                     p.player.setPlayWhenReady(true);
                     break;
                 case "parar":
+                    p.parado = true;
                     p.finish();
                     break;
                 default:
@@ -1202,7 +1262,10 @@ public class PlayerActivity extends Activity {
         Cercanas.vista(this, false);
         super.onStop();
         // Al salir al menú del Fire TV se cierra el vídeo: así no ocupa la conexión con el proveedor.
-        if (!isFinishing()) finish();
+        if (!isFinishing()) {
+            saliendo = true;
+            finish();
+        }
     }
 
     @Override

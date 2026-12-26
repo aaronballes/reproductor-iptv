@@ -41,7 +41,7 @@ ok 'Amazon: sin el cobro de Google Play' no "$amazon" 'com\.android\.vending\.BI
 ok 'Amazon: puede cobrar con Amazon' si "$amazon_manifiesto" 'com\.amazon\.device\.iap\.ResponseReceiver'
 ok 'Amazon: no exige pantalla táctil, wifi ni otra pieza que falte en teles' no "$amazon" \
   "uses(-implied)?-feature: name='android\.hardware\.(touchscreen|wifi|telephony|camera|location|microphone|screen\.portrait)'"
-ok 'Amazon: sin rastro del actualizador' no "$(unzip -p "$3" 'classes*.dex' | strings)" 'releases/latest/download'
+ok 'Amazon: sin rastro del actualizador' no "$(unzip -p "$3" 'classes*.dex' | strings)" 'releases/latest'
 # La clave pública que da Amazon para esta app (docs/amazon.md). Sin ella no se puede cobrar.
 ok 'Amazon: lleva la clave pública de la app' si "$(unzip -l "$3")" 'assets/AppstoreAuthenticationKey\.pem'
 exit $fallos

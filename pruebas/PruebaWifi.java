@@ -122,6 +122,8 @@ public final class PruebaWifi {
         espero(preguntas.size() == 2 && preguntas.get(1).equals("Otro móvil"), "solo se pregunta la primera vez");
         // La tele cierra la app.
         tele.cerrar();
+        // Con el ordenador cargado, el hilo que esperaba conexiones tarda un instante en soltar el puerto.
+        Thread.sleep(500);
         espero(!otro.mandar(id, canal), "con la app de la tele cerrada se avisa");
         hasta(otro, "salón", false);
     }

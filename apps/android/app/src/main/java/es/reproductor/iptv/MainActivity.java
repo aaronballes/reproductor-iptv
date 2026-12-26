@@ -53,6 +53,10 @@ public class MainActivity extends Activity {
     private volatile String avisoPendiente = "";
     private volatile boolean delante;
     private WebView web;
+    /** Tele: el canal en pequeño al lado de la lista (null en móviles y tabletas). */
+    private Pantallita pantallita;
+    /** El botón «atrás» se ha empezado a pulsar aquí. */
+    private boolean atrasPulsado;
     private WebViewAssetLoader assets;
     private Actualizador actualizador;
     private Premium premium;
@@ -90,7 +94,10 @@ public class MainActivity extends Activity {
         cargarIdioma(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
-        setContentView(conMargenes(web));
+        FrameLayout raiz = new FrameLayout(this);
+        raiz.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        if (esTele(this)) pantallita = new Pantallita(this, raiz);
+        setContentView(conMargenes(raiz));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -134,10 +141,9 @@ public class MainActivity extends Activity {
         });
         actualizador = new Actualizador(this, json -> runOnUiThread(() -> web.evaluateJavascript(
                 "window.iptvActualizacion && window.iptvActualizacion(" + JSONObject.quote(json) + ")", null)));
-        actualizador.comprobar();
         premium = new Premium(this, json -> ejecutar(
                 "window.iptvPremium && window.iptvPremium(" + JSONObject.quote(json) + ")"));
-        web.addJavascriptInterface(new Puente(), "IPTVNativo");
+        web.addJavascriptInterface(pantallita != null ? new PuenteTele() : new Puente(), "IPTVNativo");
         // «Compartir en la wifi» encendido pero parado (Android cerró la app): se vuelve a encender.
         Compartir.recuperar(this);
         // Si se vuelve desde la lista de apps recientes, la notificación ya se atendió en su día.
@@ -191,6 +197,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void actualizar() {
             actualizador.actualizar();
+        }
+
+        /** Mira ahora si hay versión nueva y lo cuenta (iptvActualizacion). */
+        @JavascriptInterface
+        public void buscarActualizacion() {
+            actualizador.buscar();
+        }
+
+        /** Versión instalada, para Ajustes. */
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
         }
 
         /** ¿Es la versión de una tienda, Google Play o Amazon? (No pide usuario y contraseña y la actualiza la tienda.) */
@@ -320,6 +342,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Lo que además puede pedir en una tele. */
+    private class PuenteTele extends Puente {
+        /** Pone un canal en pequeño al lado de la lista (JSON), o lo quita si viene vacío. */
+        @JavascriptInterface
+        public void pantallita(String json) {
+            runOnUiThread(() -> pantallita.poner(json));
+        }
+
+        /** Dónde va, en partes de la pantalla (JSON {x, y, w, h, tapada}). */
+        @JavascriptInterface
+        public void sitioPantallita(String json) {
+            runOnUiThread(() -> pantallita.sitio(json));
+        }
+    }
+
+    /** Se abre el reproductor a pantalla completa: recoge el canal que se veía en pequeño, si es el mismo. */
+    static Pantallita.Traspaso ceder(String url) {
+        MainActivity m = abierta.get();
+        return m == null || m.pantallita == null ? null : m.pantallita.ceder(url);
+    }
+
     /** Android 13 y siguientes: las notificaciones se piden la primera vez que se pone un aviso. */
     private void permisoDeAvisos() {
         if (Build.VERSION.SDK_INT < 33 || esTele(this) || !Avisos.hay(this)) return;
@@ -390,7 +433,14 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            if (e.getAction() == KeyEvent.ACTION_UP) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) atrasPulsado = true;
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                // Al cerrar el vídeo con «atrás», aquí solo llega que se ha soltado el botón: no
+                // cuenta, o de la lista se pasaría de largo hasta el inicio.
+                boolean entera = atrasPulsado && !e.isCanceled();
+                atrasPulsado = false;
+                if (!entera) return true;
                 web.evaluateJavascript("window.iptvAtras ? window.iptvAtras() : false", v -> {
                     if (!"true".equals(v)) finish();
                 });
@@ -410,11 +460,14 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         Cercanas.vista(this, true);
+        if (pantallita != null) pantallita.alVerse();
     }
 
     @Override
     protected void onStop() {
         Cercanas.vista(this, false);
+        atrasPulsado = false;
+        if (pantallita != null) pantallita.alOcultarse();
         super.onStop();
     }
 
@@ -430,6 +483,7 @@ public class MainActivity extends Activity {
         super.onResume();
         delante = true;
         web.onResume();
+        actualizador.comprobar();
         // Una compra puede confirmarse con la app en segundo plano.
         premium.repasar();
     }
@@ -441,6 +495,7 @@ public class MainActivity extends Activity {
             Mando.soyTele("", null);
             Cercanas.soyTele(this, "");
         }
+        if (pantallita != null) pantallita.cerrar();
         premium.cerrar();
         web.destroy();
         super.onDestroy();

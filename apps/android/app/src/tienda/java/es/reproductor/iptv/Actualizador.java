@@ -25,6 +25,9 @@ final class Actualizador {
     void comprobar() {
     }
 
+    void buscar() {
+    }
+
     void actualizar() {
     }
 
