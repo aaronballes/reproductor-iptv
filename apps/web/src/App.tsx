@@ -12,7 +12,7 @@ import {
 import { FiltroCategoria } from './FiltroCategoria';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { Enlace, Home } from './Home';
-import { channelStep, detectTv, dialogoAbierto, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
+import { channelStep, detectTv, dialogoAbierto, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, mueveCursor, saveTv } from './tv';
 import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
@@ -880,11 +880,40 @@ function Main({
     return c.lista;
   };
 
-  const more = () =>
+  const browsing = section !== 'live' && category === PICK && !q;
+
+  // Lista a la que se le están pidiendo más, para no pedir dos veces lo mismo ni mezclar dos listas.
+  const pidiendo = useRef<Channel[] | null>(null);
+  const more = () => {
+    if (pidiendo.current === items) return;
+    pidiendo.current = items;
     api
       .channels({ ...query, offset: items.length })
-      .then((r) => setItems((prev) => [...prev, ...r.items]))
-      .catch(guard);
+      .then((r) => {
+        // El botón «Ver más» se va al final (o desaparece): el mando sigue por la última de antes.
+        const boton = document.activeElement;
+        const ultima = document.querySelectorAll<HTMLElement>('.channels > li > .channel')[items.length - 1];
+        if (tv && boton && boton.classList.contains('more') && ultima) ultima.focus();
+        setItems((prev) => (prev === items ? [...prev, ...r.items] : prev));
+      })
+      .catch((e) => {
+        pidiendo.current = null;
+        guard(e);
+      });
+  };
+  // Con el mando, al acercarse al final de las carátulas llegan más solas, sin pasar por «Ver más».
+  useEffect(() => {
+    if (!tv || section === 'live' || browsing || open || items.length >= found) return;
+    const mirar = () => {
+      const lista = document.querySelectorAll('.carteles > li');
+      const li = document.activeElement?.closest('.carteles > li');
+      if (li && Array.prototype.indexOf.call(lista, li) >= lista.length - 30) more();
+    };
+    mirar();
+    document.addEventListener('focusin', mirar);
+    return () => document.removeEventListener('focusin', mirar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tv, section, browsing, open, items, found, query]);
 
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
@@ -893,8 +922,6 @@ function Main({
     if (!(Array.isArray(despues) && despues.includes(id)) && !conPremium('despues')) return;
     setDespues((l) => (Array.isArray(l) && l.includes(id) ? l.filter((x) => x !== id) : (Array.isArray(l) ? l : []).concat([id])));
   };
-
-  const browsing = section !== 'live' && category === PICK && !q;
 
   /** Una categoría bloqueada con el control parental pide antes el PIN. */
   const abrirCategoria = (name: string, abrir: () => void) => {
@@ -1655,7 +1682,7 @@ function Main({
         return;
       }
       if (dialog) {
-        if (dir && !(isTextInput(e.target) && (dir === 'left' || dir === 'right'))) {
+        if (dir && !mueveCursor(e, dir)) {
           e.preventDefault();
           moveFocus(dir, dialog);
         }
@@ -1686,10 +1713,10 @@ function Main({
         return;
       }
       if (!dir) return;
-      if (isTextInput(e.target) && (dir === 'left' || dir === 'right')) return;
+      if (mueveCursor(e, dir)) return;
       e.preventDefault();
       // A la izquierda de la lista está el vídeo: se pasa a pantalla completa.
-      if (!moveFocus(dir) && dir === 'left' && current && !(nativo && section !== 'live')) setWatching(true);
+      if (!moveFocus(dir) && dir === 'left' && !isTextInput(e.target) && current && !(nativo && section !== 'live')) setWatching(true);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -2406,7 +2433,7 @@ function Main({
                   : t('No hay {what} que coincidan.', { what: t(info.none) })}
             </p>
           )}
-          {!open && !browsing && items.length < found && (
+          {!open && !browsing && items.length > 0 && items.length < found && (
             <button className="more" onClick={more}>
               {t('Ver más ({n})', { n: found - items.length })}
             </button>

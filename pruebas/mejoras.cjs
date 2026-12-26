@@ -176,6 +176,58 @@ const si = (promesa) => promesa.then(() => true, () => false);
     console.log(JSON.stringify({ llega, enLaSuya, cierra, sube, cambia, enPrimera, alVolver }));
   await mando.context().close();
 
+  // ---- Las flechas por una lista grande de películas ----
+  const muchas = async (page) => {
+    await largos(page);
+    await page.route('**/api/channels?*section=movie*', async (r) => {
+      const desde = Number(new URL(r.request().url()).searchParams.get('offset') || 0);
+      const todas = Array.from({ length: 250 }, (_, i) => ({ ...peli, id: `g${i}`, name: `Peli ${i}${i % 3 ? '' : ' con un título bastante más largo'}` }));
+      if (desde) await new Promise((ok) => setTimeout(ok, 150));
+      return r.fulfill({ json: { total: 250, items: todas.slice(desde, desde + 100) } });
+    });
+  };
+  const grande = await abrir(APP, { viewport: { width: 960, height: 540 }, guardado: { 'iptv.tv': '1' }, antes: muchas });
+  await grande.click('.home-tile-movie');
+  await grande.locator('.cats .channel', { hasText: /^Cine/ }).focus();
+  await grande.keyboard.press('Enter');
+  await si(grande.waitForFunction(() => /^(★.*)?Peli 0 /.test(document.activeElement.textContent) && document.activeElement !== document.body, null, { timeout: 5000 }));
+  const dondeEsta = () => grande.evaluate(() => {
+    const m = /Peli (\d+)/.exec(document.activeElement.textContent);
+    return m ? Number(m[1]) : document.activeElement.className || document.activeElement.type;
+  });
+  const pulsa = async (k, veces = 1) => {
+    const sitios = [];
+    for (let i = 0; i < veces; i++) { await grande.keyboard.press(k); await grande.waitForTimeout(40); sitios.push(await dondeEsta()); }
+    return sitios.join();
+  };
+  const porFila = await grande.evaluate(() => {
+    const li = [...document.querySelectorAll('.carteles li')];
+    return li.filter((x) => x.getBoundingClientRect().top === li[0].getBoundingClientRect().top).length;
+  });
+  await pulsa('ArrowRight', 3);
+  const bajar = await pulsa('ArrowDown', 6);
+  const derecha = await pulsa('ArrowRight', 2);
+  const izquierda = await pulsa('ArrowLeft', 2);
+  const subir = await pulsa('ArrowUp', 6);
+  const recto = [1, 2, 3, 4, 5, 6].map((n) => 3 + n * porFila);
+  check('tele: ▲▼ por las carátulas van rectos, sin irse a la de al lado',
+    porFila > 3 && bajar === recto.join() && subir === recto.slice(0, 5).reverse().concat([3]).join());
+  const abajo = 3 + 6 * porFila;
+  check('tele: ◀▶ pasan a la carátula de al lado también en las filas de abajo',
+    derecha === [abajo + 1, abajo + 2].join() && izquierda === [abajo + 1, abajo].join());
+  // Las 250 están en tres tandas: llegan solas y no se pasa por «Ver más» ni se vuelve arriba.
+  await pulsa('ArrowDown', Math.ceil(250 / porFila) + 6);
+  const alFinal = await dondeEsta();
+  check('tele: al bajar llegan más películas solas, hasta la última', alFinal >= 250 - porFila && (await grande.locator('.carteles > li').count()) === 250);
+  console.log('recorrido:', porFila, '|', bajar, '|', derecha, '|', izquierda, '|', subir, '|', alFinal);
+  await grande.focus('input[type=search]');
+  const sale = await pulsa('ArrowLeft');
+  await grande.focus('input[type=search]');
+  await grande.keyboard.type('ab');
+  const dentro = await pulsa('ArrowLeft');
+  check('tele: con ◀ se sale del buscador si no hay texto por el que moverse', /^tab/.test(sale) && dentro === 'search');
+  await grande.context().close();
+
   const conPin = await abrir(APP, { guardado: { 'iptv.parental': { sal: 'x', pin: 'y', cats: [`movie|${LARGA}`] } }, antes: conFiltro });
   await conPin.click('.home-tile-movie');
   await conPin.click('.cats li >> text="Cine"');
