@@ -2207,16 +2207,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   if (process.env.CAPTURAS) await appPlay.screenshot({ path: `${process.env.CAPTURAS}/play-privacidad.png` });
 
   // Premium en la versión de Google Play: 7 días de prueba y después un pago único.
-  const abrirPlay = async (premium, tamano) => {
+  const abrirPlay = async (premium, tamano, esTele = true) => {
     const p = await (await browser.newContext({ viewport: tamano || { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
     p.on('pageerror', (e) => errors.push(String(e)));
-    await p.addInitScript((inicial) => {
+    await p.addInitScript(({ inicial, tele }) => {
       window.__premium = inicial;
       window.__comprar = 0;
       window.__reproducido = [];
       window.IPTVNativo = {
         reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
-        actualizacion: () => '', actualizar: () => {}, esTele: () => true, tienda: () => true,
+        actualizacion: () => '', actualizar: () => {}, esTele: () => tele, tienda: () => true,
         premium: () => JSON.stringify(window.__premium),
         comprarPremium: () => { window.__comprar++; },
         guardarCopia: () => { window.__copiado = true; return JSON.stringify({ donde: 'Descargas' }); },
@@ -2226,7 +2226,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
         nuevoPin: () => '{}',
       };
       localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
-    }, { comprado: false, hasta: 0, precio: '', pendiente: false, error: '', ...premium });
+    }, { inicial: { comprado: false, hasta: 0, precio: '', pendiente: false, error: '', ...premium }, tele: esTele });
     await p.route('**/nativo/get?**', descargaNativa);
     await p.goto(M3U);
     await p.waitForSelector('.home-tile');
@@ -2242,6 +2242,12 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   };
 
   const enPrueba = await abrirPlay({ hasta: Date.now() + 5.5 * DIA, precio: '4,99 €' });
+  // En un móvil la cabecera no cabe entera y se desliza: Premium tiene que quedar a la vista.
+  const premiumEnMovil = await abrirPlay({ hasta: Date.now() + 5.5 * DIA }, { width: 360, height: 700 }, false);
+  const premiumMovil = await premiumEnMovil.locator('.premium-btn').boundingBox();
+  check('Premium: en el móvil el botón se ve entero sin deslizar la cabecera', premiumMovil.x >= 0 && premiumMovil.x + premiumMovil.width <= 360);
+  if (process.env.CAPTURAS) await premiumEnMovil.screenshot({ path: `${process.env.CAPTURAS}/play-movil.png` });
+  await premiumEnMovil.context().close();
   check('Premium: durante la prueba el inicio dice cuántos días quedan', /prueba, 6 d/.test(await enPrueba.textContent('.premium-btn')));
   await enPrueba.click('.compartir-btn');
   check('Premium: durante la prueba se puede usar todo',

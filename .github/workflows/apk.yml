@@ -3,6 +3,7 @@
 # tienda de Amazon va en la misma página de descarga, como teleteca-amazon.apk (docs/amazon.md).
 # - En main: versión nueva en .../releases/latest/download/reproductor-iptv.apk
 # - En una propuesta de cambios (PR): versión de prueba en .../releases/download/app-prueba/reproductor-iptv.apk
+#   y la de Google Play, para probarla en un móvil sin la tienda, en .../app-prueba/teleteca-play-prueba.apk
 name: App Fire TV (APK)
 
 on:
@@ -109,4 +110,5 @@ jobs:
               --title "App Fire TV: versión de prueba" \
               --notes "Versión de prueba de la propuesta de cambios abierta. Dirección para Downloader: https://github.com/${{ github.repository }}/releases/download/app-prueba/reproductor-iptv.apk"
           fi
-          gh release upload app-prueba reproductor-iptv.apk teleteca-amazon.apk teleteca-amazon-compras.apk --clobber
+          cp reproductor-iptv-play-prueba.apk teleteca-play-prueba.apk
+          gh release upload app-prueba reproductor-iptv.apk teleteca-amazon.apk teleteca-amazon-compras.apk teleteca-play-prueba.apk --clobber
