@@ -6,7 +6,7 @@ import { Clock, Logo, Marca } from './comun';
 import { hhmm } from './Guide';
 import { t } from './i18n';
 import { bloqueada, pedirPin, useParental } from './parental';
-import { dialogoAbierto, isBack, isTextInput, keyDir, moveFocus } from './tv';
+import { dialogoAbierto, isBack, keyDir, moveFocus, mueveCursor } from './tv';
 
 const MEDIA_HORA = 30 * 60_000;
 const FILAS = 40;
@@ -116,7 +116,7 @@ export function Parrilla({ tv, onVer, onVerMedia, onClose }: { tv: boolean; onVe
         return;
       }
       const dir = keyDir(e);
-      if (!dir || (isTextInput(e.target) && (dir === 'left' || dir === 'right'))) return;
+      if (!dir || mueveCursor(e, dir)) return;
       e.preventDefault();
       const activo = document.activeElement as HTMLElement | null;
       const li = !dialog && activo && activo.closest ? activo.closest('.pa-fila') : null;
