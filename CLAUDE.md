@@ -18,6 +18,8 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
   normal y `npm test` lo prueba sin Android con `pruebas/PruebaWifi.java` si hay `javac`.
   `TeleCercana.java` (tele) y `BuscarTeles.java` (móvil) mandan de app a app por la wifi, sin servidor;
   también en Java normal, y `Cercanas.java` los une con Android.
+  `Pantallita.java` es el canal en pequeño junto a la lista (solo tele): comparte el reproductor con
+  `PlayerActivity.java` para no abrir otra conexión con el proveedor al pasar a pantalla completa y volver.
   El APK solo se compila en GitHub Actions. Sale en dos versiones: `src/descarga` (Downloader, con
   actualizador y todo desbloqueado) y `src/play` (Google Play, con Premium y sin actualizador).
   Lo que se bloquea sin Premium pasa por `conPremium()` de `apps/web/src/premium.ts`. Guía en `docs/google-play.md`.

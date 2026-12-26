@@ -129,11 +129,13 @@ interface PlayerProps {
    * cuenta esté en uso): la pantalla principal puede buscar el mismo canal en otra calidad.
    */
   onFallo?: () => void;
+  /** Tele: se ha hecho clic en el vídeo pequeño (los mandos que mueven una flecha). */
+  onTocar?: () => void;
   /** Avisos que van encima del vídeo. */
   children?: ReactNode;
 }
 
-export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ media, tv, startAt, onEnded, onFallo, children }, handle) {
+export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ media, tv, startAt, onEnded, onFallo, onTocar, children }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
   // Solo cuentan al cambiar de vídeo: se leen en ese momento.
   const startRef = useRef(0);
@@ -751,7 +753,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   // Voces para elegir: las que da el servidor (películas) o las del propio vídeo (directo).
   const voces = vodDep && vodDep.tracks.length > 1 ? vodDep : media && propias.current && propias.current.tracks.length > 1 ? propias.current : null;
   return (
-    <div className="player">
+    <div className="player" onClick={onTocar}>
       {/* En la tele no hay controles del navegador: el mando lo gestiona la app. */}
       <video ref={ref} controls={!tv && !remux} playsInline tabIndex={-1} />
       {!tv && (voces || (vodDep && vodDep.subs.length > 0)) && (

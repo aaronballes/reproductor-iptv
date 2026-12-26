@@ -865,7 +865,10 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('tele: la lista muestra el programa de ahora (guía comprimida de la M3U)', /Telediario/.test(await tv.evaluate(() => document.activeElement.textContent)));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-lista.png` });
   await press('Enter');
-  check('tele: OK pone el canal a pantalla completa', (await watching()) && (await plays(tv)));
+  check('tele: OK en un canal lo pone en pequeño al lado de la lista, con el foco en él',
+    !(await watching()) && (await plays(tv)) && (await focused()) === 'channel:Canal TS' && (await tv.locator('.channels li').first().isVisible()));
+  await press('Enter');
+  check('tele: OK otra vez en el mismo canal lo pone a pantalla completa', (await watching()) && (await plays(tv)));
   const osd = await tv.textContent('.osd');
   check('tele: al ver un canal se ve qué echan ahora y después', /Ahora.*Telediario/.test(osd) && /Después.*El tiempo/.test(osd));
   await press('ArrowUp');
@@ -908,6 +911,16 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await tv.waitForTimeout(2300);
   await press('Escape');
   check('tele: "atrás" vuelve a la lista', !(await watching()));
+  check('tele: al volver, el canal sigue en pequeño y es el marcado en la lista',
+    (await plays(tv)) && (await focused()) === `channel:${await tv.textContent('.channels li.active .name')}`);
+  await press('Enter');
+  await tv.keyboard.down('Escape');
+  await tv.keyboard.down('Escape');
+  await tv.keyboard.down('Escape');
+  await tv.keyboard.up('Escape');
+  await tv.waitForTimeout(200);
+  check('tele: dejar pulsado "atrás" en un canal vuelve a la lista, no al inicio',
+    !(await watching()) && (await tv.locator('.home-tile').count()) === 0 && (await tv.locator('.channels li').first().isVisible()));
   await press('ArrowUp'); await press('ArrowUp');
   const onSelect = await tv.evaluate(() => document.activeElement.tagName);
   await press('ArrowUp'); await press('ArrowUp');
@@ -1394,6 +1407,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   // Botón atrás del navegador de la tele: hace lo mismo que Atrás en la app, sin salir de ella.
   await entrar(sala);
   await sala.click('.channels li .channel');
+  await sala.waitForTimeout(400);
+  await sala.click('.player');
   await sala.waitForTimeout(800);
   const viendoAntes = await sala.evaluate(() => document.querySelector('.app.watching') !== null);
   await sala.evaluate(() => history.back());
@@ -1622,6 +1637,97 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('compartir en la wifi: el inicio recuerda que está compartiendo y dónde',
     /192\.168\.1\.50:8080 · PIN 7302/.test(await tele.textContent('.compartir-nota')));
   await tele.close();
+
+  // --- La pantallita de la app de Fire TV: el canal en pequeño lo pone Android encima de la página ---
+  // Con una lista larga, para llegar con ▲▼ también a los canales que no caben en la primera página.
+  const larga = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })).newPage();
+  larga.on('pageerror', (e) => errors.push(String(e)));
+  await larga.addInitScript(() => {
+    window.__reproducido = [];
+    window.__pantallita = [];
+    window.__sitio = [];
+    window.IPTVNativo = {
+      reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
+      actualizacion: () => '', actualizar: () => {}, esTele: () => true, tienda: () => true,
+      pantallita: (json) => window.__pantallita.push(json ? JSON.parse(json) : null),
+      sitioPantallita: (json) => window.__sitio.push(JSON.parse(json)),
+    };
+    if (!localStorage.getItem('iptv.fuente')) localStorage.setItem('iptv.fuente', JSON.stringify({ kind: 'xtream', host: 'http://127.0.0.1:4010', user: 'u', pass: 'p', m3u: '' }));
+  });
+  await larga.route('**/nativo/get?**', (route) => {
+    const u = new URL(route.request().url()).searchParams.get('u');
+    if (!/action=get_live_streams/.test(u)) return descargaNativa(route);
+    const canales = [];
+    for (let i = 1; i <= 1500; i++) canales.push({ num: i, stream_id: 5000 + i, name: `Largo ${i}`, stream_icon: '', category_id: i <= 1200 ? '1' : '2' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(canales) });
+  });
+  await larga.goto(M3U);
+  await larga.click('.home-tile >> text=TV en directo');
+  await larga.waitForSelector('.channels li');
+  const tocaLarga = async (key) => { await larga.keyboard.press(key); await larga.waitForTimeout(300); };
+  const estado = () => larga.evaluate(() => ({
+    pantallita: window.__pantallita[window.__pantallita.length - 1], sitio: window.__sitio[window.__sitio.length - 1],
+    abiertos: window.__reproducido.length, foco: document.activeElement.querySelector('.name')?.textContent,
+    activo: document.querySelector('.channels li.active .name')?.textContent, inicio: document.querySelectorAll('.home-tile').length,
+    categoria: document.querySelector('.cat-fila select')?.value,
+  }));
+  await larga.focus('.channels .channel');
+  await tocaLarga('ArrowDown');
+  await tocaLarga('Enter');
+  const chica = await estado();
+  check('app Fire TV: elegir un canal lo pone en la pantallita, al lado de la lista, sin abrir la pantalla completa',
+    chica.abiertos === 0 && chica.pantallita && chica.pantallita.name === 'Largo 2' && /5002\.ts$/.test(chica.pantallita.url)
+    && chica.sitio && !chica.sitio.tapada && chica.sitio.w > 0.3 && chica.sitio.x + chica.sitio.w < 0.75 && chica.foco === 'Largo 2');
+  if (process.env.CAPTURAS) await larga.screenshot({ path: `${process.env.CAPTURAS}/pantallita.png` });
+  await tocaLarga('ArrowDown');
+  await tocaLarga('Enter');
+  const otra = await estado();
+  check('app Fire TV: con uno en la pantallita se puede elegir otro', otra.abiertos === 0 && otra.pantallita.name === 'Largo 3');
+  await larga.click('header >> text=Guía');
+  await larga.waitForSelector('dialog.guide');
+  await larga.waitForTimeout(500);
+  const conGuia = (await estado()).sitio.tapada;
+  await larga.click('dialog.guide >> text=Cerrar');
+  await larga.waitForTimeout(500);
+  check('app Fire TV: la pantallita se quita de en medio al abrir la guía y vuelve al cerrarla', conGuia && !(await estado()).sitio.tapada);
+  await larga.focus('.channels li.active .channel');
+  await tocaLarga('Enter');
+  const grande = await larga.waitForFunction(() => window.__reproducido[0], null, { timeout: 5000 }).then((h) => h.jsonValue(), () => null);
+  check('app Fire TV: OK otra vez lo abre a pantalla completa con los canales de alrededor, y la pantallita se la lleva él',
+    Boolean(grande && grande.items[grande.start].name === 'Largo 3' && grande.items[grande.start + 1].name === 'Largo 4' && grande.items[grande.start - 1].name === 'Largo 2')
+    && (await estado()).pantallita !== null);
+  await larga.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), grande.items.find((x) => x.name === 'Largo 140').id);
+  await larga.waitForTimeout(600);
+  const vuelta = await estado();
+  check('app Fire TV: "atrás" vuelve a la lista con el último canal marcado y en la pantallita, aunque esté muy abajo',
+    vuelta.inicio === 0 && vuelta.foco === 'Largo 140' && vuelta.activo === 'Largo 140' && vuelta.pantallita.name === 'Largo 140' && vuelta.categoria === 'Todos');
+  if (vuelta.foco !== 'Largo 140') console.log('  vuelta:', JSON.stringify(vuelta));
+  await larga.evaluate(() => window.iptvAtras());
+  await larga.waitForTimeout(400);
+  const fuera = await estado();
+  check('app Fire TV: desde la lista, "atrás" va al inicio y la pantallita se cierra', fuera.inicio === 4 && fuera.pantallita === null);
+  // Un canal de muy abajo, abierto desde el buscador.
+  await larga.click('.home-search');
+  await larga.fill('.buscar input[type=search]', 'Largo 1350');
+  await larga.waitForSelector('.buscar-grupo .channel >> text=Largo 1350');
+  await larga.click('.buscar-grupo .channel >> text=Largo 1350');
+  const lejos = await larga.waitForFunction(() => window.__reproducido[1], null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+  check('app Fire TV: desde el buscador, ▲▼ también pasan a los canales de al lado aunque no estén entre los primeros',
+    Boolean(lejos && lejos.items[lejos.start].name === 'Largo 1350' && lejos.items[lejos.start + 1].name === 'Largo 1351' && lejos.items[lejos.start - 1].name === 'Largo 1349'));
+  await larga.waitForTimeout(800);
+  await larga.evaluate((id) => window.iptvNativoCerrado(JSON.stringify({ last: id, progress: [] })), lejos.items[lejos.start + 1].id);
+  await larga.waitForTimeout(600);
+  const enSuSitio = await estado();
+  check('app Fire TV: y al volver, la lista está en la categoría del canal, con él marcado',
+    enSuSitio.foco === 'Largo 1351' && enSuSitio.categoria !== 'Todos' && enSuSitio.pantallita.name === 'Largo 1351');
+  if (enSuSitio.foco !== 'Largo 1351') console.log('  en su sitio:', JSON.stringify(enSuSitio));
+  await larga.keyboard.press('Enter');
+  await larga.waitForFunction(() => window.__reproducido[2], null, { timeout: 5000 }).catch(() => {});
+  await larga.evaluate(() => window.iptvNativoCerrado(JSON.stringify({ last: '', progress: [], parado: true })));
+  await larga.waitForTimeout(400);
+  const parada = await estado();
+  check('app Fire TV: si se para desde el móvil, no sigue en la pantallita', parada.inicio === 4 && parada.pantallita === null);
+  await larga.close();
 
   // --- Compartir en la wifi de verdad: el servidor de la app (ServidorWifi.java, arrancado por
   // probar.sh si hay Java) con esta prueba haciendo de página sin pantalla de la app ---

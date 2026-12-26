@@ -45,6 +45,9 @@ import { parseXmltv, upcoming, type Guide } from '../../server/src/xmltv';
 interface Puente {
   /** Abre el reproductor de Android con una lista (JSON de Reproduccion). */
   reproducir(json: string): void;
+  /** Tele: pone un canal en pequeño encima de la página (JSON de EnPequeno; vacío para quitarlo) y dónde. */
+  pantallita?(json: string): void;
+  sitioPantallita?(json: string): void;
   /** Versión nueva de la app: JSON de Actualizacion, o vacío. (No existe en las primeras versiones.) */
   actualizacion?(): string;
   /** Descarga e instala la versión nueva. */
@@ -422,6 +425,8 @@ export interface Cierre {
   temporizador?: string;
   /** Se ha cerrado porque se abría otra cosa (desde «Ver en la tele» o con la ventanita en el móvil). */
   reemplazado?: boolean;
+  /** Lo han parado desde el móvil que hace de mando. */
+  parado?: boolean;
   /** Se ha tocado algo de Premium sin tenerlo: «tele» o «mini». */
   premium?: string;
   /** Se ha pedido seguir en esta tele (id y nombre). */
@@ -503,6 +508,21 @@ export function reproducir(r: Reproduccion) {
   window.IPTVNativo?.reproducir(JSON.stringify(r));
 }
 
+/** El canal que se ve en pequeño al lado de la lista (en la tele). */
+export type EnPequeno = Reproduccion['items'][number] & { voz: string; subtitulos: string };
+
+/** ¿Puede la app poner un canal en pequeño al lado de la lista? */
+export const hayPantallita = nativo && typeof window.IPTVNativo!.pantallita === 'function';
+
+export function pantallita(c: EnPequeno | null) {
+  window.IPTVNativo?.pantallita?.(c ? JSON.stringify(c) : '');
+}
+
+/** Dónde va, en partes de la pantalla (de 0 a 1). tapada: hay algo de la página encima. */
+export function sitioPantallita(s: { x: number; y: number; w: number; h: number; tapada: boolean }) {
+  window.IPTVNativo?.sitioPantallita?.(JSON.stringify(s));
+}
+
 /** Avisa cuando se cierra el reproductor de Android. */
 export function alCerrar(fn: (c: Cierre) => void) {
   window.iptvNativoCerrado = (json: string) => {
@@ -513,6 +533,7 @@ export function alCerrar(fn: (c: Cierre) => void) {
         progress: Array.isArray(c.progress) ? c.progress : [],
         temporizador: typeof c.temporizador === 'string' ? c.temporizador : '',
         reemplazado: c.reemplazado === true,
+        parado: c.parado === true,
         premium: typeof c.premium === 'string' ? c.premium : '',
         tele: typeof c.tele === 'string' ? c.tele : '',
         teleNombre: typeof c.teleNombre === 'string' ? c.teleNombre : '',

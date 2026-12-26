@@ -17,7 +17,7 @@ import { Player, subLabel, type PlayerHandle } from './Player';
 import { install, onInstallChange } from './instalar';
 import { getSubLang, getVoice, setSubLang, setVoice, t, voiceLabel } from './i18n';
 import { Acceso, accesoGuardado, olvidarAcceso } from './Acceso';
-import { alAviso, alCerrar, direccion, nativo, reproducir, tienda, type Cierre, type Reproduccion } from './nativo';
+import { alAviso, alCerrar, direccion, hayPantallita, nativo, pantallita, reproducir, sitioPantallita, tienda, type Cierre, type Reproduccion } from './nativo';
 import { Cartel, CartelCategoria, Clock, deEstaLista, leer, ponerListaActiva, Logo, Marca, Nombre, Watched, type Progress } from './comun';
 import { Buscar } from './Buscar';
 import { Parrilla } from './Parrilla';
@@ -795,6 +795,12 @@ function Main({
     setOpen(null);
   };
 
+  // Tele: los canales entre los que se mueven ▲▼ viendo uno. La lista de la pantalla trae solo los
+  // primeros; aquí están los de alrededor del que se ve, sea cual sea su sitio (los busca vecinos()).
+  const cerca = useRef<{ clave: string; lista: Channel[]; total: number }>({ clave: '', lista: [], total: 0 });
+  const turnoCerca = useRef(0);
+  const claveCerca = (q: object) => JSON.stringify([q, loaded, parental]);
+
   const query = useMemo(() => {
     const o = section === 'live' ? {} : { orden };
     if (category === FAVS) return { section, ids: favs, q, ...o };
@@ -812,7 +818,10 @@ function Main({
         .channels(query)
         .then((r) => {
           if (stale) return;
-          setItems(r.items);
+          // Si se está viendo un canal de más abajo, la lista llega hasta él para poder volver a su sitio.
+          const c = cerca.current;
+          const i = c.clave === claveCerca(query) ? c.lista.findIndex((ch) => ch.id === currentRef.current?.id) : -1;
+          setItems(i >= r.items.length ? c.lista.slice(0, i + 50) : r.items);
           setFound(r.total);
         })
         .catch((e) => !stale && guard(e))
@@ -826,7 +835,50 @@ function Main({
       stale = true;
       clearTimeout(t);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, guard, loaded, parental]);
+
+  /** Alarga la lista de la pantalla, si hace falta, para que se vea ese canal. */
+  const listaHasta = (lista: Channel[], id: string) => {
+    const i = lista.findIndex((ch) => ch.id === id);
+    if (i >= 0) setItems((prev) => (prev.length > i ? prev : lista.slice(0, i + 50)));
+  };
+  /** Pide la lista q hasta pasar de ese canal (como mucho, max). null si no está. */
+  const pedirHasta = async (id: string, q: Parameters<typeof api.channels>[0], max: number) => {
+    const clave = claveCerca(q);
+    let { lista, total } = cerca.current.clave === clave ? cerca.current : { lista: [] as Channel[], total: Infinity };
+    let i = lista.findIndex((ch) => ch.id === id);
+    while ((i < 0 || i >= lista.length - 50) && lista.length < Math.min(total, max)) {
+      const r = await api.channels({ ...q, offset: lista.length, limit: 500 });
+      lista = lista.concat(r.items);
+      total = r.items.length ? r.total : lista.length;
+      i = lista.findIndex((ch) => ch.id === id);
+    }
+    return i < 0 ? null : { clave, lista, total };
+  };
+  /**
+   * Tele: los canales de alrededor del que se ve, para ▲▼. Si no está en la lista abierta (se ha
+   * entrado desde el inicio, el buscador o la guía), se pasa a su categoría: así también se vuelve a ella.
+   */
+  const vecinos = async (id: string): Promise<Channel[] | null> => {
+    const turno = ++turnoCerca.current;
+    let c = await pedirHasta(id, query, 1000);
+    if (!c) {
+      const ch = (await api.channels({ section: 'live', ids: [id], limit: 1 })).items[0];
+      if (!ch) return null;
+      c = await pedirHasta(id, { section: 'live', category: ch.category, q: '' }, 10000);
+      if (!c) return null;
+      if (turno === turnoCerca.current) {
+        cerca.current = c;
+        setQ('');
+        setCategory(ch.category);
+      }
+    } else if (turno === turnoCerca.current) {
+      cerca.current = c;
+      listaHasta(c.lista, id);
+    }
+    return c.lista;
+  };
 
   const more = () =>
     api
@@ -1115,6 +1167,24 @@ function Main({
     if (tv || nativo) setWatching(true);
   };
 
+  /**
+   * Elegir un canal en la lista. En la tele se ve primero en pequeño, al lado de la lista; elegirlo
+   * otra vez lo pone a pantalla completa.
+   */
+  const elegirCanal = (ch: Channel) => {
+    const m = channelMedia(ch);
+    if (!tv || (nativo && !hayPantallita) || (current && current.id === m.id && current.src === m.src)) {
+      play(m);
+      return;
+    }
+    window.clearTimeout(zapTimer.current);
+    pendingRef.current = null;
+    setPending(null);
+    probados.current.clear();
+    setCambio('');
+    setCurrent(m);
+  };
+
   // App de Fire TV: "viendo" es el reproductor de Android, que se abre a pantalla completa.
   const launched = useRef<Media | null>(null);
   useEffect(() => {
@@ -1124,8 +1194,10 @@ function Main({
     const slash = m.id.indexOf('/');
     const sid = slash < 0 ? '' : m.id.slice(0, slash);
     let list: { id: string; name: string; src: string }[] = [{ id: m.id, name: m.name, src: m.src }];
-    if (m.live && slash < 0 && section === 'live' && items.some((ch) => ch.id === m.id)) {
-      list = items.map((ch) => ({ id: ch.id, name: ch.name, src: channelMedia(ch).src }));
+    const deCanales = (l: Channel[]) => l.map((ch) => ({ id: ch.id, name: ch.name, src: channelMedia(ch).src }));
+    const enVivo = m.live && slash < 0 && section === 'live';
+    if (enVivo && items.some((ch) => ch.id === m.id)) {
+      list = deCanales(items);
     } else if (slash >= 0 && open && open.series.id === sid) {
       list = open.episodes.map((ep) => {
         const e = episodeMedia(open.series, ep);
@@ -1134,10 +1206,21 @@ function Main({
     }
     // Canal anterior: el reproductor de Android vuelve a él con ◀ (o la tecla de canal anterior).
     const previo = m.live && slash < 0 ? anterior : null;
-    if (previo && !list.some((x) => x.id === previo.id)) list.push({ id: previo.id, name: previo.name, src: previo.src });
-    const start = Math.max(0, list.findIndex((x) => x.id === m.id));
-    Promise.all(list.map((x) => direccion(x.src).catch(() => null)))
+    let start = 0;
+    (tv && enVivo ? vecinos(m.id).catch(() => null) : Promise.resolve(null))
+      .then((l) => {
+        // Con ▲▼ se llega a los canales de antes y de después; una lista entera puede no caber al abrirlo.
+        if (l) {
+          const i = l.findIndex((ch) => ch.id === m.id);
+          list = deCanales(l.slice(Math.max(0, i - 150), i + 150));
+        }
+        if (previo && !list.some((x) => x.id === previo.id)) list.push({ id: previo.id, name: previo.name, src: previo.src });
+        start = Math.max(0, list.findIndex((x) => x.id === m.id));
+        return Promise.all(list.map((x) => direccion(x.src).catch(() => null)));
+      })
       .then((urls) => {
+        // Mientras tanto se ha pedido otra cosa.
+        if (launched.current !== m) return;
         const r: Reproduccion = { live: m.live, start: 0, startAt: m.live ? 0 : startAt, items: [] };
         if (sueno) r.apagarEn = sueno.fin;
         // Voz y subtítulos preferidos (Ajustes): el reproductor de Android los elige si el vídeo los trae.
@@ -1175,7 +1258,7 @@ function Main({
     let visto = current;
     if (current && c.last && c.last !== current.id) {
       const slash = c.last.indexOf('/');
-      const ch = items.find((x) => x.id === c.last);
+      const ch = items.find((x) => x.id === c.last) || cerca.current.lista.find((x) => x.id === c.last);
       const antes = !ch && anterior && anterior.id === c.last ? anterior : null;
       const ep = slash >= 0 && open ? open.episodes.find((e) => `${open.series.id}/${e.id}` === c.last) : undefined;
       const next = ch ? channelMedia(ch) : antes ? antes : ep && open ? episodeMedia(open.series, ep) : null;
@@ -1183,10 +1266,16 @@ function Main({
         launched.current = next;
         visto = next;
         setCurrent(next);
+        if (ch && tv) listaHasta(cerca.current.lista, ch.id);
         if (ep && open && ep.season !== open.season) setOpen({ ...open, season: ep.season });
       }
     }
     setWatching(false);
+    // Parado desde el móvil que hace de mando: no sigue ni en pequeño.
+    if (c.parado) {
+      onHome();
+      return;
+    }
     // Icono de la tele del reproductor: se sigue en ella por donde iba.
     if (c.tele && visto) envio.conectar(c.tele, { que: visto.name, media: visto, canales: visto.live ? canalesDe() : [] }, c.teleNombre);
   };
@@ -1201,6 +1290,57 @@ function Main({
       window.iptvNativoMinimizado = undefined;
     };
   }, []);
+
+  // App de Fire TV: el canal en pequeño al lado de la lista lo pone Android encima del hueco que le
+  // deja la página. Al pasar a pantalla completa se lo lleva su reproductor, sin volver a conectar.
+  const enPequeno =
+    hayPantallita && tv && !mini && !watching && section === 'live' && current && current.live && current.id.indexOf('/') < 0 ? current : null;
+  useEffect(() => {
+    if (!hayPantallita || watching) return;
+    if (!enPequeno) {
+      pantallita(null);
+      return;
+    }
+    let viejo = false;
+    const { id, name, src } = enPequeno;
+    direccion(src)
+      .catch(() => null)
+      .then((u) => {
+        if (viejo) return;
+        pantallita(u && { id, name, src, kind: 'hls', url: u.url, hls: u.hls, ...(u.alt ? { alt: u.alt } : {}), voz: getVoice(), subtitulos: getSubLang() });
+      });
+    return () => {
+      viejo = true;
+    };
+    // El objeto cambia aunque sea el mismo canal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching, enPequeno && enPequeno.id, enPequeno && enPequeno.src]);
+  useEffect(() => (hayPantallita ? () => pantallita(null) : undefined), []);
+  const hueco = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!enPequeno) return;
+    let ultimo = '';
+    const mirar = () => {
+      const el = hueco.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      // Con una ventana de la app encima (la guía, un aviso…) se quita para no taparla.
+      const libre = [[0.5, 0.5], [0.05, 0.05], [0.95, 0.05], [0.05, 0.95], [0.95, 0.95]].every(([a, b]) => {
+        const e = document.elementFromPoint(r.left + r.width * a, r.top + r.height * b);
+        return Boolean(e && el.contains(e));
+      });
+      const sitio = { x: r.left / w, y: r.top / h, w: r.width / w, h: r.height / h, tapada: !libre };
+      const json = JSON.stringify(sitio);
+      if (json === ultimo) return;
+      ultimo = json;
+      sitioPantallita(sitio);
+    };
+    mirar();
+    const timer = setInterval(mirar, 200);
+    return () => clearInterval(timer);
+  }, [Boolean(enPequeno)]);
 
   // Cuenta atrás del siguiente capítulo.
   useEffect(() => {
@@ -1329,14 +1469,27 @@ function Main({
   // Cambia al canal anterior o siguiente de la lista que se está viendo (la categoría elegida).
   const zap = useCallback(
     (step: number) => {
-      if (section !== 'live' || items.length === 0 || (current && !current.live)) return;
+      if (section !== 'live' || (current && !current.live)) return;
       const from = pendingRef.current ? pendingRef.current.id : current?.id;
-      const i = items.findIndex((ch) => ch.id === from);
-      const next = i < 0 ? 0 : (i + step + items.length) % items.length;
-      goTo(items[next], false);
+      const pasar = (lista: Channel[]) => {
+        if (!lista.length) return;
+        const i = lista.findIndex((ch) => ch.id === from);
+        goTo(lista[i < 0 ? 0 : (i + step + lista.length) % lista.length], false);
+      };
+      const esta = (lista: Channel[]) => lista.some((ch) => ch.id === from);
+      if (tv && esta(cerca.current.lista)) pasar(cerca.current.lista);
+      else if (!tv || !from || esta(items)) pasar(items);
+      else void vecinos(from).catch(() => null).then((l) => pasar(l || items));
     },
-    [section, items, current, goTo],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [section, items, current, goTo, tv, query],
   );
+  // Al ver un canal en la tele se buscan ya los de alrededor. (La app de Fire TV los pide al abrirlo.)
+  const enTeleViendo = tv && !nativo && watching && section === 'live' && current && current.live && current.id.indexOf('/') < 0 ? current.id : '';
+  useEffect(() => {
+    if (enTeleViendo) void vecinos(enTeleViendo).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enTeleViendo, query, loaded, parental]);
 
   // Ir a un canal escribiendo su número (su posición en la lista). Se espera un momento por
   // si llegan más cifras; OK lo confirma antes.
@@ -1426,6 +1579,11 @@ function Main({
     if (!tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
+      // «Atrás» sin soltar cuenta una vez: si no, del vídeo se pasaría de largo hasta el inicio.
+      if (isBack(e) && e.repeat) {
+        e.preventDefault();
+        return;
+      }
       const dialog = dialogoAbierto();
       const dir = keyDir(e);
       const step = channelStep(e);
@@ -1538,14 +1696,35 @@ function Main({
   }, [tv, mini, watching, zap, channelKey, flushPending, current, open, section, category, upNext, onHome, anterior, irAnterior, verPanel, ocultarPanel]);
 
   // Con mando siempre tiene que haber algo enfocado: si el foco se pierde, vuelve a la lista.
+  const veniaDeVer = useRef(false);
   useEffect(() => {
+    // Al volver de ver un canal, el foco va a ese canal aunque se eligiera otro para empezar.
+    const alCanal = veniaDeVer.current && !watching && section === 'live';
+    veniaDeVer.current = watching;
     if (!tv || mini || watching || dialogOpen || showGuide || ficha) return;
-    const active = document.activeElement;
-    if (active && active !== document.body && document.body.contains(active)) return;
-    const target =
-      document.querySelector<HTMLElement>('.channels li.active .channel') ??
-      document.querySelector<HTMLElement>('.channels .channel');
-    target?.focus();
+    const enfocar = (siempre: boolean) => {
+      const active = document.activeElement;
+      if (!siempre && active && document.body.contains(active) && /^(BUTTON|INPUT|SELECT|DIALOG)$/.test(active.nodeName)) return;
+      const target =
+        document.querySelector<HTMLElement>('.channels li.active .channel') ??
+        document.querySelector<HTMLElement>('.channels .channel');
+      target?.focus();
+    };
+    enfocar(alCanal);
+    // Al volver del reproductor, Android pone el foco un poco después en la página entera, donde el
+    // mando no hace nada: se devuelve al canal.
+    let repaso = 0;
+    const alFoco = () => {
+      window.clearTimeout(repaso);
+      repaso = window.setTimeout(() => enfocar(false), 50);
+    };
+    document.addEventListener('focusin', alFoco);
+    document.addEventListener('focusout', alFoco);
+    return () => {
+      window.clearTimeout(repaso);
+      document.removeEventListener('focusin', alFoco);
+      document.removeEventListener('focusout', alFoco);
+    };
   }, [tv, mini, watching, dialogOpen, showGuide, ficha, items, open, browsing]);
 
   // La hora avanza sola para que el programa y la barra de progreso estén al día.
@@ -1744,12 +1923,17 @@ function Main({
 
       <main>
         {destino ? null : nativo ? (
-          <div className="player nativo-info">
+          <div className={enPequeno ? 'player nativo-info con-pantallita' : 'player nativo-info'}>
+            {enPequeno && (
+              <div className="pantallita" ref={hueco}>
+                <p className="player-msg">{t('Abriendo el canal…')}</p>
+              </div>
+            )}
             {watching ? (
               <p className="player-msg">{t('Abriendo el reproductor…')}</p>
             ) : current ? (
               <div className="nativo-card">
-                <span className="nativo-label">{current.live ? t('Último canal') : t('Lo último que has visto')}</span>
+                <span className="nativo-label">{enPequeno ? t('Viendo ahora') : current.live ? t('Último canal') : t('Lo último que has visto')}</span>
                 <strong className="nativo-name">{current.name}</strong>
                 {air.live && (
                   <div className="nativo-prog">
@@ -1766,7 +1950,9 @@ function Main({
                     )}
                   </div>
                 )}
-                <p className="nativo-hint">{tv
+                <p className="nativo-hint">{enPequeno
+                    ? t('Pulsa OK otra vez en el mismo canal para verlo a pantalla completa, o elige otro.')
+                    : tv
                     ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
                     : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
                 {!tv && (
@@ -1800,7 +1986,7 @@ function Main({
             </div>
           </div>
         ) : (
-        <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo}>
+        <Player ref={player} media={current} tv={tv || mini} startAt={startAt} onEnded={onEnded} onFallo={onFallo} onTocar={tv && !mini && !watching && current ? () => setWatching(true) : undefined}>
         {avisoTele && (
           <div className="resume-note cast-note" role="status">
             <span>{avisoTele}</span>
@@ -2170,7 +2356,7 @@ function Main({
                   <li key={ch.id} className={`${active ? 'active' : ''}${active && destino ? ' en-la-tele' : ''}`}>
                     <button
                       className="channel"
-                      onClick={() => (ch.section === 'live' ? play(channelMedia(ch)) : setFicha(ch))}
+                      onClick={() => (ch.section === 'live' ? elegirCanal(ch) : setFicha(ch))}
                     >
                       {/* El número se pinta desde CSS para que no se mezcle con el nombre del canal. */}
                       {ch.section === 'live' && <span className="num" data-n={i + 1} />}
@@ -2233,7 +2419,7 @@ function Main({
                   ? t('◀▶▲▼ moverse · OK abrir categoría')
                   : section !== 'live'
                     ? t('◀▶▲▼ moverse · OK ver la ficha · Atrás categorías')
-                    : t('▲▼ moverse · OK ver · ▶ favorito · ◀ pantalla completa')}
+                    : t('▲▼ moverse · OK ver · OK otra vez, en grande · ▶ favorito')}
             </p>
           )}
         </aside>
