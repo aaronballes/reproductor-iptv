@@ -9,6 +9,7 @@ import {
   type Programme,
   type Section,
 } from './api';
+import { FiltroCategoria } from './FiltroCategoria';
 import { Guide, hhmm, onAir, progress } from './Guide';
 import { Enlace, Home } from './Home';
 import { channelStep, detectTv, dialogoAbierto, digitOf, esCanalAnterior, isBack, isOk, isTextInput, keyDir, moveFocus, saveTv } from './tv';
@@ -630,6 +631,8 @@ function Main({
   const [orden, setOrden] = useStored<Orden>('iptv.orden', '');
   // Categoría de la que se viene, para dejar el foco en ella al volver.
   const [lastCategory, setLastCategory] = useState('');
+  // Ventana para cambiar de categoría desde la propia lista de películas o series.
+  const [eligiendoCat, setEligiendoCat] = useState(false);
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Channel[]>([]);
   const [found, setFound] = useState(0);
@@ -850,6 +853,15 @@ function Main({
     setLastCategory(name);
     setItems([]);
     setCategory(name);
+  };
+  /** Cambia de categoría desde la lista, sin perder lo escrito en el buscador. */
+  const filtrarCategoria = (name: string) => {
+    if (name === category) return;
+    abrirCategoria(name, () => {
+      pickCategory(name);
+      // En la tele el foco pasa a la primera carátula de la categoría en cuanto llegue.
+      if (tv) (document.activeElement as HTMLElement | null)?.blur();
+    });
   };
 
   const saveProgress = useCallback(
@@ -1588,6 +1600,19 @@ function Main({
     .slice(0, 8)
     .map((c) => c.logos![c.logos!.length > 1 ? 1 : 0]);
 
+  // Lo que se puede elegir en películas y series, en el mismo orden al entrar y en el filtro.
+  const opcionesCat = [
+    { name: t('Todas'), value: ALL, count: totalVisible, logos: portadas, simbolo: '▦', cerrada: false },
+    { name: t(FAVS), value: FAVS, count: -1, logos: [] as string[], simbolo: '★', cerrada: false },
+    { name: t(LATER), value: LATER, count: -1, logos: [] as string[], simbolo: '⏱', cerrada: false },
+  ].concat(
+    categories.map((c) => {
+      // Lo bloqueado con el control parental no enseña sus carátulas.
+      const cerrada = bloqueada(section, c.name);
+      return { name: label(c.name), value: c.name, count: c.count, logos: cerrada ? [] : c.logos || [], simbolo: cerrada ? '🔒' : '', cerrada };
+    }),
+  );
+
   // Sin vídeo a la vista (la app de Android lo pone aparte), películas y series ocupan toda la pantalla.
   const anchas = Boolean(destino) || (section !== 'live' && !cast.tele && (nativo || !current));
 
@@ -2058,7 +2083,7 @@ function Main({
             )
           ) : section !== 'live' ? (
             !browsing && (
-              <div className="series-head">
+              <div className="series-head con-filtro">
                 <button
                   className="ghost back"
                   onClick={() => {
@@ -2068,7 +2093,10 @@ function Main({
                 >
                   {t('← Categorías')}
                 </button>
-                <strong>{category === PICK ? t('Resultados') : category === FAVS || category === LATER ? t(category) : category === ALL ? t('Todas') : label(category)}</strong>
+                <button className="filtro-cat" aria-haspopup="dialog" onClick={() => setEligiendoCat(true)}>
+                  <span className="filtro-rotulo">{t('Categoría')}</span>
+                  <strong>{category === PICK || category === ALL ? t('Todas') : category === LATER ? t(LATER) : label(category)}</strong>
+                </button>
                 <select className="orden" aria-label={t('Orden')} value={orden} onChange={(e) => setOrden(e.target.value as Orden)}>
                   {ORDENES.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -2123,27 +2151,15 @@ function Main({
             </ul>
           ) : browsing ? (
             <ul className="channels cats">
-              {[
-                { name: t('Todas'), value: ALL, count: totalVisible, logos: portadas, simbolo: '▦' },
-                { name: t(FAVS), value: FAVS, count: -1, logos: [] as string[], simbolo: '★' },
-                { name: t(LATER), value: LATER, count: -1, logos: [] as string[], simbolo: '⏱' },
-              ]
-                .concat(
-                  categories.map((c) => {
-                    // Lo bloqueado con el control parental no enseña sus carátulas.
-                    const cerrada = bloqueada(section, c.name);
-                    return { name: label(c.name), value: c.name, count: c.count, logos: cerrada ? [] : c.logos || [], simbolo: cerrada ? '🔒' : '' };
-                  }),
-                )
-                .map((c) => (
-                  <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
-                    <button className="channel" onClick={() => abrirCategoria(c.value, () => pickCategory(c.value))}>
-                      <CartelCategoria name={c.name} logos={c.logos} simbolo={c.simbolo} />
-                      <span className="name">{bloqueada(section, c.value) ? `🔒 ${c.name}` : c.name}</span>
-                      {c.count >= 0 && <span className="count">{c.count}</span>}
-                    </button>
-                  </li>
-                ))}
+              {opcionesCat.map((c) => (
+                <li key={c.value} className={lastCategory === c.value ? 'active' : ''}>
+                  <button className="channel" onClick={() => abrirCategoria(c.value, () => pickCategory(c.value))}>
+                    <CartelCategoria name={c.name} logos={c.logos} simbolo={c.simbolo} />
+                    <span className="name">{c.cerrada ? `🔒 ${c.name}` : c.name}</span>
+                    {c.count >= 0 && <span className="count">{c.count}</span>}
+                  </button>
+                </li>
+              ))}
             </ul>
           ) : (
             <ul className={section === 'live' ? 'channels' : 'channels carteles'}>
@@ -2244,6 +2260,14 @@ function Main({
             <span>{t('Cerrar')}</span>
           </button>
         </div>
+      )}
+      {eligiendoCat && !mini && (
+        <FiltroCategoria
+          opciones={opcionesCat}
+          actual={category === PICK ? ALL : category}
+          onElegir={filtrarCategoria}
+          onClose={() => setEligiendoCat(false)}
+        />
       )}
       {ficha && !mini && (
         <Ficha

@@ -1320,3 +1320,32 @@ html.tv .guide-pasados:focus,
 html.tv dialog.guide .prog-emitido:focus,
 html.tv dialog.guide .prog-aviso:focus { background: var(--accent); color: var(--on-accent); }
 .pa-prog.emitido { color: var(--muted); }
+
+/* ---- Filtro por categoría dentro de películas y series ---- */
+/* En estrecho, el filtro va en su propia línea para que el nombre se lea entero. */
+.series-head.con-filtro { flex-wrap: wrap; justify-content: space-between; }
+.filtro-cat { order: 3; display: flex; align-items: center; width: 100%; min-width: 0; margin-top: 0.5rem; padding: 0.6rem 0.9rem; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; }
+.filtro-cat::after { content: '▾'; flex: none; margin-left: 0.6rem; color: var(--accent); }
+.filtro-rotulo { flex: none; color: var(--muted); font-weight: 400; }
+.series-head .filtro-cat strong { white-space: normal; overflow: visible; word-wrap: break-word; }
+.filtro-cat:hover { border-color: var(--accent); }
+html.tv .filtro-cat:focus { background: var(--accent); color: var(--on-accent); }
+html.tv .filtro-cat:focus .filtro-rotulo,
+html.tv .filtro-cat:focus::after { color: var(--on-accent); }
+dialog.users.filtro-cats ul { max-height: 65vh; }
+dialog.filtro-cats li { padding: 0.15rem; border-bottom: 0; }
+.filtro-op { display: flex; align-items: center; width: 100%; min-width: 0; padding: 0.75rem 0.9rem; border: 2px solid transparent; background: var(--bg); color: var(--text); font-weight: 500; text-align: left; }
+dialog.users li .filtro-op .name { line-height: 1.3; overflow: visible; white-space: normal; word-wrap: break-word; }
+.filtro-op .count { flex: none; margin-left: 0.6rem; color: var(--muted); font-weight: 400; }
+.filtro-op.on { border-color: var(--accent); }
+.filtro-op:hover { background: var(--line); }
+html.tv .filtro-op:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+html.tv .filtro-op:focus .count { color: var(--on-accent); }
+@media (min-width: 40.01rem) {
+  .app.anchas .series-head.con-filtro { flex-wrap: nowrap; justify-content: flex-start; }
+  .app.anchas .filtro-cat { order: 0; flex: 0 1 auto; width: auto; margin: 0 0.5rem; }
+  .app.anchas .series-head.con-filtro .orden { margin-left: auto; }
+  dialog.users.filtro-cats { width: 62rem; }
+  dialog.filtro-cats ul { display: flex; flex-wrap: wrap; align-content: flex-start; }
+  dialog.filtro-cats li { align-items: stretch; width: 50%; }
+}
