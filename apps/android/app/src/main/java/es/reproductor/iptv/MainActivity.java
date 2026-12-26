@@ -199,6 +199,22 @@ public class MainActivity extends Activity {
             actualizador.actualizar();
         }
 
+        /** Mira ahora si hay versión nueva y lo cuenta (iptvActualizacion). */
+        @JavascriptInterface
+        public void buscarActualizacion() {
+            actualizador.buscar();
+        }
+
+        /** Versión instalada, para Ajustes. */
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
         /** ¿Es la versión de Google Play? (No pide usuario y contraseña y la actualiza la tienda.) */
         @JavascriptInterface
         public boolean tienda() {

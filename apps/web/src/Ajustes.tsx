@@ -4,7 +4,7 @@ import { elegirIdioma, getSubLang, getVoice, IDIOMAS, idiomaElegido, setSubLang,
 import { descargar, hacerCopia, leerCopia, nombreCopia, restaurar } from './copia';
 import { conPremium } from './premium';
 import { AjustesParental } from './Parental';
-import { copiaNativa, nativo, tienda } from './nativo';
+import { actualizar, alBuscar, buscarActualizacion, copiaNativa, nativo, tienda, versionApp } from './nativo';
 
 /**
  * Ajustes de la app en este aparato: tamaño de letra, voz y subtítulos preferidos y qué hacer al
@@ -101,6 +101,7 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
         {t('Se guardan en este aparato y valen para todos los perfiles. La voz y los subtítulos se usan cuando la película o el capítulo los trae.')}
       </p>
       {!nativo && document.documentElement.classList.contains('tv') && <PruebaMando />}
+      {nativo && versionApp() && <VersionApp />}
       <AjustesParental />
       {children}
       {tienda && <Privacidad />}
@@ -108,6 +109,41 @@ export function AjustesApp({ onClose, children }: { onClose: () => void; childre
         {t('Cerrar')}
       </button>
     </dialog>
+  );
+}
+
+/** App de Android: qué versión hay instalada y, si no la actualiza una tienda, buscar otra más nueva. */
+function VersionApp() {
+  const [hay, setHay] = useState('');
+  const [texto, setTexto] = useState('');
+  useEffect(
+    () =>
+      alBuscar((a, b) => {
+        setHay(a && a.estado === 'disponible' ? a.version : '');
+        setTexto(
+          b === 'buscando' ? t('Buscando…')
+          : b === 'al-dia' ? t('Ya tienes la última versión.')
+          : b === 'sin-respuesta' ? t('No se ha podido mirar si hay una versión nueva. Revisa la conexión e inténtalo otra vez.')
+          : !a ? ''
+          : a.estado === 'disponible' ? t('Hay una versión nueva de la app ({v}).', { v: a.version })
+          : a.estado === 'descargando' ? t('Descargando la versión nueva… Cuando termine, el aparato te pedirá confirmar la instalación.')
+          : a.mensaje,
+        );
+      }),
+    [],
+  );
+  return (
+    <section className="copia version-app">
+      <h3>{t('Versión de la app: {v}', { v: versionApp() })}</h3>
+      {!tienda && (
+        <div className="copia-botones">
+          <button className="buscar-version" onClick={hay ? actualizar : buscarActualizacion}>
+            {hay ? t('Actualizar ahora') : t('Buscar versión nueva')}
+          </button>
+        </div>
+      )}
+      {texto && <p className="notice" role="status">{texto}</p>}
+    </section>
   );
 }
 

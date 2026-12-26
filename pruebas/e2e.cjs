@@ -1463,6 +1463,8 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       reproducir: (json) => window.__reproducido.push(JSON.parse(json)),
       actualizacion: () => JSON.stringify({ estado: 'disponible', version: '1.99' }),
       actualizar: () => { window.__actualizar++; },
+      version: () => '1.42',
+      buscarActualizacion: () => { window.__buscar = (window.__buscar || 0) + 1; window.iptvActualizacion(JSON.stringify({ estado: 'buscando' })); },
       guardarCopia: (nombre, texto) => { window.__copia = texto; return JSON.stringify({ donde: `la carpeta Descargas (${nombre})` }); },
       leerCopia: () => JSON.stringify(window.__copia ? { texto: window.__copia } : { error: 'no-encontrada' }),
       estadoCompartir: () => JSON.stringify(window.__compartir),
@@ -1604,6 +1606,17 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('app Fire TV: el perfil se elige con el mando', await tele.waitForSelector('.perfil-btn >> text=Niños', { timeout: 5000 }).then(() => true, () => false));
   check('app Fire TV: no pide nada al servidor', alServidor.length === 0);
   await tele.click('header >> text=Ajustes');
+  await tele.click('dialog.ajustes .buscar-version');
+  const versionVista = await tele.textContent('dialog.ajustes .version-app');
+  await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'al-dia' })));
+  const alDiaVisto = await tele.waitForSelector('.version-app >> text=Ya tienes la última versión', { timeout: 5000 }).then(() => true, () => false);
+  await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'sin-respuesta' })));
+  const sinRespuesta = await tele.waitForSelector('.version-app >> text=/No se ha podido mirar/', { timeout: 5000 }).then(() => true, () => false);
+  await tele.evaluate(() => window.iptvActualizacion(JSON.stringify({ estado: 'disponible', version: '1.99' })));
+  await tele.click('.version-app button:text-is("Actualizar ahora")');
+  check('app Fire TV: en Ajustes se ve la versión instalada y se puede buscar otra; siempre dice qué ha pasado',
+    /1\.42/.test(versionVista) && /Buscando/.test(versionVista) && alDiaVisto && sinRespuesta
+    && (await tele.evaluate(() => window.__buscar)) === 1 && (await tele.evaluate(() => window.__actualizar)) >= 1);
   await tele.click('dialog.ajustes .copia-recuperar');
   check('app Fire TV: sin copia en Descargas lo dice y deja elegir el archivo a mano',
     await tele.waitForSelector('dialog.ajustes .error >> text=/carpeta Descargas/', { timeout: 5000 }).then(() => true, () => false)

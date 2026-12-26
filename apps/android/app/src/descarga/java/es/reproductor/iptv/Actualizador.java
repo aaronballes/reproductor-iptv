@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,7 +29,8 @@ final class Actualizador {
     static final boolean TIENDA = false;
 
     private static final String REPO = "aaronballes/reproductor-iptv";
-    private static final String ULTIMA = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    private static final String WEB = "https://github.com/" + REPO + "/releases/latest";
     private static final String APK = "https://github.com/" + REPO + "/releases/latest/download/reproductor-iptv.apk";
 
     interface Aviso {
@@ -42,7 +44,6 @@ final class Actualizador {
     private volatile boolean ocupado;
     /** Cuándo se miró por última vez (0: hay que mirar). */
     private volatile long mirado;
-    /** GitHub deja preguntar unas 60 veces por hora desde cada casa. */
     private static final long CADA = 10 * 60_000L;
 
     Actualizador(Activity activity, Aviso aviso) {
@@ -79,27 +80,66 @@ final class Actualizador {
     }
 
     /**
-     * Pregunta a GitHub en segundo plano, al abrir la app y cada vez que se vuelve a ella (al salir con
+     * Mira en GitHub en segundo plano, al abrir la app y cada vez que se vuelve a ella (al salir con
      * el botón de inicio de la tele sigue abierta por detrás). Sin conexión no dice nada.
      */
     void comprobar() {
         long ahora = SystemClock.elapsedRealtime();
         if (ocupado || (mirado != 0 && ahora - mirado < CADA)) return;
         mirado = ahora;
+        mirar(false);
+    }
+
+    /** Botón «Buscar versión nueva» de Ajustes: mira ahora y siempre dice qué ha pasado. */
+    void buscar() {
+        if (ocupado) return;
+        mirado = SystemClock.elapsedRealtime();
+        aviso.estado(json("buscando", null, null));
+        mirar(true);
+    }
+
+    private void mirar(boolean decirlo) {
         new Thread(() -> {
-            try {
-                HttpURLConnection c = Descarga.abrir(ULTIMA);
-                if (c.getResponseCode() != 200) return;
-                JSONObject r = new JSONObject(leer(c.getInputStream()));
-                Matcher m = Pattern.compile("^app-v(\\d+)$").matcher(r.optString("tag_name"));
-                if (!m.find()) return;
-                int nueva = Integer.parseInt(m.group(1));
-                if (nueva > versionInstalada() && !ocupado) avisar(json("disponible", "version", "1." + nueva));
-            } catch (Exception ignored) {
-                // Se volverá a mirar la próxima vez que se abra la app o se vuelva a ella.
-                mirado = 0;
-            }
+            int nueva = ultima();
+            if (ocupado) return;
+            if (nueva == 0) mirado = 0;
+            if (nueva > versionInstalada()) avisar(json("disponible", "version", "1." + nueva));
+            else if (decirlo) aviso.estado(json(nueva == 0 ? "sin-respuesta" : "al-dia", null, null));
         }).start();
+    }
+
+    /**
+     * Número de la última versión publicada, o 0 si no se ha podido saber. Primero se mira a dónde lleva
+     * el enlace de descarga; la API de GitHub solo contesta 60 veces por hora a cada conexión, y muchas
+     * compañías de internet dan la misma a varias casas.
+     */
+    private static int ultima() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(WEB).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(15000);
+            c.setRequestProperty("User-Agent", Descarga.UA);
+            c.getResponseCode();
+            String a = c.getHeaderField("Location");
+            c.disconnect();
+            int n = numero(a == null ? "" : a.substring(a.lastIndexOf('/') + 1));
+            if (n > 0) return n;
+        } catch (Exception ignored) {
+            // Queda la API.
+        }
+        try {
+            HttpURLConnection c = Descarga.abrir(API);
+            if (c.getResponseCode() != 200) return 0;
+            return numero(new JSONObject(leer(c.getInputStream())).optString("tag_name"));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static int numero(String etiqueta) {
+        Matcher m = Pattern.compile("^app-v(\\d+)$").matcher(etiqueta);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
     /** Descarga la versión nueva y se la da a Android para instalarla. */
