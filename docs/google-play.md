@@ -1,6 +1,7 @@
 # Publicar en Google Play y Android TV
 
-La app de Android sale en dos versiones del mismo código:
+La app de Android sale en tres versiones del mismo código. Aquí, la de Downloader y la de Google Play; la
+de Amazon está en [`amazon.md`](amazon.md).
 
 | | Downloader (Fire TV) | Google Play |
 |---|---|---|
@@ -21,6 +22,7 @@ y acepta instalarla. Es la última versión de prueba. Se instala aparte de la d
 puede cobrar: el botón de comprar avisa de que no se puede abrir el pago.
 
 **Desinstálala antes de instalar la de la tienda**: tienen el mismo identificador y distinta firma.
+Por lo mismo, en un aparato no pueden estar a la vez la de Google Play y la de Amazon.
 
 ## 2. Cuenta de desarrollador
 
@@ -96,7 +98,7 @@ No necesita los 12 probadores ni tener la ficha terminada: vale con tu propio co
 ## 6. Premium
 
 1. En Monetizar con Play › Productos › Productos de pago único, crea uno con el identificador exacto
-   `premium`, una opción de compra de tipo «Comprar» y el precio que quieras. Actívalo. La app lee el precio
+   `premium`, una opción de compra de tipo «Comprar» y el precio (en Amazon es 4,99 €). Actívalo. La app lee el precio
    de ahí. Hasta que no hay una versión subida no deja crearlo.
 2. Para comprar sin que se cobre, añade el correo del móvil en la configuración de la cuenta, en
    **Prueba de licencias** (la cuenta de desarrollador ya lo está).
