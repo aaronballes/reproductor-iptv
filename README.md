@@ -170,9 +170,9 @@ Español o inglés. Sale en el del aparato y se cambia en **Ajustes**. Los texto
 | ▲ ▼ | Moverse | Canal anterior / siguiente |
 | OK | Ver el canal en pequeño; otra vez, a pantalla completa | Volver a la lista (en la app de Fire TV, idioma y opciones) |
 | ▶ | Ir a la estrella de favorito | Volver a la lista |
-| ◀ | Pantalla completa | Volver al canal que se veía antes |
+| ◀ | Pantalla completa (en la app de Fire TV, ir al canal en pequeño; OK lo abre en grande) | Volver al canal que se veía antes |
 | Canal + / − | Cambiar de canal | Cambiar de canal |
-| Atrás | Volver al inicio | Volver a la lista, con el canal en pequeño |
+| Atrás | Subir a la categoría de canales; otra vez, al inicio | Volver a la lista, con el canal en pequeño |
 
 Viendo una película o un capítulo se ven abajo la barra de progreso y el tiempo. ◀ ▶
 retroceden y adelantan 10 segundos y Atrás vuelve a la lista. OK (o ▲ ▼) saca los botones
