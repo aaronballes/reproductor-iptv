@@ -340,6 +340,9 @@ html.tv .fav:focus,
 html.tv button.ghost:focus,
 html.tv .more:focus { outline: none; background: var(--accent); color: var(--on-accent); }
 html.tv .fav.on:focus { color: #7a4b00; }
+/* El canal elegido lleva una raya aunque el mando esté en otra parte; el del mando, además del fondo, un borde claro. */
+html.tv .channels li.active { box-shadow: inset 0.3rem 0 0 var(--accent); }
+html.tv .channels:not(.carteles):not(.cats) .channel:focus { box-shadow: inset 0 0 0 0.15rem #fff; }
 html.tv .channels li:hover { background: none; }
 html.tv .channels li.active:hover { background: #43230f; }
 
@@ -596,7 +599,11 @@ html.tv .home-tile:focus .home-text { color: rgba(255, 255, 255, 0.9); }
 
 /* El canal en pequeño: Android pone el vídeo justo encima de este hueco (16:9). */
 .nativo-info.con-pantallita { display: block; overflow: hidden; }
-.pantallita { position: relative; width: 100%; padding-top: 56.25%; background: #000; }
+/* El marco es del botón; siempre ocupa lo mismo para que el vídeo no se mueva al enfocarlo. */
+.pantallita-boton { display: block; width: 100%; padding: 0; border: 0.35rem solid transparent; border-radius: 0; background: none; color: var(--muted); text-align: center; }
+.pantallita-pie { display: block; padding: 0.3rem; font-size: 0.95rem; font-weight: 600; }
+html.tv .pantallita-boton:focus { outline: none; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.pantallita { display: block; position: relative; width: 100%; padding-top: 56.25%; background: #000; }
 .con-pantallita .nativo-card { width: auto; max-width: none; padding: 0.8rem 1rem; }
 .con-pantallita .nativo-name { margin-top: 0.2rem; font-size: 1.4rem; }
 .con-pantallita .nativo-prog { margin-top: 0.5rem; }
@@ -1194,6 +1201,10 @@ dialog.users form button.ver-pass { width: auto; padding: 0.3rem 0; }
 html.tv .home-guia:focus { background: var(--accent); border-color: #fff; color: var(--on-accent); }
 .cat-fila { display: flex; }
 .cat-fila select { flex: 1; min-width: 0; }
+.cat-fila .filtro-cat { order: 0; flex: 1; width: auto; margin: 0; }
+.cat-fila .filtro-cat strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-fila .filtro-cat .count { flex: none; margin-left: 0.6rem; color: var(--muted); font-weight: 400; }
+html.tv .cat-fila .filtro-cat:focus .count { color: var(--on-accent); }
 .guia-todos { flex: none; margin-left: 0.4rem; border: 1px solid var(--line); }
 .parrilla { height: 100%; }
 .pa-barra { display: flex; align-items: center; flex: none; padding: 0.6rem 1rem; }
@@ -1349,9 +1360,11 @@ dialog.filtro-cats li { padding: 0.15rem; border-bottom: 0; }
 .filtro-op { display: flex; align-items: center; width: 100%; min-width: 0; padding: 0.75rem 0.9rem; border: 2px solid transparent; background: var(--bg); color: var(--text); font-weight: 500; text-align: left; }
 dialog.users li .filtro-op .name { line-height: 1.3; overflow: visible; white-space: normal; word-wrap: break-word; }
 .filtro-op .count { flex: none; margin-left: 0.6rem; color: var(--muted); font-weight: 400; }
-.filtro-op.on { border-color: var(--accent); }
+.filtro-op.on { border-color: var(--accent); background: #43230f; font-weight: 700; }
+.filtro-op.on .name::before { content: '✓ '; color: var(--accent); }
+html.tv .filtro-op.on:focus .name::before { color: var(--on-accent); }
 .filtro-op:hover { background: var(--line); }
-html.tv .filtro-op:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+html.tv .filtro-op:focus { outline: none; border-color: #fff; background: var(--accent); color: var(--on-accent); }
 html.tv .filtro-op:focus .count { color: var(--on-accent); }
 @media (min-width: 40.01rem) {
   .app.anchas .series-head.con-filtro { flex-wrap: nowrap; justify-content: flex-start; }

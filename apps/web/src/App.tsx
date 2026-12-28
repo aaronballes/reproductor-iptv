@@ -167,6 +167,12 @@ const masReciente = (list: Media[], m: Media) =>
   [m].concat((Array.isArray(list) ? list : []).filter((x) => x && x.id && grupoDe(x) !== grupoDe(m))).slice(0, MAX_RECIENTES);
 
 /** El último canal en directo que se vio de la lista que se usa. */
+/** Tele: grupo de canales en el que se estaba. Si ahora está bloqueado, todos. */
+const grupoGuardado = (): string => {
+  const g = leer<string>(clave('grupo'), ALL);
+  return typeof g !== 'string' || bloqueada('live', g) ? ALL : g;
+};
+
 const ultimoCanal = (): Media | undefined => {
   const lista = leer<Media[]>(clave('recientes'), []);
   return (Array.isArray(lista) ? lista : []).filter((m) => m && m.id && m.src && m.live && m.id.indexOf('/') < 0 && deEstaLista(m.id))[0];
@@ -626,7 +632,11 @@ function Main({
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(0);
-  const [category, setCategory] = useState(() => (section === 'live' ? ALL : PICK));
+  const [category, setCategory] = useState(() => (section === 'live' ? (tv ? grupoGuardado() : ALL) : PICK));
+  // En la tele se vuelve a entrar en el grupo de canales en el que se estaba.
+  useEffect(() => {
+    if (tv && section === 'live' && category !== PICK) localStorage.setItem(clave('grupo'), JSON.stringify(category));
+  }, [tv, section, category]);
   // Orden de películas y series (se recuerda en este aparato).
   const [orden, setOrden] = useStored<Orden>('iptv.orden', '');
   // Categoría de la que se viene, para dejar el foco en ella al volver.
@@ -777,6 +787,9 @@ function Main({
       .then((r) => {
         setCategories(r.categories);
         setTotal(r.total);
+        // El grupo guardado puede no estar ya en la lista del proveedor.
+        if (section === 'live')
+          setCategory((c) => (c === ALL || c === FAVS || c === PICK || r.categories.some((x) => x.name === c) ? c : ALL));
         setLoaded((n) => n + 1);
       })
       .catch(guard);
@@ -789,7 +802,7 @@ function Main({
   const changeSection = (next: Section) => {
     if (next === section) return;
     setSection(next);
-    setCategory(next === 'live' ? ALL : PICK);
+    setCategory(next === 'live' ? (tv ? grupoGuardado() : ALL) : PICK);
     setQ('');
     setItems([]);
     setOpen(null);
@@ -929,7 +942,7 @@ function Main({
     else void pedirPin().then((ok) => ok && abrir());
   };
   const pickCategory = (name: string) => {
-    setLastCategory(name);
+    if (section !== 'live') setLastCategory(name);
     setItems([]);
     setCategory(name);
   };
@@ -938,7 +951,7 @@ function Main({
     if (name === category) return;
     abrirCategoria(name, () => {
       pickCategory(name);
-      // En la tele el foco pasa a la primera carátula de la categoría en cuanto llegue.
+      // En la tele el foco pasa a la primera carátula (o canal) de la categoría en cuanto llegue.
       if (tv) (document.activeElement as HTMLElement | null)?.blur();
     });
   };
@@ -1343,7 +1356,9 @@ function Main({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watching, enPequeno && enPequeno.id, enPequeno && enPequeno.src]);
   useEffect(() => (hayPantallita ? () => pantallita(null) : undefined), []);
-  const hueco = useRef<HTMLDivElement>(null);
+  const hueco = useRef<HTMLSpanElement>(null);
+  /** De dónde venía el foco al ir a la pantallita. */
+  const antesDeChica = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!enPequeno) return;
     let ultimo = '';
@@ -1706,8 +1721,30 @@ function Main({
         setCategory(PICK);
         return;
       }
+      const foco = document.activeElement as HTMLElement | null;
+      const enChica = Boolean(foco && foco.classList.contains('pantallita-boton'));
+      if (enChica && (isBack(e) || dir === 'right' || dir === 'down')) {
+        // De la pantallita se vuelve al canal del que se venía. (Debajo de ella no hay nada.)
+        e.preventDefault();
+        if (dir === 'down') return;
+        const antes = antesDeChica.current;
+        const canal = antes && document.body.contains(antes) ? antes
+          : document.querySelector<HTMLElement>('.channels li.active .channel') || document.querySelector<HTMLElement>('.channels .channel');
+        if (canal) canal.focus();
+        else moveFocus('right');
+        return;
+      }
+      if (isBack(e) && section === 'live' && foco && foco.closest('.channels')) {
+        // Desde un canal, "atrás" sube al grupo de canales, por muy abajo que se esté.
+        const grupo = document.querySelector<HTMLElement>('.cat-fila .filtro-cat');
+        if (grupo) {
+          e.preventDefault();
+          grupo.focus();
+          return;
+        }
+      }
       if (isBack(e)) {
-        // Desde la lista, "atrás" vuelve al inicio (el vídeo sigue a la izquierda con ◀).
+        // Desde el resto, "atrás" vuelve al inicio.
         e.preventDefault();
         onHome();
         return;
@@ -1715,8 +1752,18 @@ function Main({
       if (!dir) return;
       if (mueveCursor(e, dir)) return;
       e.preventDefault();
-      // A la izquierda de la lista está el vídeo: se pasa a pantalla completa.
-      if (!moveFocus(dir) && dir === 'left' && !isTextInput(e.target) && current && !(nativo && section !== 'live')) setWatching(true);
+      // A la izquierda de la lista está el vídeo: en la app se va a la pantallita (OK la abre en
+      // grande), esté el canal a su altura o más abajo; en el navegador se pasa a pantalla completa.
+      const aside = foco && foco.closest('aside');
+      const chica = dir === 'left' && aside ? document.querySelector<HTMLElement>('.pantallita-boton') : null;
+      if (moveFocus(dir, chica && aside ? aside : document)) return;
+      if (chica) {
+        antesDeChica.current = foco;
+        chica.focus();
+        return;
+      }
+      if (enChica) return;
+      if (dir === 'left' && !isTextInput(e.target) && current && !(nativo && section !== 'live')) setWatching(true);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -1808,7 +1855,7 @@ function Main({
 
   // Lo que se puede elegir en películas y series, en el mismo orden al entrar y en el filtro.
   const opcionesCat = [
-    { name: t('Todas'), value: ALL, count: totalVisible, logos: portadas, simbolo: '▦', cerrada: false },
+    { name: section === 'live' ? label(ALL) : t('Todas'), value: ALL, count: totalVisible, logos: portadas, simbolo: '▦', cerrada: false },
     { name: t(FAVS), value: FAVS, count: -1, logos: [] as string[], simbolo: '★', cerrada: false },
     { name: t(LATER), value: LATER, count: -1, logos: [] as string[], simbolo: '⏱', cerrada: false },
   ].concat(
@@ -1952,9 +1999,13 @@ function Main({
         {destino ? null : nativo ? (
           <div className={enPequeno ? 'player nativo-info con-pantallita' : 'player nativo-info'}>
             {enPequeno && (
-              <div className="pantallita" ref={hueco}>
-                <p className="player-msg">{t('Abriendo el canal…')}</p>
-              </div>
+              // El marco va por fuera del hueco: el vídeo lo pone Android encima y lo taparía.
+              <button className="pantallita-boton" aria-label={t('Ver {name} en grande', { name: enPequeno.name })} onClick={() => setWatching(true)}>
+                <span className="pantallita" ref={hueco}>
+                  <span className="player-msg">{t('Abriendo el canal…')}</span>
+                </span>
+                <span className="pantallita-pie">{t('OK para verlo en grande')}</span>
+              </button>
             )}
             {watching ? (
               <p className="player-msg">{t('Abriendo el reproductor…')}</p>
@@ -1978,7 +2029,7 @@ function Main({
                   </div>
                 )}
                 <p className="nativo-hint">{enPequeno
-                    ? t('Pulsa OK otra vez en el mismo canal para verlo a pantalla completa, o elige otro.')
+                    ? t('Para verlo en grande, pulsa OK otra vez en el mismo canal o ven aquí con ◀ y pulsa OK.')
                     : tv
                     ? t('Elige en la lista y pulsa OK para verlo a pantalla completa.')
                     : t('Toca un canal, una película o un capítulo para verlo a pantalla completa.')}</p>
@@ -2321,6 +2372,15 @@ function Main({
             )
           ) : (
             <div className="cat-fila">
+            {tv ? (
+              // El desplegable de la tele no deja claro en qué grupo se está: se usa la misma ventana que en películas.
+              <button className="filtro-cat" aria-haspopup="dialog" onClick={() => setEligiendoCat(true)}>
+                <strong>{label(category)}</strong>
+                {(tabs.find((c) => c.name === category)?.count ?? -1) >= 0 && (
+                  <span className="count">{tabs.find((c) => c.name === category)!.count}</span>
+                )}
+              </button>
+            ) : (
             <select
               value={category}
               onChange={(e) => {
@@ -2335,6 +2395,7 @@ function Main({
                 </option>
               ))}
             </select>
+            )}
             <button className="ghost guia-todos" title={t('Guía de todos los canales')} onClick={onGuia}>
               {t('Guía TV')}
             </button>
@@ -2446,7 +2507,9 @@ function Main({
                   ? t('◀▶▲▼ moverse · OK abrir categoría')
                   : section !== 'live'
                     ? t('◀▶▲▼ moverse · OK ver la ficha · Atrás categorías')
-                    : t('▲▼ moverse · OK ver · OK otra vez, en grande · ▶ favorito')}
+                    : enPequeno
+                      ? t('OK ver · ◀ ir al vídeo · ▶ favorito · Atrás categorías')
+                      : t('▲▼ moverse · OK ver · ▶ favorito · Atrás categorías')}
             </p>
           )}
         </aside>
@@ -2476,7 +2539,7 @@ function Main({
       )}
       {eligiendoCat && !mini && (
         <FiltroCategoria
-          opciones={opcionesCat}
+          opciones={section === 'live' ? opcionesCat.filter((c) => c.value !== LATER) : opcionesCat}
           actual={category === PICK ? ALL : category}
           onElegir={filtrarCategoria}
           onClose={() => setEligiendoCat(false)}
