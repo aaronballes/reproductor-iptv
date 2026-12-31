@@ -47,6 +47,8 @@ repositorio. En PowerShell:
 winget install EclipseAdoptium.Temurin.21.JRE
 ```
 
+Si pregunta por unas condiciones, escribe `Y`. Si Windows pide permiso para instalar, acéptalo.
+
 Cierra PowerShell, ábrelo otra vez y sigue:
 
 ```powershell
@@ -55,7 +57,7 @@ cd "$HOME\teleteca-clave"
 keytool -genkeypair -keystore play.jks -alias play -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Teleteca IPTV"
 ```
 
-Pide inventar una contraseña y repetirla (al escribir no se ve nada: es normal). Después, esto deja la
+Pide inventar una contraseña de 6 caracteres o más y repetirla (al escribir no se ve nada: es normal). Después, esto deja la
 clave copiada en el portapapeles, lista para pegar:
 
 ```powershell
@@ -105,14 +107,9 @@ No necesita los 12 probadores ni tener la ficha terminada: vale con tu propio co
 
 ## 7. Antes de publicar para todos
 
-1. **Ficha**: los textos están en [`google-play/ficha.md`](google-play/ficha.md). Las imágenes se generan
+1. **Ficha**: los textos, en español y en inglés, están en [`google-play/ficha.md`](google-play/ficha.md). Las imágenes se generan
    con `npm run build -w apps/web` y `node scripts/play-imagenes.cjs carpeta`.
-2. **Contenido de la aplicación**:
-   - Política de privacidad: `https://github.com/aaronballes/reproductor-iptv/blob/main/docs/privacidad.md`
-   - Acceso a la aplicación y servicio en primer plano: textos en `ficha.md` (el servicio pide además un vídeo).
-   - Anuncios: no tiene.
-   - Seguridad de los datos: la app no envía nada a su autor. Antes de contestar, revisa lo que Google
-     indica sobre sus propias librerías (Play Billing y Cast).
+2. **Contenido de la aplicación**: las respuestas están en [`google-play/formularios.md`](google-play/formularios.md).
 3. **Android TV**: en Configuración › Ajustes avanzados › Formatos, añade Android TV. Necesita el banner y
    al menos una captura de tele, y Google la revisa aparte.
 4. **Prueba cerrada**: las cuentas personales nuevas necesitan 12 personas apuntadas durante 14 días

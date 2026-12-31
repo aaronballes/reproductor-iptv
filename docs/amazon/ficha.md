@@ -105,7 +105,7 @@ Los datos de tu lista se guardan solo en tu aparato.
 
 ## Categoría
 
-La de reproductores de vídeo o, si no aparece, Utilidades.
+«Fotos y vídeo - Reproductor de vídeo» (Photo & Video - Video Player). Con «Utilidades», Amazon la rechazó.
 
 ## Privacidad y contenido
 

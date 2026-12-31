@@ -1,4 +1,5 @@
-// Imágenes de la ficha de Google Play (capturas de tele y móvil, gráfico destacado y banner) y,
+// Imágenes de la ficha de Google Play (capturas de tele, móvil y tableta, gráfico destacado y banner,
+// en español y, con «en-» delante, en inglés) y,
 // con «amazon» detrás, las de la tienda de Amazon (tele en español y en inglés, icono y fondo).
 // Uso: npm run build -w apps/web && node scripts/play-imagenes.cjs carpeta [amazon]
 // (necesita Playwright con Chromium, el mismo de las pruebas).
@@ -163,7 +164,11 @@ const servidor = http.createServer((req, res) => {
     await foto(p, `${pre}-4-buscar`);
   };
   await recorrido(await abrir(true, { width: 1280, height: 720 }, 1.5), 'tele'); // 1920×1080
-  if (!paraAmazon) await recorrido(await abrir(false, { width: 360, height: 640 }, 3), 'movil'); // 1080×1920
+  const movilYTableta = async (pre = '', locale) => {
+    await recorrido(await abrir(false, { width: 360, height: 640 }, 3, locale), `${pre}movil`); // 1080×1920
+    await recorrido(await abrir(false, { width: 1280, height: 720 }, 1.5, locale), `${pre}tableta`); // 1920×1080
+  };
+  if (!paraAmazon) await movilYTableta();
 
   // Gráfico destacado (1024×500) y banner de la tele (1280×720), sin transparencia.
   const icono = (f, cambiar = (x) => x) =>
@@ -188,16 +193,19 @@ const servidor = http.createServer((req, res) => {
   };
   // Mismos colores que el banner de scripts/iconos.cjs: naranja y «IPTV» en oscuro.
   const letras = icono('nombre.svg', (x) => x.replace('#ff8a55', '#3a1606'));
-  if (paraAmazon) {
-    enIngles();
-    await recorrido(await abrir(true, { width: 1280, height: 720 }, 1.5, 'en-US'), 'en-tele');
-    await imagenesAmazon();
-  } else for (const [nombre, width, height, logo, ancho] of [['grafico-destacado', 1024, 500, 300, 520], ['banner-tele', 1280, 720, 400, 640]]) {
+  enIngles();
+  await recorrido(await abrir(true, { width: 1280, height: 720 }, 1.5, 'en-US'), 'en-tele');
+  if (paraAmazon) await imagenesAmazon();
+  else await movilYTableta('en-', 'en-US');
+  const [es, en] = ['Tu lista, en el móvil y en la tele', 'Your list, on your phone and TV'];
+  for (const [nombre, width, height, logo, ancho, lema] of paraAmazon ? [] : [
+    ['grafico-destacado', 1024, 500, 300, 520, es], ['banner-tele', 1280, 720, 400, 640, es],
+    ['en-grafico-destacado', 1024, 500, 300, 520, en], ['en-banner-tele', 1280, 720, 400, 640, en]]) {
     const p = await navegador.newPage({ viewport: { width, height } });
     await p.setContent(`<body style="margin:0;height:${height}px;display:flex;align-items:center;justify-content:center;
       background:#ff6b2c;color:#3a1606;font-family:Inter,'DejaVu Sans',Arial,sans-serif">
       <img src="${icono('logo.svg')}" width="${logo}" height="${logo}"><div style="margin-left:${logo / 12}px">
-      <img src="${letras}" width="${ancho}" style="display:block"><div style="font-size:${ancho / 19}px;font-weight:600;margin-top:${ancho / 26}px">Tu lista, en el móvil y en la tele</div></div></body>`);
+      <img src="${letras}" width="${ancho}" style="display:block"><div style="font-size:${ancho / 19}px;font-weight:600;margin-top:${ancho / 26}px">${lema}</div></div></body>`);
     await p.screenshot({ path: path.join(salida, `${nombre}.png`) });
   }
   if (!paraAmazon) fs.copyFileSync(path.join(raiz, 'apps/web/public/iconos/icono-512.png'), path.join(salida, 'icono-512.png'));

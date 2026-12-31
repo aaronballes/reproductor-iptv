@@ -35,6 +35,43 @@ Los primeros 7 días tienes todo Premium sin pagar, y al acabar no se cobra nada
 SIN ANUNCIOS NI REGISTRO
 Los datos de tu lista se guardan solo en tu aparato.
 
+## Ficha en inglés
+
+En Play Console, «Añadir traducción» › inglés (Estados Unidos). Con ella salen las imágenes que empiezan por `en-`.
+
+**Nombre:** Teleteca IPTV
+
+**Descripción breve**
+
+Play your own IPTV list on your phone and Android TV. No channels included.
+
+**Descripción completa**
+
+Teleteca IPTV is a player for the list you already have, on your phone, tablet and Android TV.
+
+IMPORTANT: the app does not include, sell or recommend channels, movies, series or lists. You need to add your own M3U list or the Xtream Codes details of a service you have the right to use.
+
+FREE
+• Live TV, movies and series from your list
+• Search, favorites and continue watching
+• Audio language and subtitles, when the video has them
+• What is on now on each channel, when your list has a guide
+• Made for the Android TV remote and for touch on your phone
+• In English and Spanish
+
+PREMIUM (one-time payment, no subscription)
+• Several profiles, each with its own favorites
+• Watch on TV: Chromecast, send video from your phone to the TV app, use your phone as a remote, and share over Wi-Fi
+• Full TV guide
+• Programme reminders, and past programmes if your provider keeps them
+• Several lists and parental control with a PIN
+• Mini player, watch later and backup
+
+Everything in Premium is free for the first 7 days, and you are not charged when they end.
+
+NO ADS, NO SIGN-UP
+Your list details are stored only on your device.
+
 ## Categoría
 
 Reproductores y editores de vídeo
@@ -58,7 +95,26 @@ Se pegan en Play Console, en «Acceso a la aplicación».
 
 ## Servicio en primer plano (tipo «uso especial»)
 
-Play Console pide explicar para qué es y un vídeo corto grabado con el móvil: abrir la app, pulsar
-**Compartir en la wifi**, encenderlo y abrir la dirección desde otro aparato.
+Play Console pide explicar para qué es, qué pasa si se retrasa o se interrumpe, y el enlace a un vídeo. El
+vídeo ya está grabado (`servicio-wifi.mp4`, en los archivos del proyecto): súbelo a YouTube como «No listado» y
+pega el enlace.
 
 > The user turns on "Share over Wi-Fi" ("Compartir en la wifi") to open the player from the browser of another device on the same home network, protected by a PIN. The foreground service keeps that local web server running while the other device is playing video. If it were deferred or interrupted, playback on the other device would stop. It starts only after the user turns it on, shows a persistent notification with a stop button, and no other service type covers a local web server.
+
+## Producto Premium
+
+Identificador: `premium`. Tipo de compra: «Comprar».
+
+| | Nombre | Descripción |
+|---|---|---|
+| Español | Premium | Perfiles, guía completa, ver en la tele, varias listas y más. Un solo pago. |
+| Inglés | Premium | Profiles, full guide, watch on TV, several lists and more. One-time payment. |
+
+## Notas de la primera versión
+
+> <es-ES>
+> Primera versión: TV en directo, películas y series de tu propia lista, en el móvil y en Android TV.
+> </es-ES>
+> <en-US>
+> First release: live TV, movies and series from your own list, on your phone and Android TV.
+> </en-US>
