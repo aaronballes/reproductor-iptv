@@ -99,6 +99,7 @@ export function Home({
   useEffect(() => alActualizacion(setNueva), []);
   // Versión de Google Play: días de prueba o botón para comprar Premium.
   const premium = usePremium();
+  const acaba = premium && !premium.comprado ? diasPrueba(premium) : 0;
   // App de Android: «Compartir en la wifi».
   const [compartirAbierto, setCompartirAbierto] = useState(false);
   const [compartiendo, setCompartiendo] = useState<EstadoCompartir | null>(() => (puedeCompartir() ? estadoCompartir() : null));
@@ -195,8 +196,9 @@ export function Home({
           <Avatar perfil={perfil} />
           <span className="perfil-btn-nombre">{perfil.nombre}</span>
         </button>
+        {/* Encendido se puede abrir siempre: al acabar la prueba hay que poder apagarlo. */}
         {compartiendo && (
-          <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => conPremium('tele') && setCompartirAbierto(true)}>
+          <button className="ghost compartir-btn" title={t('Ver esta app desde el navegador de otro aparato de la wifi')} onClick={() => (compartiendo.activo || compartiendo.pedido || conPremium('tele')) && setCompartirAbierto(true)}>
             {t('Compartir en la wifi')}
           </button>
         )}
@@ -231,6 +233,13 @@ export function Home({
           </button>
         )}
       </header>
+      {acaba > 0 && acaba <= 2 && (
+        <p className="hint-text premium-acaba" role="status">
+          {acaba === 1
+            ? t('La prueba de Premium acaba en menos de un día. No se cobra nada y tus canales se siguen viendo gratis.')
+            : t('La prueba de Premium acaba en menos de 2 días. No se cobra nada y tus canales se siguen viendo gratis.')}
+        </p>
+      )}
       {nueva && (
         <div className={`update-note ${nueva.estado}`} role="status">
           <span>

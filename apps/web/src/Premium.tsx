@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
-import { activoPremium, alPedirPremium, comprarPremium, diasPrueba, usePremium, type Motivo } from './premium';
+import { activoPremium, alPedirPremium, comprarPremium, diasPrueba, puedeRestaurar, restaurarPremium, usePremium, type Motivo } from './premium';
 
 const MOTIVOS: Record<Exclude<Motivo, ''>, string> = {
   perfiles: 'Tener varios perfiles es una función Premium.',
@@ -40,6 +40,8 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
   const cerrar = useRef<HTMLButtonElement>(null);
   const premium = usePremium();
   const comprado = Boolean(premium && premium.comprado);
+  // Solo lo que ha pasado desde que se abrió la ventana: un error de ayer ya no viene a cuento.
+  const [tocado, setTocado] = useState(false);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -49,10 +51,23 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
     (comprado ? cerrar : primero).current?.focus();
   }, [comprado]);
 
+  const mensajes = useRef<HTMLDivElement>(null);
+  const mensaje = premium ? `${premium.pendiente}${premium.aviso}${premium.error}` : '';
+  useEffect(() => {
+    // En el móvil puede quedar fuera de la vista.
+    if (tocado && mensajes.current) mensajes.current.scrollIntoView({ block: 'nearest' });
+  }, [mensaje, tocado]);
+
   if (!premium) return null;
   const enPrueba = !comprado && activoPremium(premium);
   const dias = diasPrueba(premium);
   const amazon = premium.tienda === 'amazon';
+  const ocupado = premium.ocupado;
+  const pedir = (que: () => void) => () => {
+    if (ocupado) return;
+    setTocado(true);
+    que();
+  };
   return (
     <dialog ref={dialog} className="users premium" onClose={onClose}>
       <h2>{t('Premium')}</h2>
@@ -71,7 +86,8 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
         </p>
       ) : (
         <p className="hint-text premium-prueba">
-          {t('Los 7 días de prueba han terminado. Puedes seguir viendo tus canales, películas y series gratis.')}
+          {t('Los 7 días de prueba han terminado. Puedes seguir viendo tus canales, películas y series gratis.')}{' '}
+          {t('Lo que tenías guardado no se ha borrado.')}
         </p>
       )}
       <ul className="premium-ventajas">
@@ -84,31 +100,55 @@ function Ventana({ motivo, onClose }: { motivo: Motivo; onClose: () => void }) {
           </li>
         ))}
       </ul>
+      {/* Encima del botón: es lo que hay que leer antes de volver a pulsar. */}
+      <div ref={mensajes} className="premium-mensajes">
+        {premium.pendiente && !comprado && (
+          <p className="notice">
+            {amazon
+              ? t('Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.')
+              : t('Google está confirmando tu pago. Premium se activará solo en cuanto termine.')}
+          </p>
+        )}
+        {tocado && premium.aviso && !comprado && (
+          <p className="premium-aviso" role="status">
+            {premium.aviso}
+          </p>
+        )}
+        {tocado && premium.error && !comprado && (
+          <p className="error" role="alert">
+            {premium.error}
+          </p>
+        )}
+      </div>
       {!comprado && (
         <>
-          <button ref={primero} className="premium-comprar" onClick={comprarPremium}>
-            {premium.precio ? t('Comprar por {precio}', { precio: premium.precio }) : t(amazon ? 'Comprar en Amazon' : 'Comprar en Google Play')}
+          {/* aria-disabled y no disabled: apagado de verdad perdería el foco del mando. */}
+          <button ref={primero} className="premium-comprar" aria-disabled={Boolean(ocupado)} onClick={pedir(comprarPremium)}>
+            {ocupado === 'comprar'
+              ? t('Abriendo el pago…')
+              : premium.precio
+                ? t('Comprar por {precio}', { precio: premium.precio })
+                : t(amazon ? 'Comprar en Amazon' : 'Comprar en Google Play')}
           </button>
           <p className="hint-text premium-nota">
-            {t('Un solo pago, sin suscripción. Premium es para el reproductor: no incluye canales ni listas.')}
+            {t('Un solo pago, sin suscripción. Premium es para el reproductor: no incluye canales ni listas.')}{' '}
+            {amazon
+              ? t('La compra queda en tu cuenta de Amazon y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.')
+              : t('La compra queda en tu cuenta de Google y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.')}{' '}
+            {!premium.precio && t('Verás el precio antes de pagar.')}
           </p>
         </>
       )}
-      {premium.pendiente && (
-        <p className="notice">
-          {amazon
-            ? t('Falta que un adulto apruebe la compra en Amazon. Premium se activará solo en cuanto lo haga.')
-            : t('Google está confirmando tu pago. Premium se activará solo en cuanto termine.')}
-        </p>
-      )}
-      {premium.error && (
-        <p className="error" role="alert">
-          {premium.error}
-        </p>
-      )}
-      <button ref={cerrar} className="ghost close" onClick={() => dialog.current?.close()}>
-        {t('Cerrar')}
-      </button>
+      <div className="premium-pie">
+        {!comprado && puedeRestaurar() && (
+          <button className="ghost premium-restaurar" aria-disabled={Boolean(ocupado)} onClick={pedir(restaurarPremium)}>
+            {ocupado === 'restaurar' ? t('Mirando tu cuenta…') : t('Ya lo he comprado')}
+          </button>
+        )}
+        <button ref={cerrar} className="ghost close" onClick={() => dialog.current?.close()}>
+          {t('Cerrar')}
+        </button>
+      </div>
     </dialog>
   );
 }

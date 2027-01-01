@@ -10,6 +10,11 @@ pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 node pruebas/traducciones.cjs
+# Los cobros (Google Play y Amazon) contra tiendas de mentira, si hay Java.
+if command -v javac >/dev/null 2>&1; then
+  bash pruebas/premium.sh >"$tmp/premium-java.txt" || { cat "$tmp/premium-java.txt"; exit 1; }
+  cat "$tmp/premium-java.txt"
+fi
 npm run build >/dev/null
 # Listas, guías y conexiones, sin navegador (con sus propios puertos: 5210 y 5211).
 node pruebas/servidor.mjs
@@ -49,8 +54,11 @@ for port in $puertos; do
 done
 export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
 node pruebas/mejoras.cjs >"$tmp/mejoras.txt" 2>&1 & mejoras=$!
+node pruebas/premium.cjs >"$tmp/premium.txt" 2>&1 & premium=$!
 fallo=0
 node pruebas/e2e.cjs || fallo=1
 wait "$mejoras" || fallo=1
 cat "$tmp/mejoras.txt"
+wait "$premium" || fallo=1
+cat "$tmp/premium.txt"
 [ "$fallo" = 0 ] || { tail -n 20 "$tmp"/*.log; exit 1; }

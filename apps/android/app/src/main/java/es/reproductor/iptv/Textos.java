@@ -144,10 +144,28 @@ final class Textos {
         EN.put("No se ha podido leer la copia de Descargas.", "The backup in Downloads couldn’t be read.");
         EN.put("No se ha podido descargar la versión nueva. Revisa la conexión e inténtalo otra vez.",
                 "The new version couldn’t be downloaded. Check your connection and try again.");
-        EN.put("No se ha podido abrir el pago. Revisa la conexión y que tengas una cuenta de Google en este aparato, y vuelve a intentarlo.",
-                "The payment couldn’t be opened. Check your connection and that this device has a Google account, then try again.");
-        EN.put("Google Play no ha podido abrir el pago. Vuelve a intentarlo en un momento.",
-                "Google Play couldn’t open the payment. Try again in a moment.");
+        EN.put("No se ha podido conectar con Google Play. Revisa la conexión y vuelve a intentarlo.",
+                "Couldn’t connect to Google Play. Check your connection and try again.");
+        EN.put("Google Play no puede cobrar en este aparato. Abre Play Store, mira que tengas una cuenta puesta, un método de pago y la tienda al día, y vuelve a intentarlo.",
+                "Google Play can’t take payments on this device. Open the Play Store, check that you’re signed in, have a payment method and the store is up to date, then try again.");
+        EN.put("Google Play no ofrece Premium ahora mismo para tu cuenta o tu país. Vuelve a intentarlo más tarde.",
+                "Google Play isn’t offering Premium for your account or country right now. Try again later.");
+        EN.put("Mirado ahora mismo: el pago sigue sin confirmar.",
+                "Checked just now: the payment still isn’t confirmed.");
+        EN.put("Google Play dice que Premium ya está comprado, pero todavía no lo confirma. Espera un minuto y pulsa «Ya lo he comprado».",
+                "Google Play says Premium has already been bought but hasn’t confirmed it yet. Wait a minute and press “I already bought it”.");
+        EN.put("No hay ninguna compra de Premium en la cuenta de Google Play de este aparato. Si lo compraste con otra cuenta, ponla en Play Store y vuelve a intentarlo.",
+                "There’s no Premium purchase in this device’s Google Play account. If you bought it with another account, switch to it in the Play Store and try again.");
+        EN.put("Amazon no ha contestado. Revisa la conexión y que este aparato tenga tu cuenta de Amazon, y vuelve a intentarlo.",
+                "Amazon didn’t answer. Check your connection and that this device is signed in to your Amazon account, then try again.");
+        EN.put("Amazon no ofrece Premium ahora mismo para tu cuenta o tu país. Vuelve a intentarlo más tarde.",
+                "Amazon isn’t offering Premium for your account or country right now. Try again later.");
+        EN.put("Amazon dice que Premium ya está comprado, pero todavía no lo confirma. Espera un minuto y pulsa «Ya lo he comprado».",
+                "Amazon says Premium has already been bought but hasn’t confirmed it yet. Wait a minute and press “I already bought it”.");
+        EN.put("Amazon todavía no tiene aprobada la compra. Si un adulto la aprueba, Premium se activará al volver a abrir la app.",
+                "Amazon hasn’t got the purchase approved yet. If an adult approves it, Premium will turn on when you open the app again.");
+        EN.put("No hay ninguna compra de Premium en la cuenta de Amazon de este aparato. Si lo compraste con otra cuenta, ponla en los ajustes del aparato y vuelve a intentarlo.",
+                "There’s no Premium purchase in this device’s Amazon account. If you bought it with another account, switch to it in the device settings and try again.");
         EN.put("Amazon no ha podido abrir el pago. Revisa la conexión y que este aparato tenga tu cuenta de Amazon, y vuelve a intentarlo.",
                 "Amazon couldn’t open the payment. Check your connection and that this device is signed in to your Amazon account, then try again.");
         EN.put("No se ha podido completar la compra y no se ha activado Premium. Vuelve a intentarlo en un momento.",
