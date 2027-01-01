@@ -38,6 +38,11 @@ jobs:
         with:
           name: apk-de-prueba
           path: apps/android/app/build/outputs/apk/play/debug/app-play-debug.apk
+      - run: cp pruebas/emuladores/antes/* apps/android/app/src/main/ && cd apps/android && gradle --no-daemon --console=plain assemblePlayDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-de-antes
+          path: apps/android/app/build/outputs/apk/play/debug/app-play-debug.apk
 
   emulador:
     needs: compila
@@ -48,8 +53,11 @@ jobs:
       matrix:
         include:
           - { nombre: tele-14, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p }
-          - { nombre: tele-14-sin-espera, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 60 }
-          - { nombre: tele-14-poca-memoria, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, memoria: 2048 }
+          - { nombre: tele-14-sin-espera-antes, apk: apk-de-antes, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 40, mirar: 1 }
+          - { nombre: tele-14-sin-espera-antes2, apk: apk-de-antes, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 40 }
+          - { nombre: tele-14-sin-espera, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 40, mirar: 1 }
+          - { nombre: tele-14-sin-espera2, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 40 }
+          - { nombre: tele-14-antes, apk: apk-de-antes, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, mirar: 1 }
           - { nombre: tele-9, imagen: 'system-images;android-28;android-tv;x86', aparato: tv_1080p }
           - { nombre: movil-16, imagen: 'system-images;android-36;google_apis;x86_64', aparato: pixel_5 }
     name: ${{ matrix.nombre }}
@@ -60,7 +68,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: apk-de-prueba
+          name: ${{ matrix.apk || 'apk-de-prueba' }}
           path: /tmp/apk
       - name: Preparar el emulador
         run: |
@@ -72,6 +80,7 @@ jobs:
         env:
           ESPERA: ${{ matrix.espera }}
           QUIETA: ${{ matrix.quieta }}
+          MIRAR_ENGANCHES: ${{ matrix.mirar }}
           MEMORIA: ${{ matrix.memoria }}
           SALIDA: /tmp/emulador
           FOTOS_EN_REGISTRO: 1

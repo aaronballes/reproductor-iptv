@@ -170,8 +170,7 @@ public class MainActivity extends Activity {
         // Si se vuelve desde la lista de apps recientes, la notificación ya se atendió en su día.
         if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) abrirAviso(getIntent());
         web.requestFocus();
-        if (saved != null) web.restoreState(saved);
-        else web.loadUrl("https://" + HOST + "/index.html");
+        if (saved == null || web.restoreState(saved) == null) web.loadUrl("https://" + HOST + "/index.html");
     }
 
     /**
@@ -195,7 +194,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        // Con la página caída no hay nada que guardar: se empieza por el inicio.
+        if (!paginaCaida) web.saveState(out);
     }
 
     /** Lo que la página puede pedir a la app. */

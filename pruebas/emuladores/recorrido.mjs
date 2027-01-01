@@ -137,7 +137,28 @@ async function abrir() {
 /** La app sigue delante y es la misma que se abrió: no se ha cerrado y vuelto a abrir. */
 const viva = (cuando) => check(`${cuando}: la app sigue abierta y delante`, enApp() && pid() === miPid, `delante ${delante()}, proceso ${pid()} (era ${miPid})`);
 
+/**
+ * Con qué proveedores de datos de otras apps está enganchada la app. Si una de ellas se cierra (los
+ * servicios de Google, al actualizarse solos), Android cierra también a las enganchadas.
+ */
+const enganches = () => {
+  const lineas = sh(`dumpsys activity providers | grep -E '^  \\* ContentProviderRecord|-> [0-9]+:${APP}/'`).split('\n');
+  const r = [];
+  let de = '';
+  for (const l of lineas) {
+    if (l.includes('ContentProviderRecord')) de = (l.match(/u0 (\S+?)\}?$/) || [])[1] || l;
+    else if (/ s[1-9]/.test(l) && !/com\.android\.providers\.(settings|media)/.test(de)) r.push(`${de} ${l.trim().replace(/^.*?-> \d+:/, '')}`);
+  }
+  return r;
+};
+
 await abrir();
+if (process.env.MIRAR_ENGANCHES) {
+  for (let i = 0; i < 40; i++) {
+    log('enganches', JSON.stringify(enganches()), pid() === miPid ? '' : 'LA APP YA NO ESTÁ');
+    await zz(300);
+  }
+}
 check('se abre y pide la lista', await P.hasta("!!document.querySelector('.bienvenida-boton')", 30000));
 foto('bienvenida');
 await zz(Number(process.env.QUIETA || 0) * 1000);
@@ -224,6 +245,20 @@ if (esTele) {
   await tecla('DPAD_CENTER');
   check('y el mando responde', await P.hasta(enLista, 6000), await foco());
   foto('reabierta-lista');
+}
+
+// Los servicios de Google se actualizan solos y se reinician cuando quieren, también al poco de abrir la app.
+if (process.env.ROOT === '1') {
+  for (const s of [1, 2, 4]) {
+    sh(`am force-stop ${APP}`);
+    await abrir();
+    await zz(s * 1000);
+    log('enganches', JSON.stringify(enganches()));
+    sh('kill -9 $(pidof com.google.android.gms.persistent com.google.android.gms)');
+    await zz(3000);
+    viva(`se reinician los servicios de Google a los ${s} s de abrir`);
+  }
+  if (pid() !== miPid) await abrir();
 }
 
 // Con poca memoria, Android puede cerrar la página de dentro de la app (es un proceso aparte). La app

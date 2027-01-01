@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -34,6 +35,19 @@
         android:label="@string/app_name"
         android:theme="@style/Tema"
         android:usesCleartextTraffic="true">
+
+        <!-- Sin los emojis de Google: una librería (appcompat) los pide al abrir la app a los servicios de
+             Google y se queda enganchada a ellos; si justo entonces se actualizan, Android cierra
+             también la app. Los emojis salen igual, con los del aparato. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
 
         <!-- Chromecast: opciones para enviar el vídeo a otra tele desde el móvil. -->
         <meta-data

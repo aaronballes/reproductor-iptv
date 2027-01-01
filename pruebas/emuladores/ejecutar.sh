@@ -18,6 +18,7 @@ trap 'kill "${pids[@]}" 2>/dev/null' EXIT
 timeout 180 "$ADB" wait-for-device || { "$ADB" devices; tail "$SALIDA/emulador.log"; exit 1; }
 for _ in $(seq 100); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 "$ADB" root >/dev/null; sleep 3; "$ADB" wait-for-device
+[ "$("$ADB" shell id -u | tr -d '\r')" = 0 ] && export ROOT=1
 "$ADB" logcat -G 16M
 "$ADB" logcat -b all -v threadtime >"$SALIDA/logcat.txt" 2>/dev/null & pids+=($!)
 "$ADB" shell settings put secure immersive_mode_confirmations confirmed
