@@ -4,6 +4,11 @@
 # - En main: versión nueva en .../releases/latest/download/reproductor-iptv.apk
 # - En una propuesta de cambios (PR): versión de prueba en .../releases/download/app-prueba/reproductor-iptv.apk
 #   y la de Google Play, para probarla en un móvil sin la tienda, en .../app-prueba/teleteca-play-prueba.apk
+#
+# El número de versión de las tres apps es el de la compilación (github.run_number). NO cambies el nombre de este
+# archivo ni pases las compilaciones a otro: la cuenta empezaría otra vez en 1, Google Play y Amazon rechazarían
+# las versiones nuevas y los Fire TV dejarían de actualizarse. «Re-run» repite la compilación con el MISMO
+# número: sirve si ha fallado, pero si esa versión ya está subida a Google Play hace falta «Run workflow».
 name: App Fire TV (APK)
 
 on:
@@ -25,6 +30,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Comprobar que el número de versión no va hacia atrás
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ultima=$(gh release view --json tagName --jq .tagName 2>/dev/null | sed -n 's/^app-v//p' || true)
+          if [ "${{ github.run_attempt }}" = 1 ] && [ "${{ github.run_number }}" -le "${ultima:-0}" ]; then
+            echo "::error title=Número de versión repetido::Esta compilación es la ${{ github.run_number }} y ya se publicó la $ultima. Mira el principio de .github/workflows/apk.yml."
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,22 +60,27 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      # Clave para subir a Google Play, si está en los secretos del repositorio (docs/google-play.md).
+      # Clave para subir a Google Play, si está en los secretos del repositorio (docs/google-play.md). Se
+      # comprueba antes de compilar. En las propuestas de cambios no se usa.
       - name: Preparar la clave de Google Play
+        id: clave
         if: github.event_name != 'pull_request'
         env:
-          CLAVE: ${{ secrets.PLAY_JKS_BASE64 }}
+          PLAY_JKS_BASE64: ${{ secrets.PLAY_JKS_BASE64 }}
+          PLAY_JKS_CLAVE: ${{ secrets.PLAY_JKS_CLAVE }}
+          PLAY_JKS_ALIAS: ${{ secrets.PLAY_JKS_ALIAS }}
         run: |
-          if [ -n "$CLAVE" ]; then
-            echo "$CLAVE" | base64 -d > "$RUNNER_TEMP/play.jks"
+          huella=$(bash apps/android/clave-play.sh "$RUNNER_TEMP/play.jks")
+          if [ -n "$huella" ]; then
             echo "PLAY_JKS=$RUNNER_TEMP/play.jks" >> "$GITHUB_ENV"
+            echo "huella=$huella" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compilar los APK y el paquete de Google Play
         working-directory: apps/android
         env:
-          PLAY_JKS_CLAVE: ${{ secrets.PLAY_JKS_CLAVE }}
-          PLAY_JKS_ALIAS: ${{ secrets.PLAY_JKS_ALIAS }}
+          PLAY_JKS_CLAVE: ${{ steps.clave.outputs.huella && secrets.PLAY_JKS_CLAVE || '' }}
+          PLAY_JKS_ALIAS: ${{ secrets.PLAY_JKS_ALIAS || 'play' }}
         run: |
           if ! gradle --no-daemon --console=plain assembleDescargaRelease bundlePlayRelease assemblePlayDebug assembleAmazonRelease assembleAmazonDebug > build.log 2>&1; then
             cat build.log
@@ -72,11 +93,23 @@ jobs:
           cp app/build/outputs/apk/amazon/release/app-amazon-release.apk ../../teleteca-amazon.apk
           # Solo para probar la compra sin pagar (docs/amazon.md). No vale para la tienda.
           cp app/build/outputs/apk/amazon/debug/app-amazon-debug.apk ../../teleteca-amazon-compras.apk
-          cp app/build/outputs/bundle/playRelease/app-play-release.aab ../../reproductor-iptv-play.aab
+          # El nombre dice la versión y si se puede subir.
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab \
+            "../../teleteca-google-play-1.${{ github.run_number }}${{ !steps.clave.outputs.huella && '-SIN-FIRMAR' || '' }}.aab"
           cp app/build/outputs/apk/play/debug/app-play-debug.apk ../../reproductor-iptv-play-prueba.apk
 
       - name: Comprobar las tres versiones
         run: bash apps/android/comprobar.sh reproductor-iptv.apk reproductor-iptv-play-prueba.apk teleteca-amazon.apk
+
+      - name: Comprobar el paquete de Google Play
+        env:
+          BUNDLETOOL: 1.18.3
+          SUMA: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+        run: |
+          jar="$RUNNER_TEMP/bundletool.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://github.com/google/bundletool/releases/download/$BUNDLETOOL/bundletool-all-$BUNDLETOOL.jar"
+          echo "$SUMA  $jar" | sha256sum -c -
+          bash apps/android/comprobar-aab.sh teleteca-google-play-*.aab "$jar" "${{ github.run_number }}" "${{ steps.clave.outputs.huella }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -85,16 +118,25 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: reproductor-iptv-google-play
-          path: |
-            reproductor-iptv-play.aab
-            reproductor-iptv-play-prueba.apk
+          name: google-play-${{ steps.clave.outputs.huella && 'firmado' || 'SIN-FIRMAR' }}-1.${{ github.run_number }}
+          path: teleteca-google-play-*.aab
+
+      # Para probarla en un móvil sin la tienda. No se sube a Google Play.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reproductor-iptv-play-prueba
+          path: reproductor-iptv-play-prueba.apk
 
       - name: Publicar la versión nueva
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Al repetir una compilación («Re-run») la versión ya puede estar publicada: se deja como está.
+          if gh release view "app-v${{ github.run_number }}" >/dev/null 2>&1; then
+            echo "La versión 1.${{ github.run_number }} ya estaba publicada. No se cambia."
+            exit 0
+          fi
           gh release create "app-v${{ github.run_number }}" reproductor-iptv.apk teleteca-amazon.apk \
             --target "${{ github.sha }}" --latest \
             --title "App Fire TV 1.${{ github.run_number }}" \
