@@ -62,13 +62,21 @@ export function normalizeName(name: string): string {
 }
 
 /**
+ * Copia suelta de un texto. Un trozo de otro texto lo mantiene entero en memoria: sin esto, guardar
+ * los títulos sería guardar la guía completa.
+ */
+const suelto = (s: string): string => (s.length > 12 ? JSON.parse(JSON.stringify(s)) : s);
+
+/**
  * Lee un XMLTV por trozos para no cargar en memoria guías de cientos de megas. De los canales que
- * guardan lo ya emitido (pasado) se conservan también los programas de esos días.
+ * guardan lo ya emitido (pasado) se conservan también los programas de esos días. Con «mios», solo se
+ * guarda lo de esos canales: muchas guías traen miles que no están en la lista.
  */
 export async function parseXmltv(
   chunks: AsyncIterable<string>,
   pasado: { dias: number; canales: { epgId?: string; name: string }[] } = { dias: 0, canales: [] },
   now = Date.now(),
+  mios?: { epgId?: string; name: string }[],
 ) {
   const byId = new Map<string, Programme[]>();
   const byName = new Map<string, string>();
@@ -80,27 +88,40 @@ export async function parseXmltv(
     if (ch.epgId) conPasado.add(ch.epgId.toLowerCase());
     nombres.add(normalizeName(ch.name));
   }
+  const misIds = new Set<string>();
+  const misNombres = new Set<string>();
+  for (const ch of mios ?? []) {
+    if (ch.epgId) misIds.add(ch.epgId.toLowerCase());
+    misNombres.add(normalizeName(ch.name));
+  }
+  /** Canales de la guía ya vistos que no son de la lista. De los que aún no han salido no se sabe. */
+  const ajenos = new Set<string>();
   const to = now + KEEP_AFTER;
   let buf = '';
 
   const consume = (part: string) => {
     for (const m of part.matchAll(/<channel\b([^>]*)>([\s\S]*?)<\/channel>/g)) {
-      const id = attr(m[1], 'id').toLowerCase();
+      const id = suelto(attr(m[1], 'id').toLowerCase());
       if (!id) continue;
+      let mio = misIds.has(id);
       for (const d of m[2].matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/g)) {
         const key = normalizeName(text(d[1]));
         if (key && !byName.has(key)) byName.set(key, id);
         if (key && nombres.has(key)) conPasado.add(id);
+        if (key && misNombres.has(key)) mio = true;
       }
+      if (mio) misIds.add(id);
+      else if (mios) ajenos.add(id);
     }
     for (const m of part.matchAll(/<programme\b([^>]*)>([\s\S]*?)<\/programme>/g)) {
+      const id = attr(m[1], 'channel').toLowerCase();
+      if (ajenos.has(id) && !misIds.has(id)) continue;
       const start = parseXmltvTime(attr(m[1], 'start'));
       const stop = parseXmltvTime(attr(m[1], 'stop'));
-      const id = attr(m[1], 'channel').toLowerCase();
       if (!id || !(stop > (conPasado.has(id) ? fromPasado : from)) || !(start < to) || !(stop > start)) continue;
       const list = byId.get(id) ?? [];
-      list.push({ start, stop, title: child(m[2], 'title') || 'Sin título', desc: child(m[2], 'desc') });
-      byId.set(id, list);
+      list.push({ start, stop, title: suelto(child(m[2], 'title')) || 'Sin título', desc: suelto(child(m[2], 'desc')) });
+      if (list.length === 1) byId.set(suelto(id), list);
     }
   };
 
@@ -118,6 +139,8 @@ export async function parseXmltv(
   }
   consume(buf);
 
+  // Los que venían antes que su canal (o sin él) y han resultado no ser de la lista.
+  if (mios) byId.forEach((_l, id) => misIds.has(id) || byId.delete(id));
   for (const list of byId.values()) list.sort((a, b) => a.start - b.start);
   return { byId, byName };
 }
