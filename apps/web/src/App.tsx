@@ -479,7 +479,7 @@ export function App() {
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section, inicio: what }));
     setScreen('main');
   };
-  /** «Verlo en el móvil»: la tele ya ha parado y se sigue aquí. */
+  /** «Verlo aquí»: la tele ya ha parado y se sigue aquí. */
   const verAqui = (m: Media) => {
     setPedido((p) => ({ n: (p ? p.n : 0) + 1, section: seccionDe(m), inicio: { ...inicioDeMedia(m), denuevo: true } }));
     setScreen('main');
@@ -1643,6 +1643,17 @@ function Main({
     if (tv || mini) return;
     const onKey = (e: KeyboardEvent) => {
       if (channelKey(e)) return;
+      if (nativo && isBack(e) && !document.querySelector('dialog[open]')) {
+        // App en el móvil: el «atrás» de Android (nativo.ts) hace lo mismo que con el mando.
+        e.preventDefault();
+        if (upNext) setUpNext(null);
+        else if (open) setOpen(null);
+        else if (section !== 'live' && category !== PICK) {
+          setQ('');
+          setCategory(PICK);
+        } else onHome();
+        return;
+      }
       const step = channelStep(e);
       const atras = esCanalAnterior(e) || e.key === 'Backspace';
       if ((!step && !atras) || isTextInput(e.target) || document.querySelector('dialog[open]')) return;
@@ -1659,7 +1670,7 @@ function Main({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [tv, mini, channelKey, zap, section, current, anterior, irAnterior]);
+  }, [tv, mini, channelKey, zap, section, current, anterior, irAnterior, category, open, upNext, onHome]);
 
   useEffect(() => {
     if (!tv || mini) return;
