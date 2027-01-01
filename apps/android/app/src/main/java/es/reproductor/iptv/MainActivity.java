@@ -140,7 +140,10 @@ public class MainActivity extends Activity {
                 if (SystemClock.elapsedRealtime() - creada < 10_000) return false;
                 paginaCaida = true;
                 // Con un canal a pantalla completa se espera a volver, para no cortarlo.
-                if (delante) recreate();
+                // Se deja acabar antes a la página caída: en Android 9, la nueva salía en negro si no.
+                view.postDelayed(() -> {
+                    if (delante && !isFinishing()) recreate();
+                }, 1000);
                 return true;
             }
         });
