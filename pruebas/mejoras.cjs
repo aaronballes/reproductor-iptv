@@ -313,6 +313,16 @@ const si = (promesa) => promesa.then(() => true, () => false);
     return n;
   });
   check('tele: con cientos de canales, una flecha no mide la lista entera', miradas < 220 && (await enfocado(mill)) === 'live 251');
+  const vista = await mill.evaluate(() => {
+    const a = document.activeElement;
+    const ayuda = document.querySelector('aside .hint');
+    const r = document.createRange();
+    r.selectNodeContents(ayuda);
+    const lista = [...document.querySelectorAll('aside .channels, aside .more')].pop().getBoundingClientRect();
+    return { numero: getComputedStyle(a.querySelector('.num')).color === getComputedStyle(a).color, hueco: r.getBoundingClientRect().top - lista.bottom };
+  });
+  check('tele: el número del canal enfocado se lee como su nombre, y la ayuda de abajo no va pegada a la lista', vista.numero && vista.hueco >= 6);
+  if (!vista.numero || vista.hueco < 6) console.log('  vista:', JSON.stringify(vista));
   await mill.context().close();
 
   // Todo botón enfocado tiene que distinguirse de los demás, también los naranjas.

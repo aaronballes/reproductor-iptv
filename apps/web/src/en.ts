@@ -28,8 +28,8 @@ export const EN: Record<string, string> = {
     'Saved on this device for all profiles. Audio and subtitles are used when the movie or episode includes them.',
   'Cerrar': 'Close',
   'Privacidad': 'Privacy',
-  'El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.':
-    'Your provider details, profiles, favorites and watch history are stored only on this device. The app has no ads or analytics and never sends that data to its author: it connects directly to the provider you add.',
+  'El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas propias y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.':
+    'Your provider details, profiles, favorites and watch history are stored only on this device. The app has no ads and no analytics of its own, and never sends that data to its author: it connects directly to the provider you add.',
   'Política completa: {url}': 'Full policy: {url}',
   'Prueba del mando: pulsa una flecha o mueve el puntero.': 'Remote test: press an arrow or move the pointer.',
   'Prueba del mando: llega la tecla «{k}» ({n}). Esta tele manda las flechas a la app.':
@@ -100,7 +100,7 @@ export const EN: Record<string, string> = {
   'Ver «{que}» en la tele': 'Watch “{que}” on TV',
   'Elegir aquí y que lo ponga la tele': 'Choose here and play it on the TV',
   'Abre Teleteca IPTV en tu Fire TV o Android TV': 'Open Teleteca IPTV on your Fire TV or Android TV',
-  'Tiene que estar en la misma wifi que este móvil. La tele aparecerá aquí sola.': 'It must be on the same Wi-Fi as this phone. The TV will show up here by itself.',
+  'Tiene que estar en la misma wifi que este aparato. La tele aparecerá aquí sola.': 'It must be on the same Wi-Fi as this device. The TV will show up here by itself.',
   'Si tu tele no tiene la app, abre su navegador y escribe:': 'If your TV doesn’t have the app, open its browser and type:',
   '📺 Lo que toques se verá en «{tele}»': '📺 Whatever you tap plays on “{tele}”',
   'Falta el permiso de «{tele}»': 'Waiting for permission from “{tele}”',
@@ -116,7 +116,7 @@ export const EN: Record<string, string> = {
   'Toca lo que quieras ver': 'Tap what you want to watch',
   'Dejar de mandar a la tele': 'Disconnect from the TV',
   'Volver a la lista': 'Back to the list',
-  'Verlo en el móvil': 'Watch on this phone',
+  'Verlo aquí': 'Watch here',
   'La tele ya no contesta. Mira que siga encendida y con la app abierta.': 'The TV isn’t answering. Check that it’s on and the app is open.',
   'La tele no consigue abrirlo. Prueba con otro canal o vídeo.': 'The TV can’t open it. Try another channel or video.',
   'La tele no lo ha puesto todavía. Vuelve a tocarlo o elige otra cosa.': 'The TV hasn’t started it yet. Tap it again or choose something else.',

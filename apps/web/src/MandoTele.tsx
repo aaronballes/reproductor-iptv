@@ -146,7 +146,7 @@ export function MandoTele({
         )}
         {media && (
           <button className="ghost mando-aqui" onClick={onAqui}>
-            {t('Verlo en el móvil')}
+            {t('Verlo aquí')}
           </button>
         )}
         <button className="ghost mando-parar" onClick={onParar}>
