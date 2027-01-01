@@ -4,7 +4,6 @@ name: Emuladores de Android
 
 on:
   workflow_dispatch:
-  pull_request: # TEMPORAL
 
 permissions:
   contents: read
@@ -75,8 +74,6 @@ jobs:
           SALIDA: /tmp/emulador
           FOTOS_EN_REGISTRO: 1
         run: bash pruebas/emuladores/ejecutar.sh /tmp/apk/app-play-debug.apk "${{ matrix.imagen }}" ${{ matrix.aparato }}
-      - if: always() # TEMPORAL
-        run: P=$(adb shell pidof es.teleteca.app | tr -d '\r'); grep -a -n -iE "renderer|render process|onRenderProcessGone|chromium|cr_|MainActivity|WebView" /tmp/emulador/logcat.txt | grep -avE 'am_proc|AppOps|libEGL|Accessing' | tail -150 | cut -c1-260
       - uses: actions/upload-artifact@v4
         if: always()
         with:
