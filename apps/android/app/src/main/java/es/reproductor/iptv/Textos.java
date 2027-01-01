@@ -75,10 +75,25 @@ final class Textos {
                 "Your provider account is already in use on another device.\n");
         EN.put("Cierra la app en el otro aparato o espera a que terminen.",
                 "Close the app on the other device or wait until they finish.");
-        EN.put(" Luego vuelve a intentarlo.", " Then try again.");
         EN.put("Probando otra forma de conectar con el canal…", "Trying another way to connect to the channel…");
-        EN.put("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.",
-                "This video couldn’t be opened.\nGo back and try again later.");
+        EN.put("No se ha podido abrir este vídeo.", "This video couldn’t be opened.");
+        EN.put("Toca la pantalla y pulsa ▶ para volver a intentarlo.", "Tap the screen and press ▶ to try again.");
+        EN.put("Pulsa OK para volver a intentarlo o vuelve con Atrás.", "Press OK to try again or Back to exit.");
+        EN.put("Esperando a que tu proveedor deje libre la conexión…", "Waiting for your provider to free up the connection…");
+        EN.put("Este aparato no tiene conexión. Revisa la wifi o el cable.", "This device is offline. Check the Wi-Fi or the cable.");
+        EN.put("\nSeguirá sola cuando vuelva la conexión.", "\nIt will resume when the connection is back.");
+        EN.put("Tu proveedor no deja abrirlo: puede que no entre en tu suscripción, que haya caducado o que la cuenta se esté usando en otro aparato.",
+                "Your provider won’t open it: it may not be in your subscription, the subscription may have expired, or the account may be in use on another device.");
+        EN.put("Tu proveedor no está dando este canal ahora mismo.", "Your provider isn’t offering this channel right now.");
+        EN.put("En pausa. Pulsa OK para seguir viéndolo.", "Paused. Press OK to keep watching.");
+        EN.put("Este vídeo ya no está en tu proveedor.", "Your provider no longer has this video.");
+        EN.put("Este aparato no puede con el formato de este vídeo.", "This device can’t play this video’s format.");
+        EN.put("Este aparato no puede mostrar la imagen de este vídeo: viene en un formato que no admite.\n",
+                "This device can’t show the picture of this video: it uses an unsupported format.\n");
+        EN.put("Prueba en otro aparato o elige otra versión.", "Try another device or choose another version.");
+        EN.put("Sin sonido", "No sound");
+        EN.put("Este aparato no admite el formato de sonido de este vídeo (suele ser Dolby).",
+                "This device doesn’t support this video’s audio format (usually Dolby).");
         EN.put("Toca la pantalla para probar otro canal o vuelve atrás.", "Tap the screen to try another channel or go back.");
         EN.put("Prueba otro canal con ▲▼ o vuelve con Atrás.", "Try another channel with ▲▼ or press Back.");
         EN.put("No se puede ver este canal ahora mismo.", "This channel can’t be watched right now.");

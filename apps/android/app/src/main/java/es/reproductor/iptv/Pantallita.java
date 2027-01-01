@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -29,9 +30,6 @@ import org.json.JSONObject;
  */
 @OptIn(markerClass = UnstableApi.class)
 final class Pantallita {
-    private static final int MAX_REINTENTOS = 6;
-    private static final int MAX_LENTOS = 10;
-    private static final long ESPERA_LENTA = 20000L;
     /** Lo que se espera a que la página recoja el canal al volver de pantalla completa. */
     private static final long ESPERA_VUELTA = 5000L;
 
@@ -65,10 +63,10 @@ final class Pantallita {
     private String voz = "es";
     private String subtitulos = "";
     private boolean aLaVista;
-    private boolean usandoAlt;
-    private boolean visto;
-    private int reintentos;
-    private int lentos;
+    private final Reconexion reconexion = new Reconexion();
+    /** El aparato se ha quedado sin red: se vuelve a conectar en cuanto vuelva. */
+    private boolean esperandoRed;
+    private final Runnable vigilar = this::vigilar;
 
     Pantallita(Activity pantalla, FrameLayout raiz) {
         this.pantalla = pantalla;
@@ -81,6 +79,7 @@ final class Pantallita {
         view = new PlayerView(pantalla);
         view.setUseController(false);
         view.setKeepScreenOn(true);
+        view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         caja.addView(view, new FrameLayout.LayoutParams(-1, -1));
         aviso = new TextView(pantalla);
         aviso.setTextColor(Color.WHITE);
@@ -163,12 +162,15 @@ final class Pantallita {
     void alOcultarse() {
         aLaVista = false;
         soltar();
+        // Y el que volvía de pantalla completa, si la página aún no lo había recogido: seguía sonando.
+        soltarVuelta();
         pintar();
     }
 
     void cerrar() {
         item = null;
         soltar();
+        soltarVuelta();
     }
 
     // ---------- De una pantalla a otra ----------
@@ -180,7 +182,7 @@ final class Pantallita {
     Traspaso ceder(String url) {
         Traspaso t = null;
         if (player != null && item != null && item.url.equals(url)) {
-            t = new Traspaso(player, url, usandoAlt);
+            t = new Traspaso(player, url, reconexion.usandoAlt());
             desenganchar();
         } else {
             soltar();
@@ -209,10 +211,9 @@ final class Pantallita {
     private void abrir() {
         handler.removeCallbacks(reintentar);
         aviso.setVisibility(View.GONE);
-        reintentos = 0;
-        lentos = 0;
-        visto = false;
-        usandoAlt = false;
+        reconexion.abrir();
+        esperandoRed = false;
+        view.setKeepScreenOn(true);
         boolean abierto = false;
         if (vuelta != null) {
             handler.removeCallbacks(olvidarVuelta);
@@ -222,7 +223,7 @@ final class Pantallita {
             player = t.player;
             abierto = t.url.equals(item.url) && player.getPlaybackState() != Player.STATE_IDLE
                     && player.getPlaybackState() != Player.STATE_ENDED;
-            if (abierto) usandoAlt = t.usandoAlt;
+            if (abierto) reconexion.seguir(t.usandoAlt, player.getPlaybackState() == Player.STATE_READY, SystemClock.elapsedRealtime());
             player.addListener(oyente);
         } else if (player == null) {
             player = PlayerActivity.crear(pantalla);
@@ -231,17 +232,18 @@ final class Pantallita {
         PlayerActivity.ponerPistas(player, voz, subtitulos);
         view.setPlayer(player);
         pintar();
-        if (abierto) {
-            visto = player.getPlaybackState() == Player.STATE_READY;
-        } else {
+        if (!abierto) {
             player.setMediaItem(PlayerActivity.mediaItem(item, false));
             player.prepare();
         }
         player.setPlayWhenReady(true);
+        handler.removeCallbacks(vigilar);
+        handler.postDelayed(vigilar, 1000);
     }
 
     private void desenganchar() {
         handler.removeCallbacks(reintentar);
+        handler.removeCallbacks(vigilar);
         aviso.setVisibility(View.GONE);
         player.removeListener(oyente);
         view.setPlayer(null);
@@ -256,19 +258,31 @@ final class Pantallita {
     }
 
     private void reintentar() {
-        if (player == null) return;
+        // Si otra app se ha quedado con el sonido, no se le quita.
+        if (player == null || !player.getPlayWhenReady()) return;
+        esperandoRed = false;
+        reconexion.vigilarDeNuevo();
         player.seekToDefaultPosition();
         player.prepare();
-        player.setPlayWhenReady(true);
+    }
+
+    /** Cada segundo: si el canal se ha quedado parado sin dar error, o ha vuelto la red, se reconecta. */
+    private void vigilar() {
+        handler.postDelayed(vigilar, 1000);
+        if (player == null) return;
+        if (esperandoRed) {
+            if (PlayerActivity.hayRed(pantalla)) reintentar();
+        } else if (reconexion.atascado(PlayerActivity.debeAvanzar(player), player.getCurrentPosition(), SystemClock.elapsedRealtime())) {
+            player.stop();
+            reconectar(null);
+        }
     }
 
     private final class Oyente implements Player.Listener {
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY) {
-                reintentos = 0;
-                lentos = 0;
-                visto = true;
+                reconexion.viendose(SystemClock.elapsedRealtime());
                 aviso.setVisibility(View.GONE);
             } else if (state == Player.STATE_ENDED) {
                 reconectar(null);
@@ -286,22 +300,33 @@ final class Pantallita {
     private void reconectar(PlaybackException error) {
         if (player == null || item == null) return;
         handler.removeCallbacks(reintentar);
-        boolean ocupada = PlayerActivity.cuentaOcupada(error);
-        if (!ocupada) reintentos++;
-        if (!visto && !usandoAlt && reintentos == 3 && !item.alt.isEmpty()) {
-            usandoAlt = true;
-            player.setMediaItem(PlayerActivity.mediaItem(item, true));
-            player.prepare();
+        if (!player.getPlayWhenReady()) {
+            avisar(Textos.t("En pausa. Pulsa OK para seguir viéndolo."));
             return;
         }
-        if (ocupada || reintentos > MAX_REINTENTOS) {
-            avisar((ocupada ? Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n").trim()
-                    : Textos.t("No se puede ver este canal ahora mismo.")) + "\n" + Textos.t("Prueba con otro de la lista."));
-            if (lentos++ < MAX_LENTOS) handler.postDelayed(reintentar, ESPERA_LENTA);
+        if (!PlayerActivity.hayRed(pantalla)) {
+            esperandoRed = true;
+            avisar(PlayerActivity.porQue(pantalla, error, true));
             return;
         }
-        if (visto) avisar(Textos.t("Se ha cortado la señal. Volviendo a conectar…"));
-        handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
+        boolean yaVisto = reconexion.visto();
+        switch (reconexion.fallo(PlayerActivity.cuentaOcupada(error), true, !item.alt.isEmpty(), SystemClock.elapsedRealtime())) {
+            case OTRA_FORMA:
+                player.setMediaItem(PlayerActivity.mediaItem(item, true));
+                player.prepare();
+                return;
+            case PRONTO:
+                if (yaVisto) avisar(Textos.t("Se ha cortado la señal. Volviendo a conectar…"));
+                handler.postDelayed(reintentar, reconexion.espera());
+                return;
+            case TARDE:
+                handler.postDelayed(reintentar, reconexion.espera());
+                break;
+            default:
+                // Ya no se insiste: que la tele pueda apagar la pantalla.
+                view.setKeepScreenOn(false);
+        }
+        avisar(PlayerActivity.porQue(pantalla, error, true) + "\n" + Textos.t("Prueba con otro de la lista."));
     }
 
     private void avisar(String texto) {

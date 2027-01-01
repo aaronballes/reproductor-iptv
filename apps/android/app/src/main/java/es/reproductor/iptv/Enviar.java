@@ -50,6 +50,8 @@ final class Enviar {
     private final CastContext cast;
     private final Oyente oyente;
     private Video pendiente;
+    /** Por dónde iba la tele al terminar el envío (ms), o -1. */
+    private long ultima = -1;
 
     private final CastStateListener estado = new CastStateListener() {
         @Override
@@ -62,7 +64,7 @@ final class Enviar {
         @Override public void onSessionStarting(@NonNull CastSession s) {}
         @Override public void onSessionStarted(@NonNull CastSession s, @NonNull String id) { empezar(s); }
         @Override public void onSessionStartFailed(@NonNull CastSession s, int error) { pendiente = null; avisar(); }
-        @Override public void onSessionEnding(@NonNull CastSession s) {}
+        @Override public void onSessionEnding(@NonNull CastSession s) { ultima = posicion(s); }
         @Override public void onSessionEnded(@NonNull CastSession s, int error) { avisar(); }
         @Override public void onSessionResuming(@NonNull CastSession s, @NonNull String id) {}
         @Override public void onSessionResumed(@NonNull CastSession s, boolean suspended) { avisar(); }
@@ -108,9 +110,20 @@ final class Enviar {
 
     /** Por dónde va la tele (ms), para seguir aquí al dejar de enviar. -1 si no se sabe. */
     long posicion() {
-        CastSession s = cast.getSessionManager().getCurrentCastSession();
+        return posicion(cast.getSessionManager().getCurrentCastSession());
+    }
+
+    private static long posicion(CastSession s) {
         RemoteMediaClient c = s == null ? null : s.getRemoteMediaClient();
-        return c == null ? -1 : c.getApproximateStreamPosition();
+        // Sin nada puesto en la tele, el cliente dice 0: no es por donde iba el vídeo.
+        return c == null || c.getMediaInfo() == null ? -1 : c.getApproximateStreamPosition();
+    }
+
+    /** Por dónde iba la tele al acabar el envío, aunque no se haya dejado desde aquí. -1 si no se sabe. */
+    long ultimaPosicion() {
+        long p = ultima;
+        ultima = -1;
+        return p;
     }
 
     /** Pone el vídeo en la tele: si no hay ninguna conectada, deja elegir a cuál. */

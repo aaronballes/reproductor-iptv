@@ -458,6 +458,12 @@ export const EN: Record<string, string> = {
     'Your provider account is already in use on another device. Close the app on the other device, or wait until they finish, and try again.',
   'No se puede reproducir este canal ahora mismo.': 'This channel can’t be played right now.',
   'No se puede reproducir este vídeo ahora mismo.': 'This video can’t be played right now.',
+  'Este navegador no puede con el formato de este canal. Prueba con otro navegador, con la app o con otro canal.':
+    'This browser can’t play this channel’s format. Try another browser, the app or another channel.',
+  'Este navegador no puede con el formato de este vídeo. Prueba con otro navegador o con la app.':
+    'This browser can’t play this video’s format. Try another browser or the app.',
+  '🔇 Este navegador no puede con el sonido de este canal (Dolby). Prueba con la app o con otro canal.':
+    '🔇 This browser can’t play this channel’s sound (Dolby). Try the app or another channel.',
   'Este navegador no admite el formato de este canal.': 'This browser doesn’t support this channel’s format.',
   'Seguir': 'Play',
   'Pausa': 'Pause',

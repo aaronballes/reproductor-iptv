@@ -310,6 +310,8 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
   const [busy, setBusy] = useState('');
   // No ha arrancado, pero se volverá a intentar solo dentro de un rato.
   const [auto, setAuto] = useState(false);
+  // Se ve, pero el navegador no puede con el sonido del canal (Dolby): se dice unos segundos.
+  const [mudo, setMudo] = useState(false);
   // Pista donde se ponen los subtítulos que manda el servidor (se crea una vez y se reutiliza).
   const subTrack = useRef<TextTrack | null>(null);
 
@@ -323,7 +325,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     setReconnecting(false);
     setBusy('');
     setAuto(false);
+    setMudo(false);
     const { live } = media;
+    // Lo que conteste tarde un vídeo que ya se ha quitado no cuenta para el nuevo.
+    let vivo = true;
     // Los directos de Xtream llegan en MPEG-TS; donde no se puede (iPhone), se piden en HLS.
     // Si en MPEG-TS no arranca, se prueba también en HLS (otra forma de pedir el mismo canal).
     let alt = false;
@@ -357,13 +362,14 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         api
           .subs(subKey, got)
           .then((r) => {
+            if (!vivo) return;
             for (const c of r.cues) track.addCue(new VTTCue(c.start, c.end, c.text));
             got += r.cues.length;
             if (!r.done) subTimer = window.setTimeout(poll, 1500);
           })
           .catch(() => {
             // Aún no ha empezado (el vídeo tarda en pedirse): se insiste un rato.
-            if (++misses < 40) subTimer = window.setTimeout(poll, 1500);
+            if (vivo && ++misses < 40) subTimer = window.setTimeout(poll, 1500);
           });
       };
       subTimer = window.setTimeout(poll, 1000);
@@ -376,10 +382,11 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       api
         .connections()
         .then((c) => {
+          if (!vivo) return;
           setBusy(c.full ? busyMessage(c.max) : '');
           then?.(c.full);
         })
-        .catch(() => then?.(false));
+        .catch(() => vivo && then?.(false));
     };
     const play = () => {
       const p = video.play() as Promise<void> | undefined;
@@ -428,7 +435,27 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       stuckSince = Date.now();
       start();
     };
+    // El navegador no sabe leer el formato (HEVC, sobre todo): volver a pedirlo no lo arregla y deja
+    // al proveedor con conexiones sin parar. Se dice y, si el canal está en otra calidad, se pone esa.
+    let sinFormato = false;
+    const formatoNoVale = () => {
+      if (sinFormato) return;
+      sinFormato = true;
+      window.clearTimeout(timer);
+      timer = 0;
+      cleanup();
+      cleanup = () => {};
+      setReconnecting(false);
+      setAuto(false);
+      setError(
+        live
+          ? t('Este navegador no puede con el formato de este canal. Prueba con otro navegador, con la app o con otro canal.')
+          : t('Este navegador no puede con el formato de este vídeo. Prueba con otro navegador o con la app.'),
+      );
+      if (live) falloRef.current?.();
+    };
     const fail = (reason: string) => {
+      if (sinFormato) return;
       if (live && !started && startTries < 3) {
         if (timer) return;
         startTries++;
@@ -511,6 +538,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     // Vigila que la imagen avance: si lleva un rato parada sin que nadie la haya pausado, reconecta.
     // Solo en directo: en películas y series el vídeo se para al cargar o al adelantar.
     const watchdog = window.setInterval(() => {
+      if (sinFormato) return;
       if (!live) {
         if (video.currentTime > 0 && video.currentTime !== lastTime) {
           lastTime = video.currentTime;
@@ -541,6 +569,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         }
         // Tras un rato viéndose bien se olvidan los cortes anteriores.
         if (retries && now - goodSince > 15000) retries = 0;
+      } else if (!started && now - stuckSince > 15000 && !timer && !video.buffered.length && video.readyState < 3) {
+        // Conectado, pero no llega nada (ni vídeo ni error): se prueba de la otra forma y, si no, se dice.
+        startTries = Math.max(startTries, 2);
+        fail('no llega nada en 15 s');
       } else if (started && now - stuckSince > 4000 && !timer) {
         const b = video.buffered;
         const ahead = bufferedAhead();
@@ -612,11 +644,26 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           if (pistas && typeof pistas.removeEventListener === 'function') pistas.removeEventListener('addtrack', leerPropias);
         };
       } else if ((media.kind === 'hls' || useHls) && Hls.isSupported()) {
+        // Un trozo estropeado se salta; si se repite sin parar, se vuelve a conectar o se dice.
+        let arreglos = 0;
+        let ultimoArreglo = 0;
         const hls = new Hls(live ? { liveSyncDurationCount: 3, backBufferLength: 60 } : {});
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-          else fail(`HLS: ${data.details}`);
+          if (/^(manifestIncompatibleCodecs|bufferIncompatibleCodecs|bufferAddCodec)Error$/.test(data.details)) {
+            // No se puede destruir hls.js mientras está avisando.
+            window.setTimeout(() => vivo && formatoNoVale(), 0);
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            if (Date.now() - ultimoArreglo > 30000) arreglos = 0;
+            ultimoArreglo = Date.now();
+            if (++arreglos <= 3) {
+              hls.recoverMediaError();
+              return;
+            }
+          }
+          fail(`HLS: ${data.details}`);
         });
         // Si el canal trae el audio en varios idiomas, se escoge el de la app (y se puede cambiar).
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
@@ -664,7 +711,16 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
           { type: 'mpegts', isLive: live, url: src },
           { autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30 },
         );
-        p.on(mpegts.Events.ERROR, (type: string, detail: string) => fail(`MPEG-TS: ${type} ${detail}`));
+        p.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number; msg?: string }) => {
+          // 9 (NotSupportedError): el navegador no admite ese formato de imagen o de sonido.
+          if (detail === mpegts.ErrorDetails.MEDIA_MSE_ERROR && info && info.code === 9) {
+            // Sin el sonido se sigue viendo la imagen.
+            if (/audio\//.test(info.msg || '')) setMudo(true);
+            else window.setTimeout(() => vivo && formatoNoVale(), 0);
+            return;
+          }
+          fail(`MPEG-TS: ${type} ${detail}`);
+        });
         // En directo la conexión no debería terminar nunca: si termina, el proveedor la ha cortado.
         if (live) p.on(mpegts.Events.LOADING_COMPLETE, () => fail('el proveedor cerró la conexión'));
         p.attachMediaElement(video);
@@ -678,6 +734,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
     start();
 
     return () => {
+      vivo = false;
       propias.current = null;
       window.clearInterval(watchdog);
       window.clearTimeout(timer);
@@ -730,6 +787,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
       document.removeEventListener('click', resume, true);
     };
   }, [blocked]);
+
+  useEffect(() => {
+    if (!mudo) return;
+    const timer = window.setTimeout(() => setMudo(false), 10000);
+    return () => window.clearTimeout(timer);
+  }, [mudo]);
 
   useEffect(() => {
     if (!sinSonido) return;
@@ -823,6 +886,9 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player({ me
         <p className="player-msg">{tv ? t('Pulsa OK para reproducir') : t('Pulsa para reproducir')}</p>
       )}
       {media && sinSonido && !error && <p className="sin-sonido" role="status">{t('🔇 Sin sonido. Pulsa OK en el mando para oírlo.')}</p>}
+      {media && mudo && !sinSonido && !error && (
+        <p className="sin-sonido" role="status">{t('🔇 Este navegador no puede con el sonido de este canal (Dolby). Prueba con la app o con otro canal.')}</p>
+      )}
       {media && busy && !error && (
         <p className="player-msg error busy">
           {busy}

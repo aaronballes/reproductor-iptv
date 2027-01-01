@@ -119,7 +119,8 @@ public class Avisos extends BroadcastReceiver {
         long ahora = System.currentTimeMillis();
         long proximo = Long.MAX_VALUE;
         for (Aviso a : lista(c)) {
-            if (a.start - ANTES > ahora) proximo = Math.min(proximo, a.start - ANTES);
+            // Si faltan menos de dos minutos, dentro de uno: con la app a la vista avisa ella, pero puede cerrarse.
+            if (a.start > ahora) proximo = Math.min(proximo, Math.max(a.start - ANTES, ahora + 60000L));
         }
         if (proximo == Long.MAX_VALUE) return;
         if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, proximo, pi);
@@ -128,6 +129,12 @@ public class Avisos extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context c, Intent i) {
+        repasar(c);
+    }
+
+    /** Enseña los que ya tocan (también al encender el aparato, si tocaban estando apagado) y programa el siguiente. */
+    static void repasar(Context c) {
+        if (MainActivity.esTele(c)) return;
         // Con la app a la vista avisa ella; aquí solo se deja puesto el siguiente.
         if (!MainActivity.aLaVista() && !PlayerActivity.aPantallaCompleta()) {
             for (Aviso a : lista(c)) {
