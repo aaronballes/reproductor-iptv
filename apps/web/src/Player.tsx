@@ -3,7 +3,7 @@ import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import { api, type AudioTrack, type Media, type SubTrack } from './api';
 import { conVoz, vocesDelArchivo, type VozArchivo } from './pistas';
-import { getSubLang, getVoice, mejorPista, setSubLang, setVoice, t, voiceLabel, voiceOf } from './i18n';
+import { getSubLang, getVoice, mejorPista, setSubLang, setVoice, subLabel, t, voiceLabel, voiceOf } from './i18n';
 
 interface NativeAudioTracks {
   length: number;
@@ -105,9 +105,6 @@ export const busyMessage = (max: number | null) =>
   max && max > 0
     ? t('Tu cuenta del proveedor ya se está usando en otro aparato y solo permite {n} a la vez. Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.', { n: max })
     : t('Tu cuenta del proveedor ya se está usando en otro aparato. Cierra la app en el otro aparato o espera a que terminen y vuelve a intentarlo.');
-
-/** Nombre de unos subtítulos: su idioma o el nombre que les puso el proveedor. */
-export const subLabel = (s: SubTrack) => voiceLabel({ ...s }, 'Subtítulos {n}');
 
 const clock = (t: number) => {
   if (!isFinite(t)) return '';

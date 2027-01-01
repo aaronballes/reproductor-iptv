@@ -1121,6 +1121,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   await tv.waitForSelector('.home-tile');
   await tv.waitForTimeout(200);
+  // Se vino por el buscador: el foco sigue en él. Lo siguiente empieza en el primer recuadro.
+  check('tele: al volver del buscador, el foco del inicio sigue en el buscador', (await focused()).startsWith('home-search'));
+  await tv.focus('.home-tile-live');
   const aFila = await pressUntil('ArrowDown', 'home-card', 4);
   check('tele: ▼ desde los recuadros llega a «Seguir viendo» con el último canal', aFila && (await focused()).includes('Canal TS'));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio-recientes.png` });

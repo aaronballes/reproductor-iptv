@@ -237,6 +237,158 @@ const si = (promesa) => promesa.then(() => true, () => false);
     (await si(conPin.waitForSelector('dialog.pin[open]', { timeout: 3000 }))) && (await conPin.textContent('.filtro-cat strong')) === 'Cine');
   await conPin.context().close();
 
+  // ---- Listas enormes, volver a donde se estaba y fallos del proveedor, con el mando ----
+  const TELE = { viewport: { width: 960, height: 540 }, guardado: { 'iptv.tv': '1' } };
+  const MIL = { live: 1000, movie: 300, series: 300 };
+  const enormes = async (page) => {
+    page.pedidas = [];
+    await page.route('**/api/categories?*', (r) => {
+      const s = new URL(r.request().url()).searchParams.get('section');
+      return r.fulfill({ json: { total: MIL[s], totals: MIL, categories: [{ name: `Grupo ${s}`, count: MIL[s] }] } });
+    });
+    await page.route('**/api/channels?*', (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      const s = q.get('section');
+      if (q.get('ids')) return r.fulfill({ json: { total: 0, items: [] } });
+      const desde = Number(q.get('offset') || 0);
+      const n = Number(q.get('limit') || 100);
+      if (s === 'live') page.pedidas.push(desde);
+      const base = s === 'movie' ? peli : s === 'live' ? uno : { ...peli, section: 'series' };
+      const items = Array.from({ length: Math.min(n, MIL[s] - desde) }, (_, i) => ({ ...base, id: `${s}${desde + i}`, name: `${s} ${desde + i}` }));
+      return r.fulfill({ json: { total: MIL[s], items } });
+    });
+    await page.route('**/api/series/*', (r) =>
+      r.fulfill({ json: { episodes: [1, 2, 3].map((n) => ({ id: `e${n}`, name: `Capítulo ${n}`, season: 1, episode: n, kind: 'file' })) } }));
+  };
+  const mill = await abrir(APP, { ...TELE, antes: enormes });
+  const enfocado = (p) => p.evaluate(() => {
+    const a = document.activeElement;
+    return ((a.querySelector('.name, .home-label, .home-card-name') || a).textContent || '').trim() || a.nodeName;
+  });
+  const queEste = (p, texto) => si(p.waitForFunction((x) => {
+    const a = document.activeElement;
+    return ((a.querySelector('.name, .home-label, .home-card-name') || a).textContent || '').trim() === x;
+  }, texto, { timeout: 4000 }));
+  await mill.waitForSelector('.home-novedades');
+  await mill.focus('.home-tile-series');
+  await mill.keyboard.press('Enter');
+  await mill.waitForSelector('.cats li');
+  await mill.keyboard.press('Enter');
+  await queEste(mill, 'series 0');
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight']) { await mill.keyboard.press(k); await mill.waitForTimeout(40); }
+  const serieElegida = await enfocado(mill);
+  await mill.keyboard.press('Enter');
+  await mill.waitForSelector('dialog.ficha[open]');
+  await mill.keyboard.press('Enter');
+  const enCapitulos = await queEste(mill, 'Capítulo 1');
+  await mill.keyboard.press('Escape');
+  check('tele: al volver de los capítulos se sigue en la serie en la que se estaba, no en la primera',
+    enCapitulos && serieElegida !== 'series 0' && (await queEste(mill, serieElegida)));
+  await mill.keyboard.press('Escape');
+  await mill.waitForSelector('.cats li');
+  await mill.keyboard.press('Escape');
+  check('tele: al volver al inicio el foco está en lo que se había elegido, no siempre en «TV en directo»', await queEste(mill, 'Series'));
+  await mill.focus('.home-novedades .home-card >> nth=3');
+  const novedad = await enfocado(mill);
+  await mill.keyboard.press('Enter');
+  await mill.waitForSelector('dialog.ficha[open]');
+  await mill.keyboard.press('Escape');
+  for (let i = 0; i < 4 && !(await mill.locator('.home-tile').count()); i++) { await mill.keyboard.press('Escape'); await mill.waitForTimeout(150); }
+  check('tele: también al volver de una novedad del inicio', await queEste(mill, novedad));
+  // La lista de canales sigue sola y las flechas solo miran lo de alrededor.
+  await mill.focus('.home-tile-live');
+  await mill.keyboard.press('Enter');
+  await queEste(mill, 'live 0');
+  for (let i = 0; i < 250; i++) await mill.keyboard.press('ArrowDown');
+  const alBajar = await enfocado(mill);
+  check('tele: en una lista larga de canales llegan más solos al bajar, sin pararse en «Ver más»',
+    alBajar === 'live 250' && (await mill.locator('.channels > li').count()) >= 300);
+  if (alBajar !== 'live 250') console.log('  al bajar:', alBajar);
+  const miradas = await mill.evaluate(() => {
+    const de = Element.prototype.getBoundingClientRect;
+    let n = 0;
+    Element.prototype.getBoundingClientRect = function () { n++; return de.call(this); };
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    Element.prototype.getBoundingClientRect = de;
+    return n;
+  });
+  check('tele: con cientos de canales, una flecha no mide la lista entera', miradas < 220 && (await enfocado(mill)) === 'live 251');
+  await mill.context().close();
+
+  // Todo botón enfocado tiene que distinguirse de los demás, también los naranjas.
+  const marcados = await abrir(APP, { ...TELE, guardado: { 'iptv.tv': '1' } });
+  await marcados.click('.ajustes-btn');
+  const sinMarca = () => marcados.evaluate(() => [...document.querySelectorAll('dialog[open] button')].filter((b) => {
+    b.blur();
+    const fondo = getComputedStyle(b).backgroundColor;
+    b.focus();
+    const s = getComputedStyle(b);
+    const borde = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 && s.outlineColor !== s.backgroundColor;
+    return s.backgroundColor === fondo && !borde && s.boxShadow === 'none';
+  }).map((b) => b.textContent));
+  const enAjustes = await sinMarca();
+  await marcados.keyboard.press('Escape');
+  await marcados.click('.home-tile-movie');
+  await marcados.click('.cats li >> nth=0');
+  await marcados.click('.carteles .channel');
+  await marcados.waitForSelector('dialog.ficha[open]');
+  const enFicha = await sinMarca();
+  check('tele: el botón enfocado siempre se distingue, también en los de color', !enAjustes.length && !enFicha.length);
+  if (enAjustes.length + enFicha.length) console.log('  sin marca:', enAjustes.join(), '|', enFicha.join());
+  await marcados.context().close();
+
+  // El proveedor no responde: se dice, el mando tiene dónde estar y se puede reintentar.
+  let caido = true;
+  const cae = (page) => page.route(/\/api\/(channels|categories)\?/, (r) => (caido ? r.fulfill({ status: 502, json: { error: 'El proveedor no responde' } }) : r.fallback()));
+  const fallo = await abrir(APP, { ...TELE, antes: cae });
+  for (const [donde, boton, bien] of [['la lista', '.home-tile-live', '.channels li'], ['la guía', '.home-guia', '.pa-fila']]) {
+    caido = true;
+    await fallo.click(boton);
+    const ofrece = await si(fallo.waitForFunction(() => document.activeElement.classList.contains('reintentar'), null, { timeout: 4000 }));
+    caido = false;
+    await fallo.keyboard.press('Enter');
+    check(`fallo del proveedor: en ${donde} el foco está en «Reintentar» y al pulsarlo carga`, ofrece && (await si(fallo.waitForSelector(bien, { timeout: 5000 }))));
+    await fallo.keyboard.press('Escape');
+    await fallo.keyboard.press('Escape');
+    await fallo.waitForSelector('.home-tile');
+  }
+  await fallo.context().close();
+
+  const estrecho = await abrir(APP, { viewport: { width: 360, height: 640 }, guardado: { 'iptv.recientes': [media(dos)] } });
+  await estrecho.click('.home-tile-live');
+  await estrecho.waitForSelector('.channels li');
+  check('móvil: en la cabecera se lee el nombre de lo que se ve, no solo su primera letra',
+    await si(estrecho.waitForFunction(() => {
+      const n = document.querySelector('.app > header .now');
+      return /Canal Dos/.test(n.textContent) && n.clientWidth >= 80;
+    }, null, { timeout: 4000 })));
+  await estrecho.context().close();
+
+  // Respuestas que llegan tarde, cuando ya se ha pasado a otra sección.
+  const tarde = async (page) => {
+    await page.route('**/api/categories?section=live', async (r) => { await new Promise((ok) => setTimeout(ok, 1200)); await r.continue().catch(() => {}); });
+    await page.route('**/api/series/*', async (r) => { await new Promise((ok) => setTimeout(ok, 1200)); await r.continue().catch(() => {}); });
+  };
+  const lenta = await abrir(APP, { antes: tarde });
+  await lenta.click('.home-tile-live');
+  await lenta.click('.sections .tab >> nth=1');
+  await lenta.waitForSelector('.cats li >> text=Cine español');
+  await lenta.waitForTimeout(1500);
+  check('secciones: las categorías que llegan tarde no se ponen en la sección de ahora',
+    /Cine español/.test(await lenta.textContent('.cats')) && !/Deportes/.test(await lenta.textContent('.cats')));
+  await lenta.click('.sections .tab >> nth=2');
+  await lenta.click('.cats li >> nth=0');
+  await lenta.click('.carteles .channel');
+  await lenta.click('dialog.ficha .ficha-ver');
+  const avisaCarga = await si(lenta.waitForSelector('.abriendo', { timeout: 1000 }));
+  await lenta.click('.sections .tab >> nth=0');
+  await lenta.waitForTimeout(1600);
+  check('series: mientras llegan los capítulos se dice, y si se ha ido a otra sección no se abren encima',
+    avisaCarga && (await lenta.locator('.episodes').count()) === 0);
+  const sinNombre = await lenta.evaluate(() => [...document.querySelectorAll('aside input, aside select')].filter((e) => !e.getAttribute('aria-label')).length);
+  check('accesibilidad: el buscador y los desplegables de la lista tienen nombre', sinNombre === 0);
+  await lenta.context().close();
+
   // ---- «TV en directo» empieza en el último canal ----
   const vuelve = await abrir(APP, { guardado: { 'iptv.recientes': [media(peli), media(dos), media(uno)], 'iptv.current': media(peli) } });
   await vuelve.click('.home-tile-live');

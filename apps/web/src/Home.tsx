@@ -1,5 +1,5 @@
 import { BotonVerTele } from './BarraTele';
-import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
+import { type FocusEvent, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 import { api, type Channel, type Media, type Section } from './api';
 import { SourceSettings } from './Source';
 import { detectTv, saveTv } from './tv';
@@ -51,6 +51,18 @@ const ICONS: Record<Section | 'enlace', ReactElement> = {
     </svg>
   ),
 };
+
+/** Último sitio del inicio en el que se estuvo, para volver a él al regresar de una sección. */
+let ultimoSitio: { perfil: string; grupo: string; texto: string; i: number } | null = null;
+
+const textoDe = (el: Element) => (el.querySelector('.name, .home-card-name') || el).textContent || '';
+const botonesDe = (grupo: Element) => Array.prototype.slice.call(grupo.querySelectorAll('button')) as HTMLElement[];
+/** Las filas se llaman por su título; lo de arriba y los cuatro recuadros, por su clase. */
+const nombreGrupo = (grupo: Element) => {
+  const h2 = grupo.querySelector('h2');
+  return (h2 && h2.textContent) || grupo.className;
+};
+const GRUPOS = '.home-top, .home-tiles, .home-row';
 
 /** Pantalla de inicio: lo primero que se ve al abrir la app, sin tener que entrar con usuario. */
 export function Home({
@@ -107,8 +119,21 @@ export function Home({
     document.documentElement.classList.toggle('tv', tv);
   }, [tv]);
 
+  const raiz = useRef<HTMLDivElement>(null);
+  // Al volver de una sección, el foco (y lo que se ve) se queda en lo que se había elegido. Las filas
+  // llegan un poco después: se espera a la suya, salvo que ya se haya tocado algo.
+  const volverA = useRef(ultimoSitio && ultimoSitio.perfil === perfil.id ? ultimoSitio : null);
   useEffect(() => {
     first.current?.focus();
+    const olvidar = () => (volverA.current = null);
+    document.addEventListener('keydown', olvidar, true);
+    document.addEventListener('touchstart', olvidar);
+    document.addEventListener('mousedown', olvidar);
+    return () => {
+      document.removeEventListener('keydown', olvidar, true);
+      document.removeEventListener('touchstart', olvidar);
+      document.removeEventListener('mousedown', olvidar);
+    };
   }, []);
 
   // Con el mando (o las flechas del teclado) se pasa de un recuadro a otro.
@@ -181,9 +206,24 @@ export function Home({
     };
   }, []);
 
+  useEffect(() => {
+    const s = volverA.current;
+    if (!s || !raiz.current || document.querySelector('dialog[open]')) return;
+    const grupo = (Array.prototype.slice.call(raiz.current.querySelectorAll(GRUPOS)) as Element[]).filter((g) => nombreGrupo(g) === s.grupo)[0];
+    if (!grupo) return;
+    const botones = botonesDe(grupo);
+    const el = botones.filter((b) => textoDe(b) === s.texto)[0] || botones[Math.min(s.i, botones.length - 1)];
+    volverA.current = null;
+    if (el) el.focus();
+  }, [recientes, despues, nuevas, favoritos]);
+  const apuntarSitio = (e: FocusEvent<HTMLElement>) => {
+    const grupo = e.target.closest(GRUPOS);
+    if (grupo) ultimoSitio = { perfil: perfil.id, grupo: nombreGrupo(grupo), texto: textoDe(e.target), i: botonesDe(grupo).indexOf(e.target) };
+  };
+
   return (
     // data-salir: en la app de Fire TV, «atrás» aquí sale de la app.
-    <div className="home" data-salir="">
+    <div className="home" data-salir="" ref={raiz} onFocus={apuntarSitio}>
       <header>
         <span className="brand">
           <Marca />
@@ -506,6 +546,7 @@ function AdminLogin({
           >
             <input
               type="password"
+              aria-label={t('Contraseña de administrador')}
               placeholder={t('Contraseña de administrador')}
               autoComplete="current-password"
               autoFocus
