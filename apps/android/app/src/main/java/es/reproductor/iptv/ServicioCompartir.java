@@ -17,6 +17,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -52,7 +53,7 @@ public class ServicioCompartir extends Service {
 
     private Handler principal;
     private WebView web;
-    private final CountDownLatch listo = new CountDownLatch(1);
+    private volatile CountDownLatch listo = new CountDownLatch(1);
     private final Map<String, Pendiente> pendientes = new ConcurrentHashMap<>();
     private final AtomicInteger siguiente = new AtomicInteger();
     private PowerManager.WakeLock despierto;
@@ -84,7 +85,15 @@ public class ServicioCompartir extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         // Android pide enseñar la notificación enseguida, también si se va a apagar.
-        aPrimerPlano();
+        try {
+            aPrimerPlano();
+        } catch (RuntimeException e) {
+            // Android 12 y siguientes no dejan seguir en segundo plano cuando es el sistema quien vuelve
+            // a encenderlo tras cerrar la app. Se enciende al abrirla (Compartir.recuperar).
+            error = Textos.t("Android no ha dejado encenderlo. Abre la app y vuelve a intentarlo.");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null && PARAR.equals(intent.getAction())) {
             Compartir.prefs(this).edit().putBoolean("activo", false).apply();
             stopSelf();
@@ -190,6 +199,22 @@ public class ServicioCompartir extends Service {
                 .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detalle) {
+                // Android ha cerrado la página por falta de memoria. Sin esto cierra la app entera,
+                // también el vídeo que se esté viendo: se vuelve a abrir solo la página.
+                if (view != web) return true;
+                listo = new CountDownLatch(1);
+                for (Pendiente p : pendientes.values()) p.hecho.countDown();
+                pendientes.clear();
+                web.destroy();
+                web = null;
+                principal.postDelayed(() -> {
+                    if (servidor != null && web == null) crearPagina();
+                }, 1000);
+                return true;
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return MainActivity.local(assets, request.getUrl());
