@@ -31,7 +31,7 @@ puertos="4010 3100 3101 4020 3110 3111"
 if command -v javac >/dev/null 2>&1; then
   # Cortes y reconexión del reproductor de Android.
   javac -nowarn -d "$tmp/reconexion" apps/android/app/src/main/java/es/reproductor/iptv/Reconexion.java pruebas/PruebaReconexion.java
-  java -cp "$tmp/reconexion" es.reproductor.iptv.PruebaReconexion
+  java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$tmp/reconexion" es.reproductor.iptv.PruebaReconexion
   javac -nowarn -d "$tmp/java" apps/android/app/src/main/java/es/reproductor/iptv/ServidorWifi.java apps/android/app/src/main/java/es/reproductor/iptv/Mando.java apps/android/app/src/main/java/es/reproductor/iptv/Textos.java apps/android/app/src/main/java/es/reproductor/iptv/Idiomas.java apps/android/app/src/main/java/es/reproductor/iptv/TeleCercana.java apps/android/app/src/main/java/es/reproductor/iptv/BuscarTeles.java pruebas/PruebaWifi.java 2>/dev/null
   export WIFI_PUERTO=3102 WIFI_MOTOR=3199 WIFI_PIN=2468
   java -cp "$tmp/java" es.reproductor.iptv.PruebaWifi "$WIFI_PUERTO" apps/web/dist "http://127.0.0.1:$WIFI_MOTOR/" "$WIFI_PIN" \
