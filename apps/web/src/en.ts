@@ -607,4 +607,7 @@ export const EN_ERRORES: Record<string, string> = {
   'Película no encontrada': 'Movie not found',
   'Capítulo no encontrado': 'Episode not found',
   'No se ha podido mandar a la tele. Vuelve a elegirlo.': 'Couldn’t send it to the TV. Choose it again.',
+  'No se ha entendido la petición. Vuelve a intentarlo.': 'The request wasn’t understood. Try again.',
+  'Algo ha fallado en la aplicación. Vuelve a intentarlo.': 'Something went wrong in the app. Try again.',
+  'El proveedor no ha mandado bien este canal. Prueba otra vez.': 'The provider didn’t send this channel correctly. Try again.',
 };
