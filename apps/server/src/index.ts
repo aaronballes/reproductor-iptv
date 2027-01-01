@@ -20,7 +20,7 @@ import {
 } from './source.js';
 import { findChannels, horasArchivo, idsNuevos, sectionOf, urlArchivo, type ChannelQuery } from './catalogo.js';
 import { getGuide, upcoming, type Programme } from './epg.js';
-import { pipeUpstream, recentlyBusy, unseal } from './proxy.js';
+import { pipeUpstream, recentlyBusy, sinDirecciones, unseal } from './proxy.js';
 import { accionValida, Buzon, estadoValido, idValido, nombreValido, ordenValida } from './mando.js';
 import { probeAudio, readSubs, sendWithAudio, validSubKey } from './audio.js';
 import {
@@ -71,6 +71,14 @@ app.addHook('onRequest', async (req, reply) => {
   const user = currentUser(req.cookies[COOKIE]);
   if (!user) return reply.code(401).send({ error: 'Hace falta la contraseña de administrador' });
   if (!user.admin) return reply.code(403).send({ error: 'Solo el administrador puede cambiar esto' });
+});
+
+// Lo que no se ha previsto: se explica sin detalles y se apunta sin direcciones, que llevan usuario y contraseña.
+app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
+  const code = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
+  if (code < 500) return reply.code(code).send({ error: 'No se ha entendido la petición. Vuelve a intentarlo.' });
+  req.log.error({ fallo: sinDirecciones(err.stack ?? String(err)) }, 'Error no previsto');
+  return reply.code(500).send({ error: 'Algo ha fallado en la aplicación. Vuelve a intentarlo.' });
 });
 
 // La tele con Chromecast pide el vídeo desde su propia página (otro origen): se le deja leerlo.
@@ -288,7 +296,7 @@ function withAudio(url: string, req: FastifyRequest<{ Querystring: VodQuery }>, 
   if (!Number.isInteger(sub) || sub < -1 || sub > 50 || (sub >= 0 && !validSubKey(req.query.k))) {
     return reply.code(400).send({ error: 'Subtítulos no válidos' });
   }
-  return sendWithAudio(url, { track, from, sub, subKey: req.query.k }, req, reply);
+  return sendWithAudio(url, { track, from, sub, subKey: req.query.k }, reply);
 }
 
 // Subtítulos que van saliendo de una película o capítulo, a partir del número "from".

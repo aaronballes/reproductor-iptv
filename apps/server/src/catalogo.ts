@@ -106,6 +106,18 @@ export interface Catalog {
 /** Descarga una dirección y devuelve el texto, o lanza un error con un mensaje para el usuario. */
 export type GetText = (url: string) => Promise<string>;
 
+/**
+ * Texto de lo que manda el proveedor. Casi todo viene en UTF-8, pero aún hay listas .m3u en la
+ * codificación antigua de Windows (Latin-1): leídas como UTF-8, las eñes y tildes salen como «\ufffd».
+ */
+export function leerTexto(datos: ArrayBuffer): string {
+  const s = new TextDecoder('utf-8').decode(datos);
+  const malas = s.split('\ufffd').length - 1;
+  // Una letra suelta estropeada en una lista que sí es UTF-8 no cuenta.
+  if (!malas || malas < (s.match(/[\u0080-\ufffc]/g) || []).length) return s;
+  return new TextDecoder('windows-1252').decode(datos);
+}
+
 export const NO_SOURCE =
   'Todavía no hay proveedor configurado. Añádelo en el botón "Enlace" del inicio.';
 
@@ -184,21 +196,50 @@ export const kindOf = (url: string): Kind =>
 // "Nombre S01E02", "Nombre S1 E2" o "Nombre - 1x02".
 const EPISODE = /^(.*?)[\s._-]*(?:S(\d{1,2})\s*E(\d{1,3})|\b(\d{1,2})x(\d{1,3}))\b\s*[-:]?\s*(.*)$/i;
 
+// Lo que lleva cada canal antes del nombre: clave="valor".
+const ATRIBUTO = /([\w-]+)="([^"]*)"/g;
+const CONOCIDO = /^(tvg-|group-title$|catchup|timeshift$)/;
+
+/**
+ * Parte una línea #EXTINF en sus atributos y el nombre, que va detrás de la primera coma y puede llevar
+ * más comas («Tres anuncios, en las afueras»). viejo: lo que se tomaba antes por nombre (desde la última
+ * coma), si era otro: de él salió el id de los favoritos ya guardados.
+ */
+function partirExtinf(line: string): { attrs: Record<string, string>; name: string; viejo: string } {
+  const attrs: Record<string, string> = {};
+  let fin = 0;
+  ATRIBUTO.lastIndex = 0;
+  for (let m = ATRIBUTO.exec(line); m; m = ATRIBUTO.exec(line)) {
+    // Detrás de una coma ya es el nombre, salvo que unas comillas mal puestas hayan descolocado la línea.
+    if (!CONOCIDO.test(m[1]) && line.slice(fin, m.index).indexOf(',') >= 0) break;
+    if (!(m[1] in attrs)) attrs[m[1]] = m[2];
+    fin = ATRIBUTO.lastIndex;
+  }
+  const ultima = line.lastIndexOf(',');
+  const coma = line.indexOf(',', fin);
+  const viejo = ultima >= 0 ? line.slice(ultima + 1).trim() : '';
+  const name = coma >= 0 ? line.slice(coma + 1).trim() : viejo;
+  return { attrs, name, viejo: viejo && viejo !== name ? viejo : '' };
+}
+
 export function parseM3u(text: string): Item[] {
   const out: Item[] = [];
   const series = new Map<string, Item>();
   let pending: { name: string; logo: string; category: string; epgId: string } | null = null;
+  let viejo = '';
+  const claveDe = (section: Section, name: string) => `m${resumen(`${section}\n${pending!.category}\n${name}`)}`;
   let archivo: (url: string) => ReturnType<typeof archivoM3u> = () => undefined;
   // Lo que dice la cabecera vale para los canales que no digan otra cosa.
   const cabecera = text.slice(0, 4096).split(/\r?\n/).find((l) => l.trim().startsWith('#EXTM3U')) ?? '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('#EXTINF')) {
-      const attr = (k: string) => line.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? '';
-      const comma = line.lastIndexOf(',');
+      const linea = partirExtinf(line);
+      const attr = (k: string) => linea.attrs[k] ?? '';
+      viejo = linea.viejo;
       archivo = (url) => archivoM3u(url, (k) => attr(k) || (/^catchup/.test(k) ? cabecera.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? '' : ''));
       pending = {
-        name: (comma >= 0 ? line.slice(comma + 1).trim() : '') || attr('tvg-name') || 'Sin nombre',
+        name: linea.name || attr('tvg-name') || 'Sin nombre',
         logo: attr('tvg-logo'),
         category: attr('group-title') || 'Sin categoría',
         epgId: attr('tvg-id'),
@@ -213,6 +254,8 @@ export function parseM3u(text: string): Item[] {
         let s = series.get(key);
         if (!s) {
           s = { name: title, logo: pending.logo, category: pending.category, section: 'series', kind: 'file', url: '', episodes: [] };
+          const epViejo = viejo.match(EPISODE);
+          if (epViejo) s.clave = claveDe('series', epViejo[1].trim() || viejo);
           series.set(key, s);
           out.push(s);
         }
@@ -229,7 +272,9 @@ export function parseM3u(text: string): Item[] {
       } else {
         const section: Section = /\/movie\//i.test(line) || kind === 'file' ? 'movie' : 'live';
         const { epgId, ...rest } = pending;
-        out.push(section === 'live' ? { ...pending, section, url: line, kind, ...archivo(line) } : { ...rest, section, url: line, kind });
+        const item: Item = section === 'live' ? { ...pending, section, url: line, kind, ...archivo(line) } : { ...rest, section, url: line, kind };
+        if (viejo) item.clave = claveDe(section, viejo);
+        out.push(item);
       }
       pending = null;
     }
@@ -264,17 +309,27 @@ const xtreamFile = ({ host, user, pass }: Source, type: 'live' | 'movie' | 'seri
 
 const extOf = (v: unknown) => (/^[a-z0-9]{2,5}$/i.test(String(v ?? '')) ? String(v) : 'mp4');
 
+/** Lista de un panel. Algunos (PHP) la dan como objeto con números; lo que no sea un objeto se quita. */
+function filas(v: any): any[] | null {
+  const esObjeto = (x: unknown) => Boolean(x) && typeof x === 'object';
+  if (Array.isArray(v)) return v.filter(esObjeto);
+  // {user_info: …} no es una lista: es que no ha aceptado el usuario.
+  const claves = esObjeto(v) ? Object.keys(v) : [];
+  if (!claves.length || !claves.every((k) => /^\d+$/.test(k))) return null;
+  return claves.map((k) => v[k]).filter(esObjeto);
+}
+
 async function xtreamList(src: Source, get: GetText, catAction: string, listAction: string, required: boolean) {
   try {
     const [cats, list] = await Promise.all([
-      get(xtreamApi(src, catAction)).then(parseJson),
-      get(xtreamApi(src, listAction)).then(parseJson),
+      get(xtreamApi(src, catAction)).then(parseJson).then(filas),
+      get(xtreamApi(src, listAction)).then(parseJson).then(filas),
     ]);
-    if (!Array.isArray(cats) || !Array.isArray(list)) {
+    if (!list) {
       throw new Error('El proveedor no ha aceptado el usuario o la contraseña. Revísalos.');
     }
     const catName = new Map<string, string>(
-      cats.map((c: any) => [String(c.category_id), String(c.category_name)]),
+      (cats ?? []).map((c: any) => [String(c.category_id), String(c.category_name)]),
     );
     return list.map((s: any) => ({ s, category: catName.get(String(s.category_id)) ?? 'Sin categoría' }));
   } catch (err) {
@@ -424,13 +479,20 @@ export function resumen(s: string): string {
  */
 function ponerIds(items: Item[], lista: string): Channel[] {
   const usados = new Set<string>();
+  // Por dónde va la cuenta de cada repetido: hay listas con miles de entradas que se llaman igual.
+  const siguiente = new Map<string, number>();
   const marca = lista ? `~${lista}` : '';
   return items.map(({ clave, ...c }) => {
     const base = clave && /^[a-z][A-Za-z0-9_-]+$/.test(clave) ? clave : `m${resumen(`${c.section}\n${c.category}\n${c.name}`)}`;
     let id = base;
     // El mismo canal repetido en otra categoría: se distingue por el nombre y la categoría.
     if (usados.has(id)) id = `${base}_${resumen(`${c.category}\n${c.name}`)}`;
-    for (let n = 2; usados.has(id); n++) id = `${base}_${n}`;
+    if (usados.has(id)) {
+      let n = siguiente.get(base) ?? 2;
+      while (usados.has(`${base}_${n}`)) n++;
+      id = `${base}_${n}`;
+      siguiente.set(base, n + 1);
+    }
     usados.add(id);
     return { ...c, id: id + marca };
   });
@@ -546,6 +608,9 @@ export function guardaPasado(c: Catalog, maxDias = MAX_ARCHIVO): { dias: number;
   const canales = c.channels.filter((ch) => ch.archivo);
   return { dias: Math.min(maxDias, canales.reduce((n, ch) => Math.max(n, ch.archivo!), 0)), canales };
 }
+
+/** Canales en directo: los únicos de los que interesa la guía (xmltv.ts). */
+export const conGuia = (c: Catalog) => c.channels.filter((ch) => ch.section === 'live');
 
 /** Descarga y ordena la lista completa del proveedor. */
 export async function loadCatalog(source: Source, get: GetText, lista = ''): Promise<Catalog> {
