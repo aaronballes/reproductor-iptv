@@ -12,6 +12,6 @@ public class Arranque extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         Compartir.recuperar(c);
-        Avisos.programar(c);
+        Avisos.repasar(c);
     }
 }
