@@ -11,6 +11,7 @@ trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 node pruebas/traducciones.cjs
 npm run build >/dev/null
+node pruebas/teles-antiguas.cjs
 node pruebas/proveedor-falso.mjs >"$tmp/proveedor.log" 2>&1 & pids+=($!)
 env -u IPTV_M3U_URL DATA_DIR="$tmp/a" PORT=3100 ADMIN_USER=admin ADMIN_PASSWORD=adminadmin \
   IPTV_XTREAM_HOST=http://127.0.0.1:4010 IPTV_XTREAM_USER=u IPTV_XTREAM_PASS=p \
