@@ -5,7 +5,6 @@ name: Emuladores de Android
 on:
   workflow_dispatch:
   pull_request: # TEMPORAL
-    branches: [claude/project-thread-p912jv] # TEMPORAL
 
 permissions:
   contents: read
