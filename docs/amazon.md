@@ -82,4 +82,6 @@ Es parte de lo que [comprueba Amazon](https://developer.amazon.com/docs/app-test
 - `apps/android/app/src/tienda`: lo común con la de Google Play (sin actualizador).
 - `apps/android/comprobar.sh` revisa el APK en cada compilación y avisa si falta la clave pública.
 - El identificador `es.teleteca.app` y el SKU no se pueden cambiar después de publicar.
+- El número de versión es el de la compilación de GitHub. No hay que cambiar el nombre de
+  `.github/workflows/apk.yml`: la cuenta empezaría de nuevo y Android no instala una versión con un número menor.
 - Las compras se comprueban en el aparato, sin servidor propio que verifique los recibos con Amazon.
