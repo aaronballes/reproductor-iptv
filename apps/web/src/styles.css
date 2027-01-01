@@ -56,6 +56,8 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 
 .error { color: var(--warn); margin: 0; }
 .notice { color: #7bd88f; margin: 0; }
+.error-lista .reintentar { margin-top: 0.5rem; }
+.parrilla .error-lista { padding: 0 1rem; }
 .empty { color: var(--muted); margin: 0; padding: 0.5rem 0.25rem; }
 .hint { color: var(--muted); margin: 0; font-size: 0.8rem; text-align: center; }
 
@@ -231,6 +233,8 @@ aside > * + * { margin-top: 0.5rem; }
   font-size: 0.85rem;
   text-align: right;
 }
+/* La ayuda de abajo, separada de la última fila de la lista. */
+aside .hint { padding-top: 0.5rem; border-top: 1px solid var(--line); }
 .channel .num::before { content: attr(data-n); }
 .channel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -279,7 +283,8 @@ dialog.users .close { display: block; margin: 0.75rem 0 0 auto; }
 .prog-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar { display: block; height: 0.2rem; margin-top: 0.2rem; border-radius: 0.1rem; background: var(--line); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); }
-html.tv .channel:focus .prog { color: var(--on-accent); }
+html.tv .channel:focus .prog,
+html.tv .channel:focus .num { color: var(--on-accent); }
 html.tv .channel:focus .bar { background: rgba(0, 0, 0, 0.25); }
 html.tv .channel:focus .bar > span { background: var(--on-accent); }
 header .now-prog { color: var(--text); }
@@ -333,8 +338,10 @@ html.tv .app { padding: 2vh 2.5vw; }
 html.tv .app.watching { padding: 0; }
 
 /* El foco es lo único que indica dónde está el mando: tiene que verse desde lejos. */
-html.tv :focus,
-html.tv :focus:not(:focus-visible) { outline: 0.2rem solid var(--accent); outline-offset: 0; }
+/* En blanco: sobre los botones naranjas, un borde naranja no se distingue. */
+html.tv :focus { outline: 0.2rem solid #fff; outline-offset: 0; }
+/* Aparte: los navegadores que no conocen :focus-visible se saltan la regla entera. */
+html.tv :focus:not(:focus-visible) { outline: 0.2rem solid #fff; outline-offset: 0; }
 html.tv .channel:focus,
 html.tv .fav:focus,
 html.tv button.ghost:focus,
@@ -817,6 +824,15 @@ button.peligro { background: var(--warn); color: #1a1000; }
   }
   html:not(.tv) header > * { flex: none; white-space: nowrap; }
   html:not(.tv) header .now { flex: 1 1 auto; min-width: 2rem; }
+  /* En la lista, el sitio del logo es para el nombre de lo que se ve, que si no queda en una letra. */
+  html:not(.tv) .app > header .brand { display: none; }
+  html:not(.tv) .app > header .now { min-width: 6rem; }
+  /* Que se note que hay más botones hacia la derecha; al llegar al final, el último queda entero. */
+  html:not(.tv) header {
+    -webkit-mask-image: linear-gradient(to right, #000, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, #000, #000 calc(100% - 2.5rem), transparent);
+  }
+  html:not(.tv) header::after { content: ''; flex: none; order: 9; width: 1.5rem; height: 1px; margin-left: 0; }
   /* El nombre no cabe: queda el icono. */
   html:not(.tv) header .brand-logo { margin-right: 0; }
   html:not(.tv) .parrilla header .brand-logo { margin-right: 0.5rem; }
@@ -962,7 +978,7 @@ dialog.ficha h2 { margin: 0.25rem 0 0.5rem; font-size: 1.7rem; line-height: 1.2;
 .ficha-botones button { display: inline-block; margin: 0 0.5rem 0.5rem 0; }
 .ficha-botones .ficha-ver { padding-left: 1.25rem; padding-right: 1.25rem; }
 .ficha-botones .on { color: #ffd166; }
-html.tv .ficha-botones button:focus { outline: none; background: var(--accent); color: var(--on-accent); }
+html.tv .ficha-botones button:focus { outline: none; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 0.2rem #fff; }
 @media (max-width: 640px) {
   .ficha-cuerpo { display: block; }
   .ficha-portada { width: 9rem; margin: 0 auto 1rem; }
@@ -1182,7 +1198,7 @@ html:not(.tv) .carteles .fav.on { color: #ffd166; }
   html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { height: 42vw; }
   html:not(.tv) .carteles .cartel-img .nologo,
   html:not(.tv) .app.anchas aside .carteles .cartel-img .nologo { line-height: 42vw; }
-  html:not(.tv) .series-head select.orden { width: 9.5rem; padding: 0.5rem; }
+  html:not(.tv) .series-head select.orden { padding: 0.5rem; }
   html:not(.tv) .home-card.cartel { width: 7.6rem; padding: 0.25rem; }
   html:not(.tv) .home-card.cartel .cartel-img img,
   html:not(.tv) .home-card.cartel .cartel-img .nologo { height: 10.6rem; }
@@ -1384,4 +1400,19 @@ html.tv .filtro-op:focus .count { color: var(--on-accent); }
   dialog.users.filtro-cats { width: 62rem; }
   dialog.filtro-cats ul { display: flex; flex-wrap: wrap; align-content: flex-start; }
   dialog.filtro-cats li { align-items: stretch; width: 50%; }
+}
+
+/* Quien ha pedido menos movimiento en su aparato no lo tiene aquí. (El rótulo del canal se sigue yendo solo.) */
+@media (prefers-reduced-motion: reduce) {
+  .home-tile { -webkit-transition: none; transition: none; }
+  html.tv .home-tile:focus { -webkit-transform: none; transform: none; }
+  .barra-tele.abriendo .barra-tele-icono,
+  .barra-tele.permiso .barra-tele-icono { animation: none; }
+}
+
+/* Móvil con la letra «Muy grande»: que quepan las tres secciones y se vean canales debajo del recuadro. */
+@media (max-width: 30rem) {
+  html.letra-2:not(.tv) .sections .tab { padding-left: 0.2rem; padding-right: 0.2rem; font-size: 0.8rem; }
+  html.letra-2:not(.tv) .nativo-info .nativo-hint { display: none; }
+  html.letra-2:not(.tv) .nativo-info .nativo-seguir { margin-top: 0.6rem; }
 }

@@ -1192,6 +1192,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   await tv.waitForSelector('.home-tile');
   await tv.waitForTimeout(200);
+  // Se vino por el buscador: el foco sigue en él. Lo siguiente empieza en el primer recuadro.
+  check('tele: al volver del buscador, el foco del inicio sigue en el buscador', (await focused()).startsWith('home-search'));
+  await tv.focus('.home-tile-live');
   const aFila = await pressUntil('ArrowDown', 'home-card', 4);
   check('tele: ▼ desde los recuadros llega a «Seguir viendo» con el último canal', aFila && (await focused()).includes('Canal TS'));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio-recientes.png` });
@@ -1343,7 +1346,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('mando: si la tele deja de verlo, el móvil lo dice y «Ponerlo otra vez» lo devuelve a la tele', loDice && await plays(sala));
   await mandoMovil.waitForSelector('dialog.mando-tele .mando-pausa', { timeout: 8000 }).catch(() => {});
   await mandoMovil.click('.mando-aqui');
-  check('mando: «Verlo en el móvil» para la tele, la suelta y lo sigue el móvil',
+  check('mando: «Verlo aquí» para la tele, la suelta y lo sigue el móvil',
     (await salaVe(() => !document.querySelector('video'))) && (await plays(mandoMovil)) && (await mandoMovil.locator('.barra-tele').count()) === 0);
   // Lo que se está viendo en el móvil pasa a la tele, y «Parar la tele» la suelta.
   await conectaSala(mandoMovil);
@@ -1432,7 +1435,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await movilPelis.click('.mando-aqui');
   await plays(movilPelis);
   const enMovilVa = enSegundos((await movilPelis.textContent('.vod-time')).split('/')[0].trim());
-  check('mando: «Verlo en el móvil» sigue la película en el móvil por donde iba la tele', enMovilVa >= ibaPor + 9);
+  check('mando: «Verlo aquí» sigue la película en el móvil por donde iba la tele', enMovilVa >= ibaPor + 9);
   // La tele olvida por dónde iba: lo que cuenta es lo que diga el móvil.
   await salaPelis.evaluate(() => localStorage.setItem('iptv.progress', '{}'));
   await conectaSala(movilPelis);
@@ -2093,6 +2096,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     Boolean(enMovil && enMovil.live && enMovil.items.length === 3 && enMovil.items[enMovil.start].name === 'Canal Dos'));
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
 
+  // El botón «atrás» del móvil: de la categoría a las categorías y de ahí (o de los canales) al inicio.
+  const atrasMovil = async () => { await appMovil.evaluate(() => window.iptvAtras()); await appMovil.waitForTimeout(300); };
+  await appMovil.evaluate(() => window.iptvNativoCerrado('{"last":"","progress":[]}'));
+  await atrasMovil();
+  const delDirecto = (await appMovil.locator('.home-tile').count()) > 0;
+  if (delDirecto) {
+    await appMovil.tap('.home-tile-movie');
+    await appMovil.tap('.cats li >> text=Cine español');
+    await appMovil.waitForSelector('.carteles li');
+    await atrasMovil();
+  }
+  const enCategorias = (await appMovil.locator('.cats li').count()) > 0 && (await appMovil.locator('.home-tile').count()) === 0;
+  await atrasMovil();
+  check('app en el móvil: «atrás» vuelve a las categorías y de ahí al inicio, sin salir de la app',
+    delDirecto && enCategorias && (await appMovil.locator('.home-tile').count()) > 0);
+
   // «Ver en la tele» desde la app del móvil que comparte en la wifi: canal, película y capítulo.
   await appMovil.addInitScript(() => {
     window.__compartir = { pedido: false, activo: false, direccion: 'http://192.168.1.50:8080', pin: '4821', error: '' };
@@ -2160,7 +2179,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await appMovil.waitForSelector('.mando-pausa');
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/mando-canal.png` });
   await appMovil.tap('.mando-aqui');
-  check('app en el móvil: «Verlo en el móvil» para la tele y abre el canal en el reproductor de Android',
+  check('app en el móvil: «Verlo aquí» para la tele y abre el canal en el reproductor de Android',
     await appMovil.waitForFunction(() => window.__acciones.join() === 'parar' && window.__reproducido.length === 1, null, { timeout: 5000 }).then(() => true, () => false));
   await appMovil.evaluate(() => { delete window.__teles[0].estado; window.iptvNativoCerrado('{"last":"","progress":[]}'); });
   // Desde el reproductor de Android a pantalla completa, el icono de la tele: sigue en ella por donde iba.

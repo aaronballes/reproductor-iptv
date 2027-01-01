@@ -186,3 +186,6 @@ export function voiceLabel(track: { index: number; lang: string; title: string }
   if (!v || v.re.test(track.title)) return track.title;
   return `${name} · ${track.title}`;
 }
+
+/** Nombre de unos subtítulos: su idioma o el nombre que les puso el proveedor. */
+export const subLabel = (s: { index: number; lang: string; title: string }) => voiceLabel({ ...s }, 'Subtítulos {n}');

@@ -66,7 +66,7 @@ export function VerEnTele({
   const abrir = (
     <>
       <p className="ver-tele-abre">{t('Abre Teleteca IPTV en tu Fire TV o Android TV')}</p>
-      <p className="hint-text">{t('Tiene que estar en la misma wifi que este móvil. La tele aparecerá aquí sola.')}</p>
+      <p className="hint-text">{t('Tiene que estar en la misma wifi que este aparato. La tele aparecerá aquí sola.')}</p>
       {espera}
     </>
   );
