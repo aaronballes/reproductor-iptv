@@ -62,6 +62,7 @@ interface Puente {
   /** Premium (premium.ts): JSON de EstadoPremium, o vacío si está todo desbloqueado; y abrir el pago. */
   premium?(): string;
   comprarPremium?(): void;
+  restaurarPremium?(): void;
   /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
   esTele?(): boolean;
   /** Guarda la copia de seguridad en la carpeta Descargas: JSON {donde} o {error}. */

@@ -212,4 +212,5 @@ cambio de clave de subida, no crear otra app.
 - `apps/android/clave-play.sh`: comprueba la clave de los secretos antes de compilar. Si se crea la clave con otro
   nombre que no sea `play`, va en un tercer secreto, `PLAY_JKS_ALIAS`.
 - La prueba cuenta desde que se instala: desinstalar y volver a instalar la reinicia.
-- Quien paga y luego pide la devolución pierde Premium la próxima vez que abra la app con conexión.
+- Quien pide la devolución pierde Premium cuando Google lleva 3 días diciendo que no hay compra (así un fallo suelto
+  de la tienda no se lo quita a quien sí pagó).

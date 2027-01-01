@@ -118,17 +118,13 @@ ejemplo las de ver vídeo que dejan descargar copias sin permiso. Por eso:
 - Nunca enseñes canales de verdad, logos ni carátulas ajenas en las capturas, el vídeo o las respuestas a reseñas.
 - No des listas ni proveedores a nadie, tampoco a los probadores ni por correo. Para probar, usa la lista libre.
 - No pongas nombres de canales, plataformas o competiciones en la ficha.
-- «Xtream Codes» es el nombre de un servicio de IPTV. Quitarlo de la ficha baja el riesgo; dentro de la app puede quedarse.
+- «Xtream Codes» es el nombre de un servicio de IPTV. Se deja en la ficha porque es lo que la gente busca y dice con qué
+  funciona la app. Si Google la rechaza por eso, cámbialo por «tu usuario y contraseña de IPTV»; dentro de la app puede quedarse.
 - Si la rechazan, no subas otra versión a ciegas ni crees otra app: pásale a Claude el mensaje entero.
 
 ## Imágenes
 
 En los archivos del proyecto, `google-play/imagenes-ficha.zip`:
 
-| Hueco | Archivos |
-|---|---|
-| Icono | `icono-512.png` |
-| Gráfico destacado | `grafico-destacado.png` |
-| Teléfono | `movil-1` a `movil-4` |
-| Tableta de 7 y de 10 pulgadas | `tableta-1` a `tableta-4` |
-| Android TV | `tele-1` a `tele-4` y `banner-tele.png` |
+Qué imagen va en cada hueco y en qué orden está en el apartado 3 de [`ficha.md`](ficha.md#3-imágenes).
+Las inglesas empiezan por `en-`.

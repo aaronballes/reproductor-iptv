@@ -18,6 +18,7 @@ android {
         minSdk 22
         versionCode build
         versionName "1.${build}"
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
     }
 
     // Firma fija para que cada versión nueva se instale encima de la anterior sin borrar nada.
@@ -101,6 +102,14 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// La de Google Play sale sin el código de las librerías que no se usa: desde 2027 Google puede limitar las
+// apps con más de 10 MB sin reducir. Con -Preducir también la de prueba, para pasarla por los emuladores.
+androidComponents {
+    beforeVariants(selector().withFlavor('canal', 'play')) { v ->
+        if (v.buildType == 'release' || project.hasProperty('reducir')) v.minifyEnabled = true
     }
 }
 

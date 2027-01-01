@@ -20,11 +20,14 @@ con cuentas de usuario. El planteamiento y las fases están en `README.md`.
   también en Java normal, y `Cercanas.java` los une con Android.
   `Pantallita.java` es el canal en pequeño junto a la lista (solo tele): comparte el reproductor con
   `PlayerActivity.java` para no abrir otra conexión con el proveedor al pasar a pantalla completa y volver.
+  `Reconexion.java` decide cuándo se reconecta un canal (Java normal, `pruebas/PruebaReconexion.java`).
   El APK solo se compila en GitHub Actions. Sale en tres versiones: `src/descarga` (Downloader, con
   actualizador y todo desbloqueado), `src/play` (Google Play) y `src/amazon` (tienda de Amazon); las dos
   últimas, con Premium y sin actualizador (`src/tienda`).
   Lo que se bloquea sin Premium pasa por `conPremium()` de `apps/web/src/premium.ts`. Guías en `docs/google-play.md` y `docs/amazon.md`.
-- `pruebas/` — proveedor IPTV falso y prueba de navegador.
+- `pruebas/` — proveedor IPTV falso y prueba de navegador. `servidor.mjs` prueba listas, guía y conexiones sin navegador;
+  `teles-antiguas.cjs` mira lo compilado; `premium.sh` y `premium.cjs`, los cobros contra tiendas de mentira;
+  `emuladores/` pasa la app de verdad por emuladores de tele y móvil (`emuladores/LEEME.md`).
 - `raspberry/` — instalador, servicio systemd y actualización para la Raspberry Pi con Tailscale Funnel
   (guía en `docs/raspberry-tailscale.md`).
 

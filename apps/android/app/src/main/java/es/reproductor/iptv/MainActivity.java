@@ -254,6 +254,12 @@ public class MainActivity extends Activity {
             premium.comprar();
         }
 
+        /** «Ya lo he comprado»: pregunta a la tienda y dice qué ha encontrado. */
+        @JavascriptInterface
+        public void restaurarPremium() {
+            premium.restaurar();
+        }
+
         /** La página se pone en modo tele (mando) o en modo táctil (móvil y tableta). */
         @JavascriptInterface
         public boolean esTele() {
