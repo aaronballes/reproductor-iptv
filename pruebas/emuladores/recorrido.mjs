@@ -225,6 +225,37 @@ if (esTele) {
   check('y el mando responde', await P.hasta(enLista, 6000), await foco());
   foto('reabierta-lista');
 }
+
+// Con poca memoria, Android puede cerrar la página de dentro de la app (es un proceso aparte). La app
+// no se tiene que ir con ella: la vuelve a cargar, y si se está viendo algo, se sigue viendo.
+const caePagina = async () => {
+  P.ws.send(JSON.stringify({ id: 0, method: 'Page.crash' }));
+  await zz(5000);
+};
+await caePagina();
+viva('se cae la página');
+if (pid() !== miPid) await abrir();
+else P = await Pagina.abrir(9300).catch(() => P);
+check('la página vuelve sola, con la lista puesta', await P.hasta("!!document.querySelector('.home-tile-live')||!!document.querySelector('.channels .channel')", 20000));
+foto('pagina-recuperada');
+if (await P.js("!!document.querySelector('.home-tile-live')")) await P.toca('.home-tile-live');
+await P.hasta(enLista);
+await zz(1500);
+if (esTele) {
+  await tecla('DPAD_CENTER', 6000);
+  await tecla('DPAD_CENTER');
+} else await P.toca('.channels .channel');
+check('se pone otra vez un canal en grande', await hasta(enGrande, 10000), delante());
+await zz(5000);
+await caePagina();
+viva('se cae la página viendo un canal');
+check('y el canal se sigue viendo', enGrande() && await seMueve(), delante());
+foto('pagina-caida-en-grande');
+await tecla('BACK', 4000);
+viva('«atrás» tras caerse la página');
+P = await Pagina.abrir(9300).catch(() => P);
+check('y la página vuelve', await P.hasta("!!document.querySelector('.home-tile-live')||!!document.querySelector('.channels .channel')", 20000));
+foto('final');
 viva('al final');
 log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
 process.exitCode = fallos ? 1 : 0;

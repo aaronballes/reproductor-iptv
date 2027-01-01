@@ -9,11 +9,13 @@ export SALIDA=${SALIDA:-/tmp/emulador} ADB="$ANDROID_HOME/platform-tools/adb" AN
 herramientas="$ANDROID_HOME/cmdline-tools/latest/bin"
 mkdir -p "$SALIDA" "$ANDROID_AVD_HOME"
 echo no | "$herramientas/avdmanager" create avd -f -n prueba -k "$imagen" ${aparato:+-d "$aparato"} >/dev/null || exit 1
+# La clave de adb tiene que existir antes de arrancar: si no, la tele con Android 14 rechaza la conexión.
+"$ADB" start-server 2>/dev/null
 "$ANDROID_HOME/emulator/emulator" -avd prueba -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory "${MEMORIA:-4096}" -cores 4 >"$SALIDA/emulador.log" 2>&1 &
 pids=($!)
 trap 'kill "${pids[@]}" 2>/dev/null' EXIT
-timeout 180 "$ADB" wait-for-device || { tail "$SALIDA/emulador.log"; exit 1; }
+timeout 180 "$ADB" wait-for-device || { "$ADB" devices; tail "$SALIDA/emulador.log"; exit 1; }
 for _ in $(seq 100); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 "$ADB" root >/dev/null; sleep 3; "$ADB" wait-for-device
 "$ADB" logcat -G 16M
@@ -30,7 +32,7 @@ node pruebas/proveedor-falso.mjs >"$SALIDA/proveedor.log" 2>&1 & pids+=($!)
 "$ADB" reverse tcp:4010 tcp:4010
 for _ in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:4010/list.m3u && break; sleep 0.5; done
 
-timeout "${LIMITE:-540}" node pruebas/emuladores/recorrido.mjs
+timeout "${LIMITE:-720}" node pruebas/emuladores/recorrido.mjs
 fallo=$?
 "$ADB" shell dumpsys activity exit-info es.teleteca.app >"$SALIDA/salidas.txt" 2>&1
 "$ADB" shell dumpsys meminfo es.teleteca.app >"$SALIDA/memoria.txt" 2>&1
