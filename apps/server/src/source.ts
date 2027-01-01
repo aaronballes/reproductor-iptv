@@ -1,9 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from './config.js';
+import { UA } from './proxy.js';
 import {
   connectionsOf,
   fuenteEfectiva,
+  leerTexto,
   loadCatalog,
   parseJson,
   publicSource as toPublic,
@@ -114,12 +116,12 @@ export const setSource = (input: Record<string, unknown>) =>
 async function getText(url: string): Promise<string> {
   let res: Response;
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60_000) });
   } catch {
     throw new Error('No se ha podido conectar con el proveedor. Revisa la dirección del servidor y tu conexión.');
   }
   if (!res.ok) throw new Error(`El proveedor ha respondido con un error (${res.status}). Revisa los datos o inténtalo más tarde.`);
-  return res.text();
+  return leerTexto(await res.arrayBuffer());
 }
 
 /**
@@ -130,7 +132,7 @@ export async function accountConnections(): Promise<{ active: number; max: numbe
   const src = fuenteEfectiva(currentSource());
   if (src.kind !== 'xtream' || !src.host) return null;
   try {
-    const res = await fetch(xtreamApi(src, ''), { signal: AbortSignal.timeout(8_000) });
+    const res = await fetch(xtreamApi(src, ''), { headers: UA, signal: AbortSignal.timeout(8_000) });
     return connectionsOf(res.ok ? parseJson(await res.text()) : null);
   } catch {
     return null;
@@ -144,9 +146,21 @@ async function load(source: Source, lista: string): Promise<Catalog> {
   return { ...c, epgUrl: config.epgUrl || c.epgUrl };
 }
 
+/** Si falla una recarga, lo que se espera para volver a intentarlo mientras se sirve la lista anterior. */
+const REINTENTO_MS = 2 * 60_000;
+let falloEn = 0;
+
+/** Lista cacheada. La caducada se sigue sirviendo mientras se renueva por detrás: puede tardar mucho. */
 export async function getCatalog(force = false): Promise<Catalog> {
-  const stale = !catalog || Date.now() - catalog.loadedAt > config.refreshHours * 3_600_000;
-  if (!force && !stale) return catalog!;
+  if (force || !catalog) return recargar();
+  const ahora = Date.now();
+  if (ahora - catalog.loadedAt > config.refreshHours * 3_600_000 && ahora - falloEn > REINTENTO_MS) {
+    recargar().catch(() => (falloEn = Date.now()));
+  }
+  return catalog;
+}
+
+function recargar(): Promise<Catalog> {
   if (!loading) {
     const gen = generation;
     const p: Promise<Catalog> = load(currentSource(), listas().activa)
@@ -156,13 +170,7 @@ export async function getCatalog(force = false): Promise<Catalog> {
       });
     loading = p;
   }
-  try {
-    return await loading;
-  } catch (err) {
-    // Si falla una recarga, se sigue sirviendo la lista anterior.
-    if (catalog && !force) return catalog;
-    throw err;
-  }
+  return loading;
 }
 
 // Capítulos (y ficha) de series de Xtream ya pedidos, para no preguntar al proveedor en cada capítulo.
