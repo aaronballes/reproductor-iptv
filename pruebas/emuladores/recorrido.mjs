@@ -1,0 +1,232 @@
+// Recorre la app de verdad en un emulador (móvil o tele), con el proveedor falso, y comprueba que
+// responde, que no se va de la pantalla y que sigue viva. Lo lanza ejecutar.sh.
+// La página se mira por las herramientas de desarrollo del WebView (solo en los APK de prueba);
+// en la tele, todo lo que se pulsa es con las teclas del mando.
+import { execFileSync, execSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+const { ADB, SALIDA } = process.env;
+const APP = 'es.teleteca.app';
+const MINUTOS = Number(process.env.MINUTOS || 2);
+const zz = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const t0 = Date.now();
+const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6), ...a);
+let fallos = 0;
+let bien = 0;
+const check = (que, ok, detalle = '') => {
+  if (ok) bien++;
+  else fallos++;
+  log(ok ? '✔' : '✘', que, ok ? '' : detalle);
+};
+
+/** La página de dentro de la app. */
+class Pagina {
+  static async abrir(puerto) {
+    for (let i = 0; i < 60; i++) {
+      try {
+        const lista = await (await fetch(`http://127.0.0.1:${puerto}/json`)).json();
+        const p = lista.find((x) => x.type === 'page' && x.url.includes('index.html'));
+        if (p) {
+          const ws = new WebSocket(p.webSocketDebuggerUrl);
+          await new Promise((ok, mal) => { ws.onopen = ok; ws.onerror = mal; });
+          return new Pagina(ws);
+        }
+      } catch {
+        // Aún no ha abierto.
+      }
+      await zz(500);
+    }
+    throw new Error('La página de la app no responde');
+  }
+
+  constructor(ws) {
+    this.n = 0;
+    this.esperan = new Map();
+    this.ws = ws;
+    ws.onmessage = (m) => {
+      const o = JSON.parse(m.data);
+      this.esperan.get(o.id)?.(o);
+      this.esperan.delete(o.id);
+    };
+  }
+
+  /** Lo que vale esa expresión en la página, o 'ERR …'. */
+  js(expression) {
+    const id = ++this.n;
+    return new Promise((ok) => {
+      const tarde = setTimeout(() => this.esperan.delete(id) && ok('ERR la página no contesta'), 8000);
+      this.esperan.set(id, (r) => {
+        clearTimeout(tarde);
+        ok(r.error || r.result.exceptionDetails ? `ERR ${JSON.stringify(r).slice(0, 200)}` : r.result.result.value);
+      });
+      this.ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true, userGesture: true } }));
+    });
+  }
+
+  async hasta(expr, ms = 15000) {
+    for (const fin = Date.now() + ms; Date.now() < fin; await zz(250)) {
+      const v = await this.js(expr);
+      if (v && !String(v).startsWith('ERR')) return true;
+    }
+    return false;
+  }
+
+  toca(sel, texto = '') {
+    return this.js(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(sel)})].find(x=>x.textContent.includes(${JSON.stringify(texto)})&&x.offsetParent);if(!e)return false;e.click();return true})()`);
+  }
+
+  escribe(sel, valor) {
+    return this.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});const s=e.tagName==='SELECT';Object.getOwnPropertyDescriptor((s?HTMLSelectElement:HTMLInputElement).prototype,'value').set.call(e,${JSON.stringify(valor)});e.dispatchEvent(new Event(s?'change':'input',{bubbles:true}));return true})()`);
+  }
+}
+
+const adb = (...a) => execFileSync(ADB, a, { maxBuffer: 5e7, stdio: ['ignore', 'pipe', 'pipe'] });
+const sh = (c) => {
+  try {
+    return adb('shell', c).toString().trim();
+  } catch (e) {
+    return `ERR ${e.message.slice(0, 200)}`;
+  }
+};
+mkdirSync(`${SALIDA}/fotos`, { recursive: true });
+let nFoto = 0;
+function foto(nombre) {
+  const f = `${SALIDA}/fotos/${String(++nFoto).padStart(2, '0')}-${nombre}`;
+  try {
+    writeFileSync('/tmp/f.png', adb('exec-out', 'screencap', '-p'));
+    execSync(`ffmpeg -loglevel error -y -i /tmp/f.png -vf "scale='if(gt(iw,ih),960,-2)':'if(gt(iw,ih),-2,960)'" -q:v 6 ${f}.jpg`);
+    // Para poder verlas sin descargar nada, también en el registro.
+    if (process.env.FOTOS_EN_REGISTRO) console.log(`FOTO ${f.split('/').pop()} ${readFileSync(`${f}.jpg`).toString('base64')}`);
+  } catch (e) {
+    log('sin foto', nombre, e.message.slice(0, 100));
+  }
+}
+/** Pantalla que está delante: «es.teleteca.app/….MainActivity». */
+const delante = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity)[^\n]*? (\S+\/\S+?)[ }]/) || [])[1] || '(ninguna)';
+const pid = () => sh(`pidof ${APP}`).split(' ')[0];
+const tecla = async (k, ms = 1200) => {
+  sh(`input keyevent KEYCODE_${k}`);
+  await zz(ms);
+};
+async function hasta(ok, ms) {
+  for (const fin = Date.now() + ms; Date.now() < fin; await zz(400)) if (ok()) return true;
+  return false;
+}
+const enGrande = () => delante().includes('PlayerActivity');
+const enApp = () => delante().startsWith(APP);
+/** ¿Avanza el vídeo? (Android apunta cuánto lleva cada decodificador; aquí basta con dos fotos distintas.) */
+async function seMueve() {
+  const a = adb('exec-out', 'screencap');
+  await zz(1500);
+  return !a.equals(adb('exec-out', 'screencap'));
+}
+
+const android = sh('getprop ro.build.version.release');
+const esTele = sh('pm list features').includes('android.software.leanback');
+log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}, WebView ${(sh('dumpsys webviewupdate').match(/Current WebView package[^\n]*/) || [''])[0]}, delante: ${delante()}`);
+
+let P;
+let miPid = '';
+async function abrir() {
+  const categoria = esTele ? 'LEANBACK_LAUNCHER' : 'LAUNCHER';
+  log(sh(`am start -W -a android.intent.action.MAIN -c android.intent.category.${categoria} -n ${APP}/es.reproductor.iptv.MainActivity`).replace(/\s+/g, ' ').slice(0, 300));
+  miPid = pid();
+  adb('forward', 'tcp:9300', `localabstract:webview_devtools_remote_${miPid}`);
+  P = await Pagina.abrir(9300);
+}
+/** La app sigue delante y es la misma que se abrió: no se ha cerrado y vuelto a abrir. */
+const viva = (cuando) => check(`${cuando}: la app sigue abierta y delante`, enApp() && pid() === miPid, `delante ${delante()}, proceso ${pid()} (era ${miPid})`);
+
+await abrir();
+check('se abre y pide la lista', await P.hasta("!!document.querySelector('.bienvenida-boton')", 30000));
+foto('bienvenida');
+await zz(Number(process.env.QUIETA || 0) * 1000);
+viva('nada más abrir');
+
+await P.toca('.bienvenida-boton');
+await P.hasta("!!document.querySelector('dialog.source input[name=host]')");
+await P.escribe('dialog.source input[name=host]', 'http://127.0.0.1:4010');
+await P.escribe('dialog.source input[name=user]', 'u');
+await P.escribe('dialog.source input[name=pass]', 'p');
+await zz(500);
+await P.js("document.querySelector('dialog.source button[type=submit]').click()");
+check('carga la lista', await P.hasta("!!document.querySelector('.home-tile-live')", 40000), await P.js("(document.querySelector('dialog.source')||document.body).innerText.slice(0,500)"));
+await zz(1500);
+foto('inicio');
+viva('con la lista cargada');
+
+const foco = () => P.js("(()=>{const e=document.activeElement;return (e.closest('.channels')?'canal: ':'')+e.className+' '+e.innerText.replace(/\\s+/g,' ').slice(0,60)})()");
+const enLista = "!!document.querySelector('.channels .channel')&&!document.querySelector('.home-tile-live')";
+
+if (esTele) {
+  check('el inicio tiene el foco en «TV en directo»', /home-tile-live/.test(await foco()), await foco());
+  await tecla('DPAD_CENTER');
+  check('OK entra en la lista', await P.hasta(enLista));
+  check('la lista tiene el foco en un canal', await P.hasta("!!document.activeElement.closest('.channels')", 8000), await foco());
+  foto('lista');
+  await tecla('DPAD_CENTER', 7000);
+  check('OK pone el canal en pequeño, sin salir de la lista', enApp() && !enGrande(), delante());
+  check('el canal en pequeño se ve', await seMueve());
+  foto('pequeno');
+  await tecla('DPAD_CENTER');
+  check('OK otra vez lo pone en grande', await hasta(enGrande, 8000), delante());
+} else {
+  await P.toca('.home-tile-live');
+  check('entra en la lista', await P.hasta(enLista));
+  foto('lista');
+  await P.toca('.channels .channel');
+  check('al tocar un canal se abre en grande', await hasta(enGrande, 10000), delante());
+}
+await zz(7000);
+check('en grande se ve', await seMueve());
+foto('grande');
+viva('en grande');
+
+if (esTele) {
+  await tecla('DPAD_DOWN', 6000);
+  check('▼ cambia de canal sin salir', enGrande(), delante());
+  foto('abajo');
+  await tecla('DPAD_UP', 6000);
+  check('▲ vuelve al de antes', enGrande(), delante());
+  check('tras cambiar de canal se ve', await seMueve());
+  foto('arriba');
+}
+
+// Un rato viendo la tele: que no se vaya ni se pare.
+for (const fin = Date.now() + MINUTOS * 60000; Date.now() < fin && enGrande() && pid() === miPid; ) await zz(5000);
+check(`${MINUTOS} min después sigue en grande`, enGrande() && pid() === miPid, `delante ${delante()}, proceso ${pid()} (era ${miPid})`);
+check(`${MINUTOS} min después se sigue viendo`, await seMueve());
+foto('rato-despues');
+
+await tecla('BACK', 3000);
+check('«atrás» vuelve a la lista', enApp() && !enGrande() && await P.js(enLista) === true, delante());
+if (esTele) check('al volver, el foco está en un canal', await P.hasta("!!document.activeElement.closest('.channels')", 6000), await foco());
+foto('vuelta');
+if (esTele) {
+  await tecla('BACK', 1500);
+  check('«atrás» otra vez sube a los grupos', await P.js(enLista) === true && !/^canal/.test(await foco()), await foco());
+}
+await tecla('BACK', 1500);
+check('y otra, al inicio', await P.hasta("!!document.querySelector('.home-tile-live')", 5000), await foco());
+foto('inicio-otra-vez');
+viva('al volver al inicio');
+
+// Al menú del aparato y de vuelta.
+await tecla('HOME', 3000);
+check('con el botón de inicio del aparato sale al menú', !enApp(), delante());
+foto('menu-del-aparato');
+const antes = miPid;
+await abrir();
+await zz(1500);
+check('al volver a abrirla sigue donde estaba, sin empezar de cero', miPid === antes && await P.js("!!document.querySelector('.home-tile-live')") === true, `proceso ${miPid} (era ${antes})`);
+foto('reabierta');
+if (esTele) {
+  await tecla('DPAD_CENTER');
+  check('y el mando responde', await P.hasta(enLista, 6000), await foco());
+  foto('reabierta-lista');
+}
+viva('al final');
+log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
+process.exitCode = fallos ? 1 : 0;
+// La conexión con la página sigue abierta.
+setTimeout(() => process.exit(), 1000);

@@ -1,0 +1,83 @@
+# Prueba la app de verdad en emuladores de Android (tele y móvil). Solo a mano: Actions ›
+# «Emuladores de Android» › Run workflow. Cómo se usa: pruebas/emuladores/LEEME.md.
+name: Emuladores de Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-p912jv] # TEMPORAL
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emuladores-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compila:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build -w apps/web
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      # La de Google Play en versión de prueba: la página se puede mirar desde fuera.
+      - working-directory: apps/android
+        run: gradle --no-daemon --console=plain assemblePlayDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-de-prueba
+          path: apps/android/app/build/outputs/apk/play/debug/app-play-debug.apk
+
+  emulador:
+    needs: compila
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: tele-14, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p }
+          - { nombre: tele-14-sin-espera, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, espera: 0, quieta: 60 }
+          - { nombre: tele-14-poca-memoria, imagen: 'system-images;android-34;android-tv;x86', aparato: tv_1080p, memoria: 2048 }
+          - { nombre: tele-9, imagen: 'system-images;android-28;android-tv;x86', aparato: tv_1080p }
+          - { nombre: movil-16, imagen: 'system-images;android-36;google_apis;x86_64', aparato: pixel_5 }
+    name: ${{ matrix.nombre }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-de-prueba
+          path: /tmp/apk
+      - name: Preparar el emulador
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq ffmpeg >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${{ matrix.imagen }}" emulator platform-tools >/tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
+      - name: Pasar el recorrido
+        env:
+          ESPERA: ${{ matrix.espera }}
+          QUIETA: ${{ matrix.quieta }}
+          MEMORIA: ${{ matrix.memoria }}
+          SALIDA: /tmp/emulador
+          FOTOS_EN_REGISTRO: 1
+        run: bash pruebas/emuladores/ejecutar.sh /tmp/apk/app-play-debug.apk "${{ matrix.imagen }}" ${{ matrix.aparato }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultado-${{ matrix.nombre }}
+          path: /tmp/emulador
