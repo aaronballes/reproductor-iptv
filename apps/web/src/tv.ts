@@ -87,18 +87,30 @@ export const dialogoAbierto = (): HTMLDialogElement | null => {
 };
 
 const FOCUSABLE = 'button, input, select';
+/** En una lista larga solo se miran las filas de alrededor: lo que se busca está siempre ahí al lado. */
+const VECINAS = 40;
+
+/** Los controles entre los que puede moverse el foco desde «from». */
+function candidatos(scope: ParentNode & Node, from: HTMLElement | null): HTMLElement[] {
+  const todos = Array.prototype.slice.call(scope.querySelectorAll(FOCUSABLE)) as HTMLElement[];
+  const fila = from && from.closest('li');
+  const lista = fila && (fila.parentNode as HTMLElement | null);
+  if (!fila || !lista || !scope.contains(lista) || lista.children.length <= VECINAS * 3) return todos;
+  const i = Array.prototype.indexOf.call(lista.children, fila);
+  const cerca = (Array.prototype.slice.call(lista.children, Math.max(0, i - VECINAS), i + VECINAS + 1) as HTMLElement[]).map(
+    (li) => Array.prototype.slice.call(li.querySelectorAll(FOCUSABLE)) as HTMLElement[],
+  );
+  return ([] as HTMLElement[]).concat(todos.filter((el) => !lista.contains(el)), ...cerca);
+}
 
 /**
  * Lleva el foco al control más cercano en la dirección pulsada, según su posición en pantalla.
  * Devuelve false si no hay nada en esa dirección.
  */
 export function moveFocus(dir: Dir, scope: ParentNode & Node = document): boolean {
-  const all = Array.prototype.filter.call(
-    scope.querySelectorAll(FOCUSABLE),
-    (el: HTMLElement & { disabled?: boolean }) => !el.disabled && el.offsetParent !== null,
-  ) as HTMLElement[];
   const active = document.activeElement;
   const from = active instanceof HTMLElement && active !== document.body && scope.contains(active) ? active : null;
+  const all = candidatos(scope, from).filter((el: HTMLElement & { disabled?: boolean }) => !el.disabled && el.offsetParent !== null);
 
   if (!from) {
     const start = scope.querySelector<HTMLElement>('.channels li.active .channel') ?? all[0];
