@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -128,8 +130,67 @@ public final class PruebaWifi {
         hasta(otro, "salón", false);
     }
 
+    private static void wifi(boolean bien, String que) {
+        if (!bien) throw new IllegalStateException("Compartir en la wifi: " + que);
+    }
+
+    /** Lo que contesta el servidor a una petición, entero. */
+    private static String pide(int puerto, String peticion) throws IOException {
+        try (Socket s = new Socket("127.0.0.1", puerto)) {
+            s.setSoTimeout(10000);
+            s.getOutputStream().write(peticion.getBytes(StandardCharsets.UTF_8));
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            for (int n; (n = s.getInputStream().read(buf)) > 0; ) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        }
+    }
+
+    /** Vídeos de más de 2 GB, películas HLS de miles de trozos y directos de muchas horas. */
+    private static void videosLargos(int puerto) throws Exception {
+        ServerSocket proveedor = new ServerSocket(0);
+        Thread t = new Thread(() -> {
+            while (true) {
+                try (Socket s = proveedor.accept()) {
+                    s.getInputStream().read(new byte[4096]);
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 3000000000\r\n\r\nhola".getBytes(StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        String peli = "http://127.0.0.1:" + proveedor.getLocalPort() + "/peli.mp4";
+        ServidorWifi s = new ServidorWifi((m, r, c) -> new ServidorWifi.Respuesta(200, peli + "\n"),
+                r -> null, "1234", "clave".getBytes(StandardCharsets.UTF_8), puerto);
+        s.arrancar();
+        try {
+            String host = " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
+            String galleta = pide(puerto, "GET /entrar?pin=1234" + host + "\r\n").replaceAll("(?s)^.*Set-Cookie: ([^;]+);.*$", "$1");
+            String r = pide(puerto, "HEAD /api/stream/p1" + host + "Cookie: " + galleta + "\r\n\r\n");
+            wifi(r.startsWith("HTTP/1.1 200") && r.contains("Content-Length: 3000000000"), "un vídeo de más de 2 GB dice su tamaño: " + r);
+
+            StringBuilder lista = new StringBuilder("#EXTM3U\n");
+            for (int i = 0; i < 6000; i++) lista.append("trozo").append(i).append(".ts\n");
+            String[] trozos = s.reescribir(lista.toString(), "http://p/peli/").split("\n");
+            wifi("http://p/peli/trozo0.ts".equals(s.direccionDe(trozos[1].split("t=")[1])), "el principio de una película de 6000 trozos se puede ver");
+
+            String directo = s.reescribir("directo.m3u8", "http://p/").trim().split("t=")[1];
+            for (int i = 0; i < ServidorWifi.MAX_ENLACES + 10; i++) {
+                s.reescribir("vivo" + i + ".ts", "http://p/");
+                wifi(s.direccionDe(directo) != null, "un directo no se corta tras " + i + " trozos");
+            }
+        } finally {
+            s.parar();
+            proveedor.close();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         idiomas();
+        videosLargos(args.length > 5 ? Integer.parseInt(args[5]) : 47933);
+        System.out.println("Compartir en la wifi, vídeos largos: bien");
         appAApp(args.length > 4 ? Integer.parseInt(args[4]) : 47931);
         System.out.println("Del móvil a la app de la tele: bien");
         int puerto = Integer.parseInt(args[0]);
