@@ -1056,12 +1056,21 @@ dialog.compartir .error { margin: 0.75rem 0 0; }
 }
 
 /* Premium (versión de Google Play) */
-dialog.premium { width: 34rem; }
+dialog.premium { width: 54rem; padding: 0.9rem 1.25rem; }
 .premium-motivo { margin: 0 0 0.5rem; font-weight: 600; }
-dialog.premium .premium-ventajas { max-height: none; }
-dialog.premium .premium-ventajas li { display: block; padding: 0.5rem 0; }
+dialog.premium .premium-ventajas { display: flex; flex-wrap: wrap; max-height: none; margin-bottom: 0.5rem; }
+dialog.premium .premium-ventajas li { display: block; width: 50%; padding: 0.3rem 1rem 0.3rem 0; border: 0; }
+.premium-mensajes p { margin: 0 0 0.6rem; }
+.premium-aviso { font-weight: 600; }
 .premium-comprar { display: block; width: 100%; }
+dialog.premium button[aria-disabled=true] { opacity: 0.7; }
 dialog.premium .premium-nota { margin: 0.5rem 0 0; }
+.premium-pie { display: flex; align-items: center; margin-top: 0.75rem; }
+dialog.premium .premium-pie .close { margin-top: 0; }
+.home .premium-acaba { margin: 0.5rem 0 0; text-align: center; color: var(--muted); font-size: 0.9rem; }
+@media (max-width: 600px) {
+  dialog.premium .premium-ventajas li { width: 100%; padding: 0.25rem 0; }
+}
 
 /* El campo para elegir archivo se abre con su botón: no se enseña. */
 input[hidden] { display: none !important; }

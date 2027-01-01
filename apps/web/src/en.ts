@@ -512,6 +512,20 @@ export const EN: Record<string, string> = {
   'Google está confirmando tu pago. Premium se activará solo en cuanto termine.':
     'Google is confirming your payment. Premium will turn on by itself as soon as it’s done.',
 
+  'Lo que tenías guardado no se ha borrado.': 'Nothing you had saved has been deleted.',
+  'Abriendo el pago…': 'Opening the payment…',
+  'Ya lo he comprado': 'I already bought it',
+  'Mirando tu cuenta…': 'Checking your account…',
+  'Verás el precio antes de pagar.': 'You’ll see the price before you pay.',
+  'La compra queda en tu cuenta de Google y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.':
+    'The purchase stays in your Google account and comes back by itself on your other devices with that account. It doesn’t carry over to another store’s version.',
+  'La compra queda en tu cuenta de Amazon y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.':
+    'The purchase stays in your Amazon account and comes back by itself on your other devices with that account. It doesn’t carry over to another store’s version.',
+  'La prueba de Premium acaba en menos de un día. No se cobra nada y tus canales se siguen viendo gratis.':
+    'Your Premium trial ends in less than a day. You won’t be charged and you can keep watching your channels for free.',
+  'La prueba de Premium acaba en menos de 2 días. No se cobra nada y tus canales se siguen viendo gratis.':
+    'Your Premium trial ends in less than 2 days. You won’t be charged and you can keep watching your channels for free.',
+
   // Proveedor y listas
   'Cargando «{nombre}»…': 'Loading “{nombre}”…',
   'Ahora estás viendo «{nombre}» ({n} canales, películas y series).': 'You’re now using “{nombre}” ({n} channels, movies and series).',
@@ -566,6 +580,8 @@ export const EN: Record<string, string> = {
 /** Errores que llegan del servidor (o de la misma lógica en la app). {n} es cualquier número. */
 export const EN_ERRORES: Record<string, string> = {
   'Error {n}': 'Error {n}',
+  'Compartir en la wifi es una función Premium. Actívala en la app del aparato que comparte.':
+    'Sharing over Wi-Fi is a Premium feature. Turn it on in the app on the device that’s sharing.',
   'Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo.': 'That TV is no longer open. Open the app on the TV and try again.',
   'No se ha podido conectar con el proveedor. Revisa la dirección del servidor y la conexión a internet de este aparato.':
     'Couldn’t connect to the provider. Check the server address and this device’s internet connection.',
