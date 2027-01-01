@@ -1,6 +1,7 @@
 package es.reproductor.iptv;
 
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
@@ -14,10 +15,12 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -53,6 +56,9 @@ public class MainActivity extends Activity {
     private volatile String avisoPendiente = "";
     private volatile boolean delante;
     private WebView web;
+    /** Cuándo se abrió esta pantalla y si Android le ha cerrado la página (hay que volver a cargarla). */
+    private final long creada = SystemClock.elapsedRealtime();
+    private boolean paginaCaida;
     /** Tele: el canal en pequeño al lado de la lista (null en móviles y tabletas). */
     private Pantallita pantallita;
     /** El botón «atrás» se ha empezado a pulsar aquí. */
@@ -121,6 +127,21 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // La app solo muestra su propia interfaz.
                 return !HOST.equals(request.getUrl().getHost());
+            }
+
+            /**
+             * La página va en un proceso aparte, y Android lo puede cerrar si falta memoria. Si no se
+             * atiende, cierra también la app, aunque se esté viendo un canal: se vuelve a cargar.
+             */
+            @TargetApi(Build.VERSION_CODES.O)
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detalle) {
+                // Recién abierta: volver a cargarla acabaría igual una y otra vez.
+                if (SystemClock.elapsedRealtime() - creada < 10_000) return false;
+                paginaCaida = true;
+                // Con un canal a pantalla completa se espera a volver, para no cortarlo.
+                if (delante) recreate();
+                return true;
             }
         });
         // «Elegir archivo…» de la copia de seguridad: el explorador de archivos del aparato, si tiene.
@@ -481,6 +502,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (paginaCaida) {
+            recreate();
+            return;
+        }
         delante = true;
         web.onResume();
         actualizador.comprobar();
