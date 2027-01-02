@@ -4,6 +4,8 @@
 // de dos capítulos (mp4 con saltos por rangos, dos voces y subtítulos en dos idiomas), un vídeo
 // con audio en dos idiomas y una guía de programación XMLTV con horas relativas al momento en que se pide.
 // Con /ocupada?si=1 hace como si la cuenta se estuviera usando en otra casa: rechaza los vídeos.
+// Con /unica?si=6 solo deja ver un vídeo a la vez, y tarda 6 s en darse cuenta de que se ha soltado el anterior
+// (/unica?si=no lo quita). /pedidos dice qué películas y capítulos se han pedido y si los ha dado.
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -91,14 +93,15 @@ function sendMp4(req, res) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (!m) {
     res.setHeader('content-length', size);
-    return createReadStream(movie).pipe(res);
+    return unica === null ? createReadStream(movie).pipe(res) : despacio(res, movie);
   }
   const start = m[1] ? Number(m[1]) : size - Number(m[2]);
   const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
   res.statusCode = 206;
   res.setHeader('content-range', `bytes ${start}-${end}/${size}`);
   res.setHeader('content-length', end - start + 1);
-  createReadStream(movie, { start, end }).pipe(res);
+  if (unica === null) createReadStream(movie, { start, end }).pipe(res);
+  else despacio(res, movie, { start, end });
 }
 
 // Programa que se emite ahora (empezó hace 30 min) y el siguiente, por canal de la guía.
@@ -159,6 +162,29 @@ let ocupada = false;
 let alternativa = false;
 // El proveedor ha añadido un canal y una película al principio de su lista.
 let crecida = false;
+// Una sola conexión para películas y capítulos: segundos que tarda en quedar libre, o null si no hay límite.
+let unica = null;
+let abiertas = 0;
+let libreDesde = 0;
+const pedidos = [];
+
+/** Un trozo del vídeo poco a poco, como por internet: la conexión sigue abierta mientras se ve. */
+function despacio(res, file, opciones = {}) {
+  abiertas++;
+  const porSegundo = statSync(file).size / 20;
+  const f = createReadStream(file, { ...opciones, highWaterMark: Math.ceil(porSegundo / 4) });
+  f.on('data', (trozo) => {
+    f.pause();
+    res.write(trozo);
+    setTimeout(() => f.resume(), 250);
+  });
+  f.on('end', () => res.end());
+  res.on('close', () => {
+    f.destroy();
+    abiertas--;
+    libreDesde = Date.now() + (unica || 0) * 1000;
+  });
+}
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, base);
@@ -177,6 +203,19 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/ocupada') {
     ocupada = u.searchParams.get('si') === '1';
     return res.end(String(ocupada));
+  }
+  if (u.pathname === '/unica') {
+    unica = u.searchParams.get('si') === 'no' ? null : Number(u.searchParams.get('si'));
+    return res.end(String(unica));
+  }
+  if (u.pathname === '/pedidos') return res.end(JSON.stringify({ abiertas, pedidos }));
+  if (unica !== null && /^\/(movie|series)\//.test(u.pathname)) {
+    const libre = abiertas === 0 && Date.now() >= libreDesde;
+    pedidos.push({ id: u.pathname.match(/(\d+)\.\w+$/)?.[1], dado: libre });
+    if (!libre) {
+      res.statusCode = 403;
+      return res.end('max connections reached');
+    }
   }
   // Como un proveedor de verdad sin conexiones libres: rechaza cualquier vídeo.
   if (ocupada && /^\/(live|movie|series|hls)\/|^\/raw\.ts$/.test(u.pathname)) {

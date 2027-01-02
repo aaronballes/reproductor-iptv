@@ -4,12 +4,19 @@ name: Emuladores de Android
 
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: 'Qué probar: todo, o «serie» para solo el salto de capítulo'
+        default: ''
+      codigo:
+        description: 'Versión de la app que se prueba (rama o etiqueta, p. ej. app-v86). Vacío: la de esta rama'
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: emuladores-${{ github.ref }}
+  group: emuladores-${{ github.ref }}-${{ inputs.codigo }}
   cancel-in-progress: true
 
 jobs:
@@ -17,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.codigo }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -67,6 +76,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${{ matrix.imagen }}" emulator platform-tools >/tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
       - name: Pasar el recorrido
         env:
+          SOLO: ${{ inputs.solo }}
           ESPERA: ${{ matrix.espera }}
           QUIETA: ${{ matrix.quieta }}
           MIRAR_ENGANCHES: ${{ matrix.mirar }}

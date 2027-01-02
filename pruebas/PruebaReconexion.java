@@ -34,6 +34,14 @@ public final class PruebaReconexion {
         es(r.fallo(true, true, true, 0) + " " + r.espera(), "PRONTO 3000", "ocupada al cambiar de canal");
         es(r.fallo(true, true, true, 0) + " " + r.espera(), "TARDE 20000", "ocupada de verdad");
 
+        // Al saltar de capítulo el proveedor puede tardar en soltar el anterior: se espera sin rendirse.
+        r.abrir();
+        String esperas = "";
+        for (int i = 0; i < 14; i++) esperas += r.fallo(true, false, false, 0).name().charAt(0) + (r.espera() / 1000 + " ");
+        es(esperas.trim(), "P3 P5 P8 T20 T20 T20 T20 T20 T20 T20 T20 T20 T20 N20", "capítulo con la cuenta ocupada");
+        r.abrir();
+        es(r.fallo(true, false, false, 0) + " " + r.espera(), "PRONTO 3000", "otro capítulo empieza de cero");
+
         // Un canal que da 2 s y corta no se pide sin parar; uno que corta cada minuto, sí y enseguida.
         r.abrir();
         long ahora = 0;

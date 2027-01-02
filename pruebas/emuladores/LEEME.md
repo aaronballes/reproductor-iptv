@@ -5,6 +5,8 @@ como una persona (en la tele, con las teclas del mando), contra el proveedor fal
 
 - **En GitHub:** Actions › «Emuladores de Android» › Run workflow (cuando el archivo esté en `main`). Unos 20 minutos.
   Cada comprobación sale en el registro con ✔ o ✘, y las fotos, en los artefactos `resultado-…`.
+  Con «solo» = `serie` se prueba nada más el salto de capítulo (unos 15 minutos), y con «codigo», otra versión de la
+  app (`app-v86`, por ejemplo) con las pruebas de esta rama.
 - **En un ordenador** con el SDK de Android, `ffmpeg` y Node 22:
   `bash pruebas/emuladores/ejecutar.sh app-play-debug.apk 'system-images;android-34;android-tv;x86' tv_1080p`.
   Las fotos y registros quedan en `/tmp/emulador` (o en `$SALIDA`).

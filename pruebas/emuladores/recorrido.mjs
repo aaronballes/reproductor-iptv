@@ -176,6 +176,80 @@ await zz(1500);
 foto('inicio');
 viva('con la lista cargada');
 
+/**
+ * Pasar de capítulo con ⏭ cuando el proveedor solo deja una conexión y tarda en soltar la anterior: tiene
+ * que acabar viéndose el siguiente sin tocar nada, y también otro que se elija al volver a la lista.
+ */
+async function saltarCapitulos() {
+  const falso = async (ruta) => (await fetch(`http://127.0.0.1:4010${ruta}`)).json().catch(() => null);
+  const capitulo = (n) => P.toca('.episodes .channel', n);
+  /** Espera a que el proveedor esté dando ese capítulo. Dice los segundos, o -1. */
+  const dando = async (id, segundos, desde = 0) => {
+    for (let i = 0; i <= segundos; i++, await zz(1000)) {
+      const { pedidos } = await falso('/pedidos');
+      if (pedidos.slice(desde).some((p) => p.id === id && p.dado)) return i;
+    }
+    return -1;
+  };
+  const cuantos = async () => (await falso('/pedidos')).pedidos.length;
+  const resumen = async (desde) => (await falso('/pedidos')).pedidos.slice(desde).map((p) => p.id + (p.dado ? '✔' : '✘')).join(' ');
+  // ⏭ como lo pulsa una persona: en la tele, OK saca los controles con la pausa enfocada y ⏭ está dos a la derecha.
+  const siguiente = async () => {
+    if (!esTele) return tecla('MEDIA_NEXT', 500);
+    await tecla('DPAD_CENTER', 700);
+    await tecla('DPAD_RIGHT', 300);
+    await tecla('DPAD_RIGHT', 300);
+    foto('en-siguiente');
+    await tecla('DPAD_CENTER', 500);
+  };
+  const lista = async () => {
+    for (let i = 0; i < 4 && enGrande(); i++) await tecla('BACK', 1500);
+    await P.hasta("!!document.querySelector('.episodes .channel')", 8000);
+  };
+  await P.toca('.home-tile-series');
+  await P.hasta("!!document.querySelector('.cats')");
+  await P.toca('.cats .channel', 'Dramas');
+  await P.hasta("[...document.querySelectorAll('.channels .channel')].some(x=>x.textContent.includes('Serie de Prueba'))");
+  await P.toca('.channels .channel', 'Serie de Prueba');
+  check('serie: se ven los capítulos', await P.hasta("!!document.querySelector('.episodes .channel')"));
+
+  for (const tarda of [6, 45]) {
+    await falso('/unica?si=0');
+    await zz(1000);
+    await falso(`/unica?si=${tarda}`);
+    let n = await cuantos();
+    await capitulo('El comienzo');
+    check(`serie (suelta a los ${tarda} s): se abre el primer capítulo`, await dando('301', 10, n) >= 0, await resumen(n));
+    await zz(4000);
+    n = await cuantos();
+    await siguiente();
+    const s = await dando('302', tarda + 45, n);
+    await zz(3000);
+    log(`  el siguiente, a los ${s} s: ${await resumen(n)}`);
+    foto(`siguiente-${tarda}`);
+    check(`serie (suelta a los ${tarda} s): ⏭ acaba poniendo el siguiente solo`, s >= 0 && enGrande() && await seMueve(), await resumen(n));
+    n = await cuantos();
+    await lista();
+    await capitulo('El comienzo');
+    const o = await dando('301', tarda + 45, n);
+    await zz(3000);
+    log(`  otro desde la lista, a los ${o} s: ${await resumen(n)}`);
+    check(`serie (suelta a los ${tarda} s): y otro elegido en la lista también arranca`, o >= 0 && enGrande() && await seMueve(), await resumen(n));
+    foto(`otro-${tarda}`);
+    await lista();
+    await falso('/unica?si=0');
+    await zz(tarda * 1000);
+  }
+  await falso('/unica?si=no');
+  viva('tras pasar de capítulo');
+  for (let i = 0; i < 6 && !(await P.js("!!document.querySelector('.home-tile-live')")); i++) await tecla('BACK', 1500);
+}
+await saltarCapitulos();
+if (process.env.SOLO === 'serie') {
+  log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
+  process.exit(fallos ? 1 : 0);
+}
+
 const foco = () => P.js("(()=>{const e=document.activeElement;return (e.closest('.channels')?'canal: ':'')+e.className+' '+e.innerText.replace(/\\s+/g,' ').slice(0,60)})()");
 const enLista = "!!document.querySelector('.channels .channel')&&!document.querySelector('.home-tile-live')";
 

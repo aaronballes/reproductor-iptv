@@ -226,7 +226,7 @@ final class Pantallita {
             if (abierto) reconexion.seguir(t.usandoAlt, player.getPlaybackState() == Player.STATE_READY, SystemClock.elapsedRealtime());
             player.addListener(oyente);
         } else if (player == null) {
-            player = PlayerActivity.crear(pantalla);
+            player = PlayerActivity.crear(pantalla, true);
             player.addListener(oyente);
         }
         PlayerActivity.ponerPistas(player, voz, subtitulos);
