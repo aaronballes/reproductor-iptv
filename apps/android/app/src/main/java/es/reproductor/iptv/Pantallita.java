@@ -213,6 +213,7 @@ final class Pantallita {
         aviso.setVisibility(View.GONE);
         reconexion.abrir();
         esperandoRed = false;
+        view.setKeepScreenOn(true);
         boolean abierto = false;
         if (vuelta != null) {
             handler.removeCallbacks(olvidarVuelta);
@@ -322,6 +323,8 @@ final class Pantallita {
                 handler.postDelayed(reintentar, reconexion.espera());
                 break;
             default:
+                // Ya no se insiste: que la tele pueda apagar la pantalla.
+                view.setKeepScreenOn(false);
         }
         avisar(PlayerActivity.porQue(pantalla, error, true) + "\n" + Textos.t("Prueba con otro de la lista."));
     }

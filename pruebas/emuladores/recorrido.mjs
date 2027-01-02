@@ -232,14 +232,14 @@ proveedor('SIGCONT');
 await zz(30000);
 check('tras 30 s sin recibir nada, el canal vuelve solo', enGrande() && await seMueve(), delante());
 foto('proveedor-vuelve');
-log('energía', sh("dumpsys power | grep -E 'mStayOn|ScreenOffTimeout|WAKE_LOCK'")); // TEMPORAL
 check('sin tocar nada, también tras reconectar, la pantalla sigue encendida', pantalla() === 'Awake', pantalla());
 // En la tele, con el mando; en el móvil, tocando: sale la pausa en el centro y se pulsa.
 const pausa = async (k, ms) => {
   if (esTele) return tecla(k, ms);
   const [, w, h] = sh('dumpsys window displays').match(/cur=(\d+)x(\d+)/);
   const toque = `input tap ${w / 2} ${h / 2}`;
-  sh(`${toque}; sleep 1; ${toque}`);
+  // En pausa los botones ya están a la vista: con un toque basta.
+  sh(k === 'MEDIA_PLAY' ? toque : `${toque}; sleep 1; ${toque}`);
   await zz(ms);
 };
 await pausa('MEDIA_PAUSE', 45000);
@@ -361,11 +361,35 @@ if (!esTele) {
   await zz(3000);
   viva('después del fallo');
 }
-// Para saber que lo de arriba vale: sin vídeo, este aparato sí se apaga con ese mismo ajuste.
+// Para saber que lo de arriba vale: sin vídeo, este aparato sí se apaga con ese mismo ajuste. (Mientras se mira
+// la página por dentro, Android no apaga la pantalla: se deja de mirar.)
+P.ws.close();
 sh(`${ajuste} 0; settings put system screen_off_timeout 15000`);
 await zz(45000);
-log('energía', sh("dumpsys power | grep -E 'mStayOn|mWakeLockSummary|ScreenOffTimeout|SleepTimeout|WAKE_LOCK|mUserActivitySummary|mIsPowered|imeoutOverride'")); // TEMPORAL
 check('sin vídeo, la pantalla sí se apaga sola (control)', pantalla() !== 'Awake', pantalla());
+
+// Con 5 minutos en pausa se deja apagar la pantalla y se cierra el vídeo, para soltar la conexión.
+sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
+await zz(3000);
+await abrir();
+await P.hasta("!!document.querySelector('.home-tile-live')||!!document.querySelector('.channels .channel')", 20000);
+await P.toca('.home-tile-live');
+await P.hasta(enLista);
+await zz(1500);
+if (esTele) {
+  await tecla('DPAD_CENTER', 6000);
+  await tecla('DPAD_CENTER');
+} else await P.toca('.channels .channel');
+await hasta(enGrande, 10000);
+P.ws.close();
+await zz(8000);
+await pausa('MEDIA_PAUSE', 4 * 60000);
+check('a los 4 min en pausa sigue encendida y abierto', pantalla() === 'Awake' && enGrande(), `${pantalla()}, ${delante()}`);
+await zz(110000);
+check('pasados 5 min en pausa, la pantalla se apaga', pantalla() !== 'Awake', pantalla());
+sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
+await zz(3000);
+check('y el vídeo se ha cerrado', !enGrande(), delante());
 log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
 process.exitCode = fallos ? 1 : 0;
 // La conexión con la página sigue abierta.

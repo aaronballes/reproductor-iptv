@@ -3,7 +3,7 @@
 Instala la versión de Google Play en una tele con Android 14, otra con Android 9 y un móvil con Android 16, y la maneja
 como una persona (en la tele, con las teclas del mando), contra el proveedor falso.
 
-- **En GitHub:** Actions › «Emuladores de Android» › Run workflow (cuando el archivo esté en `main`). Unos 15 minutos.
+- **En GitHub:** Actions › «Emuladores de Android» › Run workflow (cuando el archivo esté en `main`). Unos 20 minutos.
   Cada comprobación sale en el registro con ✔ o ✘, y las fotos, en los artefactos `resultado-…`.
 - **En un ordenador** con el SDK de Android, `ffmpeg` y Node 22:
   `bash pruebas/emuladores/ejecutar.sh app-play-debug.apk 'system-images;android-34;android-tv;x86' tv_1080p`.
