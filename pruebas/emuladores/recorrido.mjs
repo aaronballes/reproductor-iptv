@@ -211,6 +211,8 @@ async function saltarCapitulos() {
   await P.toca('.cats .channel', 'Dramas');
   await P.hasta("[...document.querySelectorAll('.channels .channel')].some(x=>x.textContent.includes('Serie de Prueba'))");
   await P.toca('.channels .channel', 'Serie de Prueba');
+  await P.hasta("!!document.querySelector('dialog.ficha[open] .ficha-ver')");
+  await P.toca('dialog.ficha[open] .ficha-ver');
   check('serie: se ven los capítulos', await P.hasta("!!document.querySelector('.episodes .channel')"));
 
   for (const tarda of [6, 45]) {
@@ -223,6 +225,8 @@ async function saltarCapitulos() {
     await zz(4000);
     n = await cuantos();
     await siguiente();
+    await zz(2500);
+    foto(`esperando-${tarda}`);
     const s = await dando('302', tarda + 45, n);
     await zz(3000);
     log(`  el siguiente, a los ${s} s: ${await resumen(n)}`);
