@@ -213,7 +213,11 @@ if (esTele) {
   foto('arriba');
 }
 
-// Un rato viendo la tele: que no se vaya ni se pare.
+// Un rato viendo la tele sin tocar nada: que no se vaya ni se pare, aunque el aparato apague la pantalla a los 15 s.
+const pantalla = () => (sh('dumpsys power').match(/mWakefulness=(\w+)/) || [])[1];
+const ajuste = 'settings put global stay_on_while_plugged_in';
+const antesApagado = sh('settings get system screen_off_timeout');
+sh(`${ajuste} 0; settings put system screen_off_timeout 15000`);
 for (const fin = Date.now() + MINUTOS * 60000; Date.now() < fin && enGrande() && pid() === miPid; ) await zz(5000);
 check(`${MINUTOS} min después sigue en grande`, enGrande() && pid() === miPid, `delante ${delante()}, proceso ${pid()} (era ${miPid})`);
 check(`${MINUTOS} min después se sigue viendo`, await seMueve());
@@ -228,6 +232,14 @@ proveedor('SIGCONT');
 await zz(30000);
 check('tras 30 s sin recibir nada, el canal vuelve solo', enGrande() && await seMueve(), delante());
 foto('proveedor-vuelve');
+check('sin tocar nada, también tras reconectar, la pantalla sigue encendida', pantalla() === 'Awake', pantalla());
+await tecla('MEDIA_PAUSE', 45000);
+check('en pausa tampoco se apaga ni se cierra', pantalla() === 'Awake' && enGrande(), `${pantalla()}, ${delante()}`);
+check('y está en pausa de verdad', !(await seMueve()));
+foto('pausa');
+await tecla('MEDIA_PLAY', 12000);
+check('al seguir, se ve', enGrande() && await seMueve(), delante());
+sh(`${ajuste} 7; settings put system screen_off_timeout ${antesApagado}`);
 
 await tecla('BACK', 3000);
 check('«atrás» vuelve a la lista', enApp() && !enGrande() && await P.js(enLista) === true, delante());
@@ -340,6 +352,10 @@ if (!esTele) {
   await zz(3000);
   viva('después del fallo');
 }
+// Para saber que lo de arriba vale: sin vídeo, este aparato sí se apaga con ese mismo ajuste.
+sh(`${ajuste} 0; settings put system screen_off_timeout 15000`);
+await zz(45000);
+check('sin vídeo, la pantalla sí se apaga sola (control)', pantalla() !== 'Awake', pantalla());
 log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
 process.exitCode = fallos ? 1 : 0;
 // La conexión con la página sigue abierta.

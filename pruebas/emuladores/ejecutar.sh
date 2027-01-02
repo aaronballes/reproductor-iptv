@@ -34,7 +34,7 @@ export PROVEEDOR=$!
 "$ADB" reverse tcp:4010 tcp:4010
 for _ in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:4010/list.m3u && break; sleep 0.5; done
 
-timeout "${LIMITE:-960}" node pruebas/emuladores/recorrido.mjs
+timeout "${LIMITE:-1200}" node pruebas/emuladores/recorrido.mjs
 fallo=$?
 "$ADB" shell dumpsys activity exit-info es.teleteca.app >"$SALIDA/salidas.txt" 2>&1
 "$ADB" shell dumpsys meminfo es.teleteca.app >"$SALIDA/memoria.txt" 2>&1

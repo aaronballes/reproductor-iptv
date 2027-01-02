@@ -81,8 +81,6 @@ public class PlayerActivity extends Activity {
     static final String DATOS = "datos";
     static final String CIERRE = "cierre";
 
-    /** En pausa (o sin poder verse) la pantalla sigue encendida este rato; luego se apaga como siempre. */
-    private static final long PANTALLA_EN_PAUSA = 5 * 60000L;
 
     static final class Item {
         final String id;
@@ -298,21 +296,6 @@ public class PlayerActivity extends Activity {
                 && (como == Player.STATE_BUFFERING || como == Player.STATE_READY);
     }
 
-    private final Runnable soltarPantalla = () -> pantallaEncendida(false);
-
-    /** Que no se apague la pantalla mientras se ve algo. */
-    private void pantallaEncendida(boolean si) {
-        handler.removeCallbacks(soltarPantalla);
-        if (si) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        view.setKeepScreenOn(si);
-    }
-
-    private void soltarPantallaLuego() {
-        handler.removeCallbacks(soltarPantalla);
-        handler.postDelayed(soltarPantalla, PANTALLA_EN_PAUSA);
-    }
-
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
         if (elegido != actual) {
@@ -332,6 +315,7 @@ public class PlayerActivity extends Activity {
             viejo.finish();
         }
         activa = new WeakReference<>(this);
+        // La pantalla no se apaga sola mientras el vídeo está abierto, tampoco en pausa.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int startAt = 0;
         String voz = "es";
@@ -792,8 +776,6 @@ public class PlayerActivity extends Activity {
             if (state == Player.STATE_READY) {
                 reconexion.viendose(SystemClock.elapsedRealtime());
                 fallido = false;
-                pantallaEncendida(true);
-                if (!player.getPlayWhenReady()) soltarPantallaLuego();
                 if (sinImagen.isEmpty()) ocultarAviso();
                 else if (!avisoSueno) mostrarAviso(sinImagen);
             } else if (state == Player.STATE_ENDED && live) {
@@ -807,10 +789,7 @@ public class PlayerActivity extends Activity {
 
         @Override
         public void onPlayWhenReadyChanged(boolean seguir, int reason) {
-            if (seguir) {
-                pantallaEncendida(true);
-                if (cortadoEnPausa) reintentar();
-            } else soltarPantallaLuego();
+            if (seguir && cortadoEnPausa) reintentar();
         }
 
         @Override
@@ -906,7 +885,6 @@ public class PlayerActivity extends Activity {
                 mostrarAviso(porQue(this, error, live) + "\n" + (live ? otroCanal()
                         : tactil ? Textos.t("Toca la pantalla y pulsa ▶ para volver a intentarlo.")
                         : Textos.t("Pulsa OK para volver a intentarlo o vuelve con Atrás.")));
-                soltarPantallaLuego();
         }
     }
 
