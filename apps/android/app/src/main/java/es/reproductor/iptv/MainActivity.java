@@ -1,6 +1,7 @@
 package es.reproductor.iptv;
 
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
@@ -14,10 +15,12 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -53,6 +56,9 @@ public class MainActivity extends Activity {
     private volatile String avisoPendiente = "";
     private volatile boolean delante;
     private WebView web;
+    /** Cuándo se abrió esta pantalla y si Android le ha cerrado la página (hay que volver a cargarla). */
+    private final long creada = SystemClock.elapsedRealtime();
+    private boolean paginaCaida;
     /** Tele: el canal en pequeño al lado de la lista (null en móviles y tabletas). */
     private Pantallita pantallita;
     /** El botón «atrás» se ha empezado a pulsar aquí. */
@@ -122,6 +128,21 @@ public class MainActivity extends Activity {
                 // La app solo muestra su propia interfaz.
                 return !HOST.equals(request.getUrl().getHost());
             }
+
+            /**
+             * La página va en un proceso aparte, y Android lo puede cerrar si falta memoria. Si no se
+             * atiende, cierra también la app, aunque se esté viendo un canal: se vuelve a cargar.
+             */
+            @TargetApi(Build.VERSION_CODES.O)
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detalle) {
+                // Recién abierta: volver a cargarla acabaría igual una y otra vez.
+                if (SystemClock.elapsedRealtime() - creada < 10_000) return false;
+                paginaCaida = true;
+                // Con un canal a pantalla completa se espera a volver, para no cortarlo.
+                if (delante) recreate();
+                return true;
+            }
         });
         // «Elegir archivo…» de la copia de seguridad: el explorador de archivos del aparato, si tiene.
         web.setWebChromeClient(new WebChromeClient() {
@@ -149,8 +170,7 @@ public class MainActivity extends Activity {
         // Si se vuelve desde la lista de apps recientes, la notificación ya se atendió en su día.
         if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) abrirAviso(getIntent());
         web.requestFocus();
-        if (saved != null) web.restoreState(saved);
-        else web.loadUrl("https://" + HOST + "/index.html");
+        if (saved == null || web.restoreState(saved) == null) web.loadUrl("https://" + HOST + "/index.html");
     }
 
     /**
@@ -174,7 +194,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        // Con la página caída no hay nada que guardar (en Android 9 volvería en negro): se empieza por el inicio.
+        if (!paginaCaida) web.saveState(out);
     }
 
     /** Lo que la página puede pedir a la app. */
@@ -231,6 +252,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void comprarPremium() {
             premium.comprar();
+        }
+
+        /** «Ya lo he comprado»: pregunta a la tienda y dice qué ha encontrado. */
+        @JavascriptInterface
+        public void restaurarPremium() {
+            premium.restaurar();
         }
 
         /** La página se pone en modo tele (mando) o en modo táctil (móvil y tableta). */
@@ -481,6 +508,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (paginaCaida) {
+            recreate();
+            return;
+        }
         delante = true;
         web.onResume();
         actualizador.comprobar();

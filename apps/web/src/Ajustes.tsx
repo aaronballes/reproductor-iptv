@@ -153,7 +153,7 @@ function Privacidad() {
     <section className="privacidad">
       <h3>{t('Privacidad')}</h3>
       <p className="hint-text">
-        {t('El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.')}
+        {t('El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas propias y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.')}
       </p>
       <p className="hint-text">
         {t('Política completa: {url}', { url: 'github.com/aaronballes/reproductor-iptv/blob/main/docs/privacidad.md' })}

@@ -28,8 +28,8 @@ export const EN: Record<string, string> = {
     'Saved on this device for all profiles. Audio and subtitles are used when the movie or episode includes them.',
   'Cerrar': 'Close',
   'Privacidad': 'Privacy',
-  'El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.':
-    'Your provider details, profiles, favorites and watch history are stored only on this device. The app has no ads or analytics and never sends that data to its author: it connects directly to the provider you add.',
+  'El enlace con tu proveedor, los perfiles, los favoritos y lo que has visto se guardan solo en este aparato. La app no tiene anuncios ni estadísticas propias y no envía esos datos a su autor: se conecta directamente con el proveedor que tú pongas.':
+    'Your provider details, profiles, favorites and watch history are stored only on this device. The app has no ads and no analytics of its own, and never sends that data to its author: it connects directly to the provider you add.',
   'Política completa: {url}': 'Full policy: {url}',
   'Prueba del mando: pulsa una flecha o mueve el puntero.': 'Remote test: press an arrow or move the pointer.',
   'Prueba del mando: llega la tecla «{k}» ({n}). Esta tele manda las flechas a la app.':
@@ -100,7 +100,7 @@ export const EN: Record<string, string> = {
   'Ver «{que}» en la tele': 'Watch “{que}” on TV',
   'Elegir aquí y que lo ponga la tele': 'Choose here and play it on the TV',
   'Abre Teleteca IPTV en tu Fire TV o Android TV': 'Open Teleteca IPTV on your Fire TV or Android TV',
-  'Tiene que estar en la misma wifi que este móvil. La tele aparecerá aquí sola.': 'It must be on the same Wi-Fi as this phone. The TV will show up here by itself.',
+  'Tiene que estar en la misma wifi que este aparato. La tele aparecerá aquí sola.': 'It must be on the same Wi-Fi as this device. The TV will show up here by itself.',
   'Si tu tele no tiene la app, abre su navegador y escribe:': 'If your TV doesn’t have the app, open its browser and type:',
   '📺 Lo que toques se verá en «{tele}»': '📺 Whatever you tap plays on “{tele}”',
   'Falta el permiso de «{tele}»': 'Waiting for permission from “{tele}”',
@@ -116,7 +116,7 @@ export const EN: Record<string, string> = {
   'Toca lo que quieras ver': 'Tap what you want to watch',
   'Dejar de mandar a la tele': 'Disconnect from the TV',
   'Volver a la lista': 'Back to the list',
-  'Verlo en el móvil': 'Watch on this phone',
+  'Verlo aquí': 'Watch here',
   'La tele ya no contesta. Mira que siga encendida y con la app abierta.': 'The TV isn’t answering. Check that it’s on and the app is open.',
   'La tele no consigue abrirlo. Prueba con otro canal o vídeo.': 'The TV can’t open it. Try another channel or video.',
   'La tele no lo ha puesto todavía. Vuelve a tocarlo o elige otra cosa.': 'The TV hasn’t started it yet. Tap it again or choose something else.',
@@ -203,6 +203,10 @@ export const EN: Record<string, string> = {
     'OK pause and more options · ◀▶ 10 s · ▼ language and subtitles · Back to the list',
   '← Series': '← Series',
   'Temporada {n}': 'Season {n}',
+  'Temporada': 'Season',
+  'Cargando los capítulos…': 'Loading episodes…',
+  'No se ha podido cargar el reproductor. Comprueba la conexión y vuelve a abrir la app.': 'The player could not be loaded. Check your connection and open the app again.',
+  'Cargando la lista…': 'Loading the list…',
   'Capítulo {n}': 'Episode {n}',
   '← Categorías': '← Categories',
   'Resultados': 'Results',
@@ -458,6 +462,12 @@ export const EN: Record<string, string> = {
     'Your provider account is already in use on another device. Close the app on the other device, or wait until they finish, and try again.',
   'No se puede reproducir este canal ahora mismo.': 'This channel can’t be played right now.',
   'No se puede reproducir este vídeo ahora mismo.': 'This video can’t be played right now.',
+  'Este navegador no puede con el formato de este canal. Prueba con otro navegador, con la app o con otro canal.':
+    'This browser can’t play this channel’s format. Try another browser, the app or another channel.',
+  'Este navegador no puede con el formato de este vídeo. Prueba con otro navegador o con la app.':
+    'This browser can’t play this video’s format. Try another browser or the app.',
+  '🔇 Este navegador no puede con el sonido de este canal (Dolby). Prueba con la app o con otro canal.':
+    '🔇 This browser can’t play this channel’s sound (Dolby). Try the app or another channel.',
   'Este navegador no admite el formato de este canal.': 'This browser doesn’t support this channel’s format.',
   'Seguir': 'Play',
   'Pausa': 'Pause',
@@ -511,6 +521,20 @@ export const EN: Record<string, string> = {
     'One-time payment, no subscription. Premium is for the player: it doesn’t include channels or lists.',
   'Google está confirmando tu pago. Premium se activará solo en cuanto termine.':
     'Google is confirming your payment. Premium will turn on by itself as soon as it’s done.',
+
+  'Lo que tenías guardado no se ha borrado.': 'Nothing you had saved has been deleted.',
+  'Abriendo el pago…': 'Opening the payment…',
+  'Ya lo he comprado': 'I already bought it',
+  'Mirando tu cuenta…': 'Checking your account…',
+  'Verás el precio antes de pagar.': 'You’ll see the price before you pay.',
+  'La compra queda en tu cuenta de Google y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.':
+    'The purchase stays in your Google account and comes back by itself on your other devices with that account. It doesn’t carry over to another store’s version.',
+  'La compra queda en tu cuenta de Amazon y vuelve sola en tus otros aparatos con esa cuenta. No pasa a la versión de otra tienda.':
+    'The purchase stays in your Amazon account and comes back by itself on your other devices with that account. It doesn’t carry over to another store’s version.',
+  'La prueba de Premium acaba en menos de un día. No se cobra nada y tus canales se siguen viendo gratis.':
+    'Your Premium trial ends in less than a day. You won’t be charged and you can keep watching your channels for free.',
+  'La prueba de Premium acaba en menos de 2 días. No se cobra nada y tus canales se siguen viendo gratis.':
+    'Your Premium trial ends in less than 2 days. You won’t be charged and you can keep watching your channels for free.',
 
   // Proveedor y listas
   'Cargando «{nombre}»…': 'Loading “{nombre}”…',
@@ -566,6 +590,8 @@ export const EN: Record<string, string> = {
 /** Errores que llegan del servidor (o de la misma lógica en la app). {n} es cualquier número. */
 export const EN_ERRORES: Record<string, string> = {
   'Error {n}': 'Error {n}',
+  'Compartir en la wifi es una función Premium. Actívala en la app del aparato que comparte.':
+    'Sharing over Wi-Fi is a Premium feature. Turn it on in the app on the device that’s sharing.',
   'Esa tele ya no está abierta. Abre la app en la tele y vuelve a intentarlo.': 'That TV is no longer open. Open the app on the TV and try again.',
   'No se ha podido conectar con el proveedor. Revisa la dirección del servidor y la conexión a internet de este aparato.':
     'Couldn’t connect to the provider. Check the server address and this device’s internet connection.',
@@ -607,4 +633,7 @@ export const EN_ERRORES: Record<string, string> = {
   'Película no encontrada': 'Movie not found',
   'Capítulo no encontrado': 'Episode not found',
   'No se ha podido mandar a la tele. Vuelve a elegirlo.': 'Couldn’t send it to the TV. Choose it again.',
+  'No se ha entendido la petición. Vuelve a intentarlo.': 'The request wasn’t understood. Try again.',
+  'Algo ha fallado en la aplicación. Vuelve a intentarlo.': 'Something went wrong in the app. Try again.',
+  'El proveedor no ha mandado bien este canal. Prueba otra vez.': 'The provider didn’t send this channel correctly. Try again.',
 };

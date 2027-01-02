@@ -31,6 +31,7 @@ export function Buscar({
   const [res, setRes] = useState<Resultados | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [intento, setIntento] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const parental = useParental();
   useFlechas(onClose);
@@ -62,7 +63,7 @@ export function Buscar({
       stale = true;
       clearTimeout(timer);
     };
-  }, [q, parental]);
+  }, [q, parental, intento]);
 
   const nada = res && GRUPOS.every((g) => res[g.id].total === 0);
 
@@ -86,6 +87,7 @@ export function Buscar({
             ref={input}
             type="search"
             name="buscar"
+            aria-label={t('Nombre del canal, la película o la serie')}
             enterKeyHint="search"
             autoComplete="off"
             placeholder={t('Nombre del canal, la película o la serie')}
@@ -94,11 +96,25 @@ export function Buscar({
           />
         </form>
         {tv && <p className="hint">{t('OK escribir · ▼ ir a los resultados · Atrás volver al inicio')}</p>}
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <div className="error-lista" role="alert">
+            <p className="error">{error}</p>
+            <button
+              className="reintentar"
+              onClick={() => {
+                setError('');
+                setIntento((n) => n + 1);
+                input.current?.focus();
+              }}
+            >
+              {t('Reintentar')}
+            </button>
+          </div>
+        )}
         {!res && !error && q.trim().length < 2 && (
           <p className="empty">{t('Escribe al menos dos letras. Busca a la vez en TV en directo, películas y series.')}</p>
         )}
-        {busy && !res && <p className="empty">{t('Buscando…')}</p>}
+        {busy && !res && !error && <p className="empty">{t('Buscando…')}</p>}
         {nada && !busy && <p className="empty">{t('No hay nada que se llame así. Prueba con otra palabra.')}</p>}
         {res &&
           GRUPOS.filter((g) => res[g.id].total > 0).map((g) => (

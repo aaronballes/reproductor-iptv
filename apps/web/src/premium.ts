@@ -14,6 +14,10 @@ export interface EstadoPremium {
   precio: string;
   /** Pago empezado que la tienda aún no ha confirmado. */
   pendiente: boolean;
+  /** Lo que la tienda está haciendo ahora, a petición de quien usa la app. */
+  ocupado: '' | 'comprar' | 'restaurar';
+  /** Lo que se ha encontrado al restaurar la compra, si no es un error. */
+  aviso: string;
   error: string;
 }
 
@@ -36,6 +40,8 @@ function leerEstado(json: string | undefined): EstadoPremium | null {
     hasta: e.hasta,
     precio: typeof e.precio === 'string' ? e.precio : '',
     pendiente: Boolean(e.pendiente),
+    ocupado: e.ocupado === 'comprar' || e.ocupado === 'restaurar' ? e.ocupado : '',
+    aviso: typeof e.aviso === 'string' ? e.aviso : '',
     error: typeof e.error === 'string' ? e.error : '',
   };
 }
@@ -48,8 +54,8 @@ export function estadoPremium(): EstadoPremium | null {
 
 export const activoPremium = (e: EstadoPremium | null) => !e || e.comprado || Date.now() < e.hasta;
 
-/** Días de prueba que quedan (el último cuenta como 1). */
-export const diasPrueba = (e: EstadoPremium) => Math.max(0, Math.ceil((e.hasta - Date.now()) / 86_400_000));
+/** Días de prueba que quedan (el último cuenta como 1). Nunca más de 7, aunque el reloj vaya mal. */
+export const diasPrueba = (e: EstadoPremium) => Math.min(7, Math.max(0, Math.ceil((e.hasta - Date.now()) / 86_400_000)));
 
 const oyentes: ((e: EstadoPremium | null) => void)[] = [];
 
@@ -59,7 +65,10 @@ export function usePremium(): EstadoPremium | null {
   useEffect(() => {
     if (!estadoPremium()) return;
     oyentes.push(setEstado);
-    window.iptvPremium = (json) => oyentes.slice().forEach((fn) => fn(leerEstado(json)));
+    window.iptvPremium = (json) => {
+      const e = leerEstado(json);
+      if (e) oyentes.slice().forEach((fn) => fn(e));
+    };
     const timer = window.setInterval(() => setEstado(estadoPremium()), 60_000);
     return () => {
       oyentes.splice(oyentes.indexOf(setEstado), 1);
@@ -88,4 +97,14 @@ export function conPremium(motivo: Motivo): boolean {
 
 export function comprarPremium() {
   window.IPTVNativo?.comprarPremium?.();
+}
+
+const conRestaurar = () => window.IPTVNativo as { restaurarPremium?(): void } | undefined;
+
+/** ¿Puede esta versión de la app preguntar a la tienda por una compra ya hecha? */
+export const puedeRestaurar = () => typeof conRestaurar()?.restaurarPremium === 'function';
+
+/** «Ya lo he comprado»: pregunta a la tienda. La respuesta llega en el estado (comprado, aviso o error). */
+export function restaurarPremium() {
+  conRestaurar()?.restaurarPremium?.();
 }

@@ -4,6 +4,7 @@
 // (catalogo.ts y xmltv.ts). El vídeo lo pone el reproductor de Android.
 
 import {
+  conGuia,
   connectionsOf,
   findChannels,
   guardaPasado,
@@ -11,6 +12,7 @@ import {
   idsNuevos,
   kindOf,
   fuenteEfectiva,
+  leerTexto,
   loadCatalog,
   parseJson,
   publicSource,
@@ -60,6 +62,7 @@ interface Puente {
   /** Premium (premium.ts): JSON de EstadoPremium, o vacío si está todo desbloqueado; y abrir el pago. */
   premium?(): string;
   comprarPremium?(): void;
+  restaurarPremium?(): void;
   /** ¿Es una tele (Fire TV, Android TV) y no un móvil o una tableta? (No existe en las primeras versiones.) */
   esTele?(): boolean;
   /** Guarda la copia de seguridad en la carpeta Descargas: JSON {donde} o {error}. */
@@ -145,7 +148,10 @@ async function pedir(url: string, ms: number): Promise<Response> {
   return res;
 }
 
-const getText = async (url: string) => (await pedir(url, 60_000)).text();
+const getText = async (url: string) => {
+  const res = await pedir(url, 60_000);
+  return typeof TextDecoder === 'function' ? leerTexto(await res.arrayBuffer()) : res.text();
+};
 
 /** La guía puede ser enorme: se lee por trozos. La app ya la descomprime si viene en .gz. */
 async function* trozos(url: string): AsyncIterable<string> {
@@ -241,12 +247,27 @@ function olvidar() {
   fichas.clear();
 }
 
+/** Si falla una recarga, lo que se espera para volver a intentarlo mientras se usa la lista anterior. */
+const REINTENTO = 2 * 60_000;
+let falloLista = 0;
+
+/** La lista. La caducada se sigue usando mientras se renueva por detrás: en una tele tarda mucho. */
 async function lista(force = false): Promise<Catalog> {
   fuente(); // Por si otra página de la app ha cambiado el proveedor.
-  if (!force && catalogo && Date.now() - catalogo.loadedAt < REFRESCO) return catalogo;
+  if (force || !catalogo) return recargar();
+  const ahora = Date.now();
+  if (ahora - catalogo.loadedAt >= REFRESCO && ahora - falloLista > REINTENTO) {
+    recargar().catch(() => (falloLista = Date.now()));
+  }
+  return catalogo;
+}
+
+function recargar(): Promise<Catalog> {
   if (!cargando) {
-    const p = loadCatalog(fuente(), getText, listas().activa)
+    const p: Promise<Catalog> = loadCatalog(fuente(), getText, listas().activa)
       .then((c) => {
+        // Mientras bajaba se ha cambiado de lista: esta ya no vale.
+        if (cargando !== p) return catalogo ?? c;
         capitulos.clear();
         return (catalogo = c);
       })
@@ -255,23 +276,18 @@ async function lista(force = false): Promise<Catalog> {
       });
     cargando = p;
   }
-  try {
-    return await cargando;
-  } catch (err) {
-    // Si falla una recarga, se sigue con la lista anterior.
-    if (catalogo && !force) return catalogo;
-    throw err;
-  }
+  return cargando;
 }
 
 async function laGuia(c: Catalog): Promise<Guide | null> {
   if (!c.epgUrl) return null;
-  if (guia && guia.url === c.epgUrl && Date.now() - guia.loadedAt < REFRESCO) return guia;
+  const misma = guia && guia.url === c.epgUrl ? guia : null;
+  if (misma && Date.now() - misma.loadedAt < REFRESCO) return misma;
   if (Date.now() - falloGuia < 10 * 60_000) return guia;
   if (!cargandoGuia) {
     const url = c.epgUrl;
     // En una tele hay poca memoria: de lo ya emitido, solo los dos últimos días.
-    cargandoGuia = parseXmltv(trozos(url), guardaPasado(c, 2))
+    cargandoGuia = parseXmltv(trozos(url), guardaPasado(c, 2), Date.now(), conGuia(c))
       .then(({ byId, byName }) => (guia = { url, byId, byName, loadedAt: Date.now() }))
       .catch(() => {
         falloGuia = Date.now();
@@ -279,7 +295,8 @@ async function laGuia(c: Catalog): Promise<Guide | null> {
       })
       .finally(() => (cargandoGuia = null));
   }
-  return cargandoGuia;
+  // La caducada se sigue enseñando mientras llega la nueva, que puede tardar minutos.
+  return misma ?? cargandoGuia;
 }
 
 async function serieDe(serie: Channel) {

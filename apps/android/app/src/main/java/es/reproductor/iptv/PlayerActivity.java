@@ -1,6 +1,7 @@
 package es.reproductor.iptv;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.Context;
@@ -11,10 +12,13 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -44,6 +48,7 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -76,10 +81,8 @@ public class PlayerActivity extends Activity {
     static final String DATOS = "datos";
     static final String CIERRE = "cierre";
 
-    private static final int MAX_REINTENTOS = 6;
-    /** Cuando ya no arranca, se vuelve a probar solo cada 20 s, unas cuantas veces más. */
-    private static final int MAX_LENTOS = 10;
-    private static final long ESPERA_LENTA = 20000L;
+    /** En pausa (o sin poder verse) la pantalla sigue encendida este rato; luego se apaga como siempre. */
+    private static final long PANTALLA_EN_PAUSA = 5 * 60000L;
 
     static final class Item {
         final String id;
@@ -144,12 +147,13 @@ public class PlayerActivity extends Activity {
     private boolean parado;
     /** Canal que se veía antes del actual (◀ o la tecla de canal anterior vuelve a él), o -1. */
     private int previo = -1;
-    private int reintentos;
-    /** El canal actual ya se ha llegado a ver (si no, aún se está intentando abrir). */
-    private boolean visto;
-    /** Se está probando el canal en su otra forma (HLS). */
-    private boolean usandoAlt;
-    private int lentos;
+    private final Reconexion reconexion = new Reconexion();
+    /** Se ha cortado estando en pausa: se vuelve a conectar al seguir viendo, no antes. */
+    private boolean cortadoEnPausa;
+    /** El aparato se ha quedado sin red: se vuelve a conectar en cuanto vuelva. */
+    private boolean esperandoRed;
+    /** El vídeo se abre, pero este aparato no puede con su imagen (texto del aviso, o vacío). */
+    private String sinImagen = "";
     /** Ya no se va a intentar más seguido: se le cuenta al móvil que mandó esto. */
     private boolean fallido;
     /** Temporizador para dormir: aviso en pantalla, se siguió viendo o se paró solo. */
@@ -216,7 +220,7 @@ public class PlayerActivity extends Activity {
                         .put("d", live || d == C.TIME_UNSET ? 0 : d / 1000)
                         .put("pausa", !player.getPlayWhenReady())
                         .put("cargando", como != Player.STATE_READY && como != Player.STATE_ENDED)
-                        .put("error", como == Player.STATE_IDLE && (fallido || reintentos > 3))
+                        .put("error", como == Player.STATE_IDLE && (fallido || reconexion.reintentos() > 3))
                         .toString());
             } catch (JSONException ignored) {
                 // No se cuenta esta vez.
@@ -253,12 +257,61 @@ public class PlayerActivity extends Activity {
         finish();
     };
 
-    private final Runnable reintentar = () -> {
-        if (player == null) return;
+    private final Runnable reintentar = this::reintentar;
+
+    private void reintentar() {
+        handler.removeCallbacks(reintentar);
+        if (player == null || isFinishing() || teleActual != null) return;
+        // En pausa (o si otra app se ha quedado con el sonido) no se pone a sonar solo.
+        if (!player.getPlayWhenReady()) {
+            cortadoEnPausa = true;
+            return;
+        }
+        cortadoEnPausa = false;
+        esperandoRed = false;
+        reconexion.vigilarDeNuevo();
         if (live) player.seekToDefaultPosition();
         player.prepare();
-        player.setPlayWhenReady(true);
+    }
+
+    /** Cada segundo: si el directo se ha quedado parado sin dar error, o ha vuelto la red, se reconecta. */
+    private final Runnable vigilar = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, 1000);
+            if (player == null || teleActual != null) return;
+            if (esperandoRed) {
+                if (hayRed(PlayerActivity.this)) reintentar();
+                return;
+            }
+            if (live && reconexion.atascado(debeAvanzar(player), player.getCurrentPosition(), SystemClock.elapsedRealtime())) {
+                player.stop();
+                reconectar(null);
+            }
+        }
     };
+
+    /** ¿Tendría que estar avanzando? (No está en pausa, callado por otra app ni esperando a reconectar.) */
+    static boolean debeAvanzar(Player p) {
+        int como = p.getPlaybackState();
+        return p.getPlayWhenReady() && p.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                && (como == Player.STATE_BUFFERING || como == Player.STATE_READY);
+    }
+
+    private final Runnable soltarPantalla = () -> pantallaEncendida(false);
+
+    /** Que no se apague la pantalla mientras se ve algo. */
+    private void pantallaEncendida(boolean si) {
+        handler.removeCallbacks(soltarPantalla);
+        if (si) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        view.setKeepScreenOn(si);
+    }
+
+    private void soltarPantallaLuego() {
+        handler.removeCallbacks(soltarPantalla);
+        handler.postDelayed(soltarPantalla, PANTALLA_EN_PAUSA);
+    }
 
     private final Runnable ocultarRotulo = () -> rotulo.setVisibility(View.GONE);
     private final Runnable abrirElegido = () -> {
@@ -308,6 +361,7 @@ public class PlayerActivity extends Activity {
             return;
         }
         handler.postDelayed(mirarAvisos, 5000);
+        handler.postDelayed(vigilar, 1000);
         elegido = actual;
         tactil = !MainActivity.esTele(this);
         if (!tactil) handler.postDelayed(contar, 200);
@@ -334,11 +388,10 @@ public class PlayerActivity extends Activity {
 
         if (live && traspaso != null && player.getPlaybackState() != Player.STATE_IDLE
                 && player.getPlaybackState() != Player.STATE_ENDED) {
-            usandoAlt = traspaso.usandoAlt;
-            visto = player.getPlaybackState() == Player.STATE_READY;
+            reconexion.seguir(traspaso.usandoAlt, player.getPlaybackState() == Player.STATE_READY, SystemClock.elapsedRealtime());
             player.setPlayWhenReady(true);
-            oyente.onTracksChanged(player.getCurrentTracks());
             rotuloCanal();
+            oyente.onTracksChanged(player.getCurrentTracks());
         } else if (live) {
             abrirCanal();
         } else {
@@ -366,6 +419,7 @@ public class PlayerActivity extends Activity {
         return new ExoPlayer.Builder(c)
                 .setRenderersFactory(new DefaultRenderersFactory(c).setEnableDecoderFallback(true))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                .setLoadControl(new DefaultLoadControl.Builder().setTargetBufferBytes(memoriaDeVideo(c)).build())
                 // Que no suene a la vez que otra app (al volver de la música, por ejemplo), y que se
                 // pare al apagar la tele, cambiarla de entrada o quitar los auriculares. Amazon lo prueba.
                 .setAudioAttributes(new AudioAttributes.Builder()
@@ -374,6 +428,16 @@ public class PlayerActivity extends Activity {
                         .build(), true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
+    }
+
+    /**
+     * Cuánto vídeo se guarda por adelantado. ExoPlayer llega a 140 MB, que en los aparatos con poca
+     * memoria (un Fire TV de 1 GB) es casi toda la que Android deja a la app: un canal en 4K la agotaba.
+     */
+    private static int memoriaDeVideo(Context c) {
+        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        int megas = am == null ? 128 : am.getMemoryClass();
+        return Math.max(24, Math.min(128, megas / 4)) * 1024 * 1024;
     }
 
     /** Voz y subtítulos preferidos ('' sin subtítulos, «sí» unos cualquiera). */
@@ -395,6 +459,8 @@ public class PlayerActivity extends Activity {
         view = new PlayerView(this);
         view.setShowSubtitleButton(true);
         view.setKeepScreenOn(true);
+        // Mientras carga sale la rueda: con una señal lenta la pantalla se quedaba en negro sin más.
+        view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         view.setControllerShowTimeoutMs(4000);
         if (live) {
             // Móvil: los botones ⏮ ⏭ de siempre, a los lados de la pausa, cambian de canal.
@@ -549,7 +615,7 @@ public class PlayerActivity extends Activity {
             ponerTexto(enviarBtn, tele != null ? "Dejar de enviar" : "Enviar a la tele");
         }
         pintarBotones();
-        if (player == null) return;
+        if (player == null || isFinishing()) return;
         if (tele != null && !antes) {
             // La tele se conecta ella al proveedor: aquí se para para no gastar otra conexión.
             apuntar(false);
@@ -558,6 +624,8 @@ public class PlayerActivity extends Activity {
             mostrarAviso(Textos.t("Se está viendo en «") + tele + Textos.t("».\nToca el icono de la tele, arriba a la derecha, para seguir viendo aquí."));
         } else if (tele == null && antes) {
             aviso.setVisibility(View.GONE);
+            // Si el envío lo ha cortado la tele, se sigue por donde iba ella.
+            if (posTele < 0 && enviar != null) posTele = enviar.ultimaPosicion();
             if (!live && posTele >= 0) player.seekTo(posTele);
             posTele = -1;
             if (live) player.seekToDefaultPosition();
@@ -648,6 +716,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void abrirCanal() {
+        // Un botón pulsado justo al cerrarse: el reproductor ya no está aquí.
+        if (player == null || isFinishing()) return;
         pintarBotones();
         if (teleActual != null && enviar != null) {
             // Se está viendo en la tele: el canal nuevo se pone allí.
@@ -656,11 +726,11 @@ public class PlayerActivity extends Activity {
             mostrarRotulo(items.get(actual).name, Textos.t("En «") + teleActual + Textos.t("»"), 4000);
             return;
         }
-        reintentos = 0;
-        lentos = 0;
-        visto = false;
+        reconexion.abrir();
+        cortadoEnPausa = false;
+        esperandoRed = false;
+        sinImagen = "";
         fallido = false;
-        usandoAlt = false;
         handler.removeCallbacks(reintentar);
         ocultarAviso();
         Item it = items.get(actual);
@@ -720,11 +790,12 @@ public class PlayerActivity extends Activity {
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY) {
-                reintentos = 0;
-                lentos = 0;
+                reconexion.viendose(SystemClock.elapsedRealtime());
                 fallido = false;
-                visto = true;
-                ocultarAviso();
+                pantallaEncendida(true);
+                if (!player.getPlayWhenReady()) soltarPantallaLuego();
+                if (sinImagen.isEmpty()) ocultarAviso();
+                else if (!avisoSueno) mostrarAviso(sinImagen);
             } else if (state == Player.STATE_ENDED && live) {
                 // El proveedor ha cerrado el directo (algunos lo hacen cada minuto): se vuelve a conectar.
                 reconectar(null);
@@ -735,7 +806,16 @@ public class PlayerActivity extends Activity {
         }
 
         @Override
+        public void onPlayWhenReadyChanged(boolean seguir, int reason) {
+            if (seguir) {
+                pantallaEncendida(true);
+                if (cortadoEnPausa) reintentar();
+            } else soltarPantallaLuego();
+        }
+
+        @Override
         public void onTracksChanged(@NonNull Tracks tracks) {
+            avisarFormato(tracks);
             if (!vozAMano) afinarEspanol(tracks, C.TRACK_TYPE_AUDIO, vozElegida != null ? vozElegida : vozPedida);
             if (!subsAMano) afinarEspanol(tracks, C.TRACK_TYPE_TEXT, subsElegidos != null ? subsElegidos : subsPedidos);
         }
@@ -762,47 +842,108 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /**
+     * ExoPlayer no da error si el aparato no puede con la imagen (HEVC, por ejemplo) o con el sonido
+     * (Dolby): pone lo demás y deja la pantalla en negro o el vídeo mudo. Se cuenta qué pasa.
+     */
+    private void avisarFormato(Tracks tracks) {
+        if (tracks.isEmpty()) return;
+        boolean habia = !sinImagen.isEmpty();
+        boolean imagen = !tracks.containsType(C.TRACK_TYPE_VIDEO) || tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true);
+        sinImagen = imagen ? "" : Textos.t("Este aparato no puede mostrar la imagen de este vídeo: viene en un formato que no admite.\n")
+                + (live ? otroCanal() : Textos.t("Prueba en otro aparato o elige otra versión."));
+        if (!imagen) {
+            if (!avisoSueno) mostrarAviso(sinImagen);
+            return;
+        }
+        if (habia) ocultarAviso();
+        if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) {
+            mostrarRotulo(Textos.t("Sin sonido"),
+                    Textos.t("Este aparato no admite el formato de sonido de este vídeo (suele ser Dolby)."), 8000);
+        }
+    }
+
+    private String otroCanal() {
+        return tactil ? Textos.t("Toca la pantalla para probar otro canal o vuelve atrás.")
+                : Textos.t("Prueba otro canal con ▲▼ o vuelve con Atrás.");
+    }
+
     private void reconectar(PlaybackException error) {
-        boolean ocupada = cuentaOcupada(error);
-        String enUso = Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n")
-                + Textos.t("Cierra la app en el otro aparato o espera a que terminen.");
+        if (player == null || isFinishing()) return;
         handler.removeCallbacks(reintentar);
-        fallido = ocupada || reintentos >= MAX_REINTENTOS;
-        if (!live && ocupada) {
-            mostrarAviso(enUso + Textos.t(" Luego vuelve a intentarlo."));
+        if (!player.getPlayWhenReady()) {
+            // En pausa el proveedor suele cerrar la conexión: se vuelve a pedir al seguir viendo.
+            cortadoEnPausa = true;
             return;
         }
-        if (!ocupada) reintentos++;
+        if (!hayRed(this)) {
+            esperandoRed = true;
+            mostrarAviso(porQue(this, error, live) + Textos.t("\nSeguirá sola cuando vuelva la conexión."));
+            return;
+        }
+        boolean ocupada = cuentaOcupada(error);
         Item it = items.get(actual);
-        if (live && !visto && !usandoAlt && reintentos == 3 && !it.alt.isEmpty()) {
-            // A la tercera se pide el mismo canal de otra forma (HLS), por si el fallo es ese.
-            usandoAlt = true;
-            mostrarAviso(Textos.t("Probando otra forma de conectar con el canal…"));
-            player.setMediaItem(mediaItem(it, true));
-            player.prepare();
-            player.setPlayWhenReady(true);
-            return;
-        }
-        if (ocupada || reintentos > MAX_REINTENTOS) {
-            if (!live) {
-                mostrarAviso(Textos.t("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde."));
+        Reconexion.Paso paso = reconexion.fallo(ocupada, live, !it.alt.isEmpty(), SystemClock.elapsedRealtime());
+        fallido = paso == Reconexion.Paso.TARDE || paso == Reconexion.Paso.NUNCA;
+        switch (paso) {
+            case OTRA_FORMA:
+                mostrarAviso(Textos.t("Probando otra forma de conectar con el canal…"));
+                player.setMediaItem(mediaItem(it, true));
+                player.prepare();
                 return;
-            }
-            String otro = tactil ? Textos.t("Toca la pantalla para probar otro canal o vuelve atrás.")
-                    : Textos.t("Prueba otro canal con ▲▼ o vuelve con Atrás.");
-            if (lentos >= MAX_LENTOS) {
-                mostrarAviso((ocupada ? enUso : Textos.t("No se puede ver este canal ahora mismo.")) + "\n" + otro);
+            case PRONTO:
+                mostrarAviso(ocupada ? Textos.t("Esperando a que tu proveedor deje libre la conexión…")
+                        : live ? Textos.t("Se ha cortado la señal. Volviendo a conectar…")
+                        : Textos.t("Se ha cortado el vídeo. Volviendo a conectar…"));
+                handler.postDelayed(reintentar, reconexion.espera());
                 return;
-            }
-            // En vez de rendirse, se vuelve a probar sola dentro de un rato.
-            lentos++;
-            mostrarAviso((ocupada ? enUso : Textos.t("No se puede ver este canal ahora mismo."))
-                    + Textos.t("\nSe volverá a intentar sola en 20 segundos. ") + otro);
-            handler.postDelayed(reintentar, ESPERA_LENTA);
-            return;
+            case TARDE:
+                // En vez de rendirse, se vuelve a probar sola dentro de un rato.
+                mostrarAviso(porQue(this, error, true) + Textos.t("\nSe volverá a intentar sola en 20 segundos. ") + otroCanal());
+                handler.postDelayed(reintentar, reconexion.espera());
+                return;
+            default:
+                mostrarAviso(porQue(this, error, live) + "\n" + (live ? otroCanal()
+                        : tactil ? Textos.t("Toca la pantalla y pulsa ▶ para volver a intentarlo.")
+                        : Textos.t("Pulsa OK para volver a intentarlo o vuelve con Atrás.")));
+                soltarPantallaLuego();
         }
-        mostrarAviso(live ? Textos.t("Se ha cortado la señal. Volviendo a conectar…") : Textos.t("Se ha cortado el vídeo. Volviendo a conectar…"));
-        handler.postDelayed(reintentar, Math.min(1000L * reintentos, 5000L));
+    }
+
+    /** ¿Está conectado a alguna red? (Si no se sabe, se da por hecho que sí.) */
+    @SuppressWarnings("deprecation")
+    static boolean hayRed(Context c) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            NetworkInfo n = cm.getActiveNetworkInfo();
+            return n != null && n.isConnected();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** Por qué no se ve, dicho para quien lo está viendo. */
+    static String porQue(Context c, PlaybackException error, boolean live) {
+        if (!hayRed(c)) return Textos.t("Este aparato no tiene conexión. Revisa la wifi o el cable.");
+        if (cuentaOcupada(error)) {
+            return Textos.t("Tu cuenta del proveedor ya se está usando en otro aparato.\n")
+                    + Textos.t("Cierra la app en el otro aparato o espera a que terminen.");
+        }
+        int http = codigoHttp(error);
+        if (http == 401 || http == 403) {
+            return Textos.t("Tu proveedor no deja abrirlo: puede que no entre en tu suscripción, que haya caducado o que la cuenta se esté usando en otro aparato.");
+        }
+        if (http == 404 || http == 410) {
+            return live ? Textos.t("Tu proveedor no está dando este canal ahora mismo.") : Textos.t("Este vídeo ya no está en tu proveedor.");
+        }
+        int cual = error == null ? 0 : error.errorCode;
+        if (cual == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || cual == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+                || cual == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) {
+            return Textos.t("Este aparato no puede con el formato de este vídeo.");
+        }
+        return live ? Textos.t("No se puede ver este canal ahora mismo.") : Textos.t("No se ha podido abrir este vídeo.");
     }
 
     /** El proveedor dice que la cuenta ya se está usando en otro sitio. */
@@ -867,6 +1008,8 @@ public class PlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        // Ya se está cerrando: el reproductor puede haber vuelto a la lista.
+        if (isFinishing()) return true;
         int key = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         boolean controles = view != null && view.isControllerFullyVisible();
@@ -922,7 +1065,12 @@ public class PlayerActivity extends Activity {
                 return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
-                if (down) {
+                if (down && e.getRepeatCount() == 0 && player.getPlaybackState() == Player.STATE_IDLE && player.getPlayWhenReady()) {
+                    // No se pudo abrir: OK lo vuelve a intentar.
+                    reconexion.abrir();
+                    ocultarAviso();
+                    reintentar();
+                } else if (down) {
                     player.setPlayWhenReady(!player.getPlayWhenReady());
                     view.showController();
                 }
@@ -935,8 +1083,8 @@ public class PlayerActivity extends Activity {
     @Override
     public void finish() {
         apuntar(false);
-        handler.removeCallbacks(abrirElegido);
-        handler.removeCallbacks(reintentar);
+        // Nada de lo pendiente (cambio de canal, avisos, reconexión) debe llegar ya cerrado.
+        handler.removeCallbacksAndMessages(null);
         // Tele: al volver a la lista, el canal sigue en pequeño a su lado sin volver a conectar.
         String enMarcha = live && !items.isEmpty() ? items.get(actual).url : "";
         boolean sigue = live && !tactil && player != null && !reemplazado && !saliendo && !parado && temporizador.isEmpty();
@@ -978,11 +1126,9 @@ public class PlayerActivity extends Activity {
         if (sigue) {
             player.removeListener(oyente);
             view.setPlayer(null);
-            Pantallita.devolver(new Pantallita.Traspaso(player, enMarcha, usandoAlt));
+            Pantallita.devolver(new Pantallita.Traspaso(player, enMarcha, reconexion.usandoAlt()));
             player = null;
         } else if (player != null) player.stop();
-        handler.removeCallbacks(contar);
-        handler.removeCallbacks(buscarCercanas);
         if (!tactil) Mando.estadoLocal("");
         if (activa.get() == this) activa = new WeakReference<>(null);
         super.finish();

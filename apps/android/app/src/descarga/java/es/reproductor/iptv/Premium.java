@@ -24,6 +24,9 @@ final class Premium {
     void comprar() {
     }
 
+    void restaurar() {
+    }
+
     void repasar() {
     }
 

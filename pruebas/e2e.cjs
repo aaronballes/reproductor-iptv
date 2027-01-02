@@ -1,5 +1,7 @@
 // Prueba de extremo a extremo en un navegador real. La lanza pruebas/probar.sh.
 const { chromium } = require('playwright');
+const http = require('node:http');
+const { spawn } = require('node:child_process');
 const XTREAM = 'http://127.0.0.1:3100';
 const M3U = 'http://127.0.0.1:3101';
 /** Botón «Dormir»: desactivado de momento. Debe coincidir con CON_DORMIR de apps/web/src/App.tsx. */
@@ -36,6 +38,75 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
       const v = document.querySelector('video');
       return v && v.currentTime > 1 && v.videoWidth > 0;
     }, null, { timeout: 15000 }).then(() => true, () => false);
+
+  // Vídeos que el navegador no puede abrir o que no llegan. Tarda medio minuto: va a la vez que lo
+  // demás y se mira al final. El proveedor no se entera: las peticiones del vídeo se cambian aquí.
+  const dificiles = (async () => {
+    const dolby = http.createServer((req, res) => {
+      res.setHeader('content-type', 'video/mp2t');
+      const ff = spawn('ffmpeg', ['-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25', '-f', 'lavfi', '-i', 'sine',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', '-c:a', 'ac3', '-f', 'mpegts', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      ff.stdout.pipe(res);
+      res.on('close', () => ff.kill('SIGKILL'));
+    });
+    await new Promise((ok) => dolby.listen(0, '127.0.0.1', ok));
+    const ver = async (responder) => {
+      const page = await open(XTREAM, undefined, { serviceWorkers: 'block' });
+      const pedidos = [];
+      await page.route('**/api/stream/**', (r) => { pedidos.push(r.request().url()); return responder(r); });
+      await entrar(page);
+      await page.click('.channels li >> text=Canal Uno HD');
+      return { page, pedidos };
+    };
+    const dice = (page, texto, timeout) => page.waitForSelector(`.player >> text=${texto}`, { timeout }).then(() => true, () => false);
+    await Promise.all([
+      (async () => {
+        const { page } = await ver(() => {});
+        check('canal que se conecta pero no manda nada: se dice, en vez de quedarse en negro', await dice(page, 'No se puede reproducir este canal', 60000));
+        await page.close();
+      })(),
+      (async () => {
+        const { page, pedidos } = await ver((r) => (/f=hls/.test(r.request().url())
+          ? r.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="hvc1.1.6.L93.B0,mp4a.40.2"\nhevc.m3u8\n' })
+          : r.fulfill({ status: 502, body: '' })));
+        const dicho = await dice(page, 'no puede con el formato', 30000);
+        const antes = pedidos.length;
+        await page.waitForTimeout(8000);
+        check('canal en un formato que el navegador no admite: se dice y no se vuelve a pedir sin parar', dicho && pedidos.length === antes);
+        await page.close();
+      })(),
+      (async () => {
+        const { page, pedidos } = await ver((r) => r.continue({ url: `http://127.0.0.1:${dolby.address().port}/` }));
+        const dicho = await dice(page, 'no puede con el sonido', 30000);
+        const seVe = await plays(page);
+        await page.waitForTimeout(12000);
+        check('canal con sonido Dolby: se ve la imagen sin cortes y se dice por qué no se oye (unos segundos)',
+          dicho && seVe && pedidos.length === 1 && !(await page.isVisible('.sin-sonido')) && await page.evaluate(() => document.querySelector('video').currentTime > 10));
+        await page.close();
+      })(),
+      (async () => {
+        const page = await open(XTREAM, undefined, { serviceWorkers: 'block' });
+        let pedida;
+        const preguntado = new Promise((ok) => { pedida = ok; });
+        await page.route('**/api/conexiones', (r) => pedida(r));
+        await entrar(page);
+        await page.click('.channels li >> text=Canal Roto');
+        const pregunta = await preguntado;
+        await page.evaluate(() => {
+          window.ocupado = false;
+          new MutationObserver(() => { if (document.querySelector('.player-msg.busy')) window.ocupado = true; }).observe(document.body, { childList: true, subtree: true });
+        });
+        await page.click('.channels li >> text=Canal Dos');
+        await page.waitForTimeout(300);
+        await pregunta.fulfill({ json: { full: true, active: 1, max: 1 } });
+        const seVe = await plays(page);
+        check('lo que contesta tarde un canal que falló no sale en el siguiente', seVe && !(await page.evaluate(() => window.ocupado)));
+        await page.close();
+      })(),
+    ]);
+    dolby.close();
+  })();
+  dificiles.catch(() => {});
 
   const admin = await open(XTREAM);
   await admin.waitForSelector('.home-tile');
@@ -1121,6 +1192,9 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await press('Escape');
   await tv.waitForSelector('.home-tile');
   await tv.waitForTimeout(200);
+  // Se vino por el buscador: el foco sigue en él. Lo siguiente empieza en el primer recuadro.
+  check('tele: al volver del buscador, el foco del inicio sigue en el buscador', (await focused()).startsWith('home-search'));
+  await tv.focus('.home-tile-live');
   const aFila = await pressUntil('ArrowDown', 'home-card', 4);
   check('tele: ▼ desde los recuadros llega a «Seguir viendo» con el último canal', aFila && (await focused()).includes('Canal TS'));
   if (process.env.CAPTURAS) await tv.screenshot({ path: `${process.env.CAPTURAS}/tele-inicio-recientes.png` });
@@ -1272,7 +1346,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('mando: si la tele deja de verlo, el móvil lo dice y «Ponerlo otra vez» lo devuelve a la tele', loDice && await plays(sala));
   await mandoMovil.waitForSelector('dialog.mando-tele .mando-pausa', { timeout: 8000 }).catch(() => {});
   await mandoMovil.click('.mando-aqui');
-  check('mando: «Verlo en el móvil» para la tele, la suelta y lo sigue el móvil',
+  check('mando: «Verlo aquí» para la tele, la suelta y lo sigue el móvil',
     (await salaVe(() => !document.querySelector('video'))) && (await plays(mandoMovil)) && (await mandoMovil.locator('.barra-tele').count()) === 0);
   // Lo que se está viendo en el móvil pasa a la tele, y «Parar la tele» la suelta.
   await conectaSala(mandoMovil);
@@ -1361,7 +1435,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await movilPelis.click('.mando-aqui');
   await plays(movilPelis);
   const enMovilVa = enSegundos((await movilPelis.textContent('.vod-time')).split('/')[0].trim());
-  check('mando: «Verlo en el móvil» sigue la película en el móvil por donde iba la tele', enMovilVa >= ibaPor + 9);
+  check('mando: «Verlo aquí» sigue la película en el móvil por donde iba la tele', enMovilVa >= ibaPor + 9);
   // La tele olvida por dónde iba: lo que cuenta es lo que diga el móvil.
   await salaPelis.evaluate(() => localStorage.setItem('iptv.progress', '{}'));
   await conectaSala(movilPelis);
@@ -2022,6 +2096,22 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
     Boolean(enMovil && enMovil.live && enMovil.items.length === 3 && enMovil.items[enMovil.start].name === 'Canal Dos'));
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/app-movil.png` });
 
+  // El botón «atrás» del móvil: de la categoría a las categorías y de ahí (o de los canales) al inicio.
+  const atrasMovil = async () => { await appMovil.evaluate(() => window.iptvAtras()); await appMovil.waitForTimeout(300); };
+  await appMovil.evaluate(() => window.iptvNativoCerrado('{"last":"","progress":[]}'));
+  await atrasMovil();
+  const delDirecto = (await appMovil.locator('.home-tile').count()) > 0;
+  if (delDirecto) {
+    await appMovil.tap('.home-tile-movie');
+    await appMovil.tap('.cats li >> text=Cine español');
+    await appMovil.waitForSelector('.carteles li');
+    await atrasMovil();
+  }
+  const enCategorias = (await appMovil.locator('.cats li').count()) > 0 && (await appMovil.locator('.home-tile').count()) === 0;
+  await atrasMovil();
+  check('app en el móvil: «atrás» vuelve a las categorías y de ahí al inicio, sin salir de la app',
+    delDirecto && enCategorias && (await appMovil.locator('.home-tile').count()) > 0);
+
   // «Ver en la tele» desde la app del móvil que comparte en la wifi: canal, película y capítulo.
   await appMovil.addInitScript(() => {
     window.__compartir = { pedido: false, activo: false, direccion: 'http://192.168.1.50:8080', pin: '4821', error: '' };
@@ -2089,7 +2179,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   await appMovil.waitForSelector('.mando-pausa');
   if (process.env.CAPTURAS) await appMovil.screenshot({ path: `${process.env.CAPTURAS}/mando-canal.png` });
   await appMovil.tap('.mando-aqui');
-  check('app en el móvil: «Verlo en el móvil» para la tele y abre el canal en el reproductor de Android',
+  check('app en el móvil: «Verlo aquí» para la tele y abre el canal en el reproductor de Android',
     await appMovil.waitForFunction(() => window.__acciones.join() === 'parar' && window.__reproducido.length === 1, null, { timeout: 5000 }).then(() => true, () => false));
   await appMovil.evaluate(() => { delete window.__teles[0].estado; window.iptvNativoCerrado('{"last":"","progress":[]}'); });
   // Desde el reproductor de Android a pantalla completa, el icono de la tele: sigue en ella por donde iba.
@@ -2561,6 +2651,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? '✔' : '✘'
   check('control parental: con el PIN se puede quitar', await app.waitForFunction(() => localStorage.getItem('iptv.parental') === null, null, { timeout: 3000 }).then(() => true, () => false));
   await app.close();
 
+  await dificiles;
   check('sin errores de JavaScript', errors.length === 0);
   if (errors.length) console.log(errors);
   await browser.close();

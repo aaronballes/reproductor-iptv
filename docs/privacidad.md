@@ -1,14 +1,15 @@
 # Política de privacidad de Teleteca IPTV
 
-Última actualización: 24 de diciembre de 2026.
+Última actualización: 1 de enero de 2027.
 
 Esta política es de la app **Teleteca IPTV** para Android, Android TV y Fire TV, publicada en Google Play y en la
 tienda de Amazon.
 
 ## En pocas palabras
 
-La app no tiene anuncios ni estadísticas de uso, no pide que te registres y no envía tus datos a su
-autor. Lo que escribes en ella se queda en tu aparato.
+La app no tiene anuncios ni estadísticas propias, no pide que te registres y no envía tus datos a su
+autor. Lo que escribes en ella se queda en tu aparato. La pieza de Google para enviar vídeo a un Chromecast sí
+manda a Google datos anónimos de su funcionamiento.
 
 ## Qué guarda en tu aparato
 
@@ -26,8 +27,10 @@ sus datos en los ajustes de Android.
   `http://`, la conexión no va cifrada. Lo que haga con esos datos depende de su propia política.
 - **Con las direcciones de imágenes de tu lista**, para enseñar logotipos y carátulas.
 - **Con Google**, para comprar Premium y para enviar el vídeo a un Chromecast. El pago lo gestiona
-  Google Play: la app no ve los datos de tu tarjeta. Se aplica la
-  [política de privacidad de Google](https://policies.google.com/privacy).
+  Google Play: la app no ve los datos de tu tarjeta. La pieza de Chromecast
+  [envía a Google, cifrados, datos anónimos](https://developers.google.com/cast/docs/android_sender/data_disclosure)
+  sobre su uso, el aparato y la app, para medir su funcionamiento y encontrar fallos. Ni tú ni el autor podéis
+  desactivarlo ni borrarlos. Se aplica la [política de privacidad de Google](https://policies.google.com/privacy).
 - **Con Amazon**, en la versión de su tienda, para comprar Premium. El pago lo gestiona Amazon: la app no
   ve los datos de tu tarjeta. Se aplica el
   aviso de privacidad de Amazon, que está al pie de su web.
@@ -57,7 +60,7 @@ si ya no lo quieres.
 
 ## Menores
 
-La app no va dirigida a niños y no recoge datos de nadie, tampoco de menores.
+La app no va dirigida a niños. Su autor no recoge datos de nadie, tampoco de menores.
 
 ## Contacto
 
@@ -66,8 +69,9 @@ app en la tienda. Si esta política cambia, se publicará aquí con su nueva fec
 
 ## Summary in English
 
-Teleteca IPTV has no ads, analytics or sign-up, and sends no data to its author. The provider details you
+Teleteca IPTV has no ads, sign-up or analytics of its own, and sends no data to its author. The provider details you
 type, your profiles, favorites, history and settings stay on your device. The app connects only to the
 provider you enter, to the image addresses in your list, and to Google or Amazon to handle the Premium
-purchase (and Google Cast, where available). Sharing over Wi-Fi is off until you turn it on and stays
+purchase (and Google Cast, where available). The Google Cast library sends Google encrypted, anonymized data about
+its use, the device and the app to monitor performance and find defects; it cannot be turned off or deleted. Sharing over Wi-Fi is off until you turn it on and stays
 inside your home network. Backups are made only when you ask for them.

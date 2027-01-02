@@ -91,11 +91,13 @@ final class ServidorWifi {
     private final Semaphore cupo = new Semaphore(48);
     private final SecureRandom azar = new SecureRandom();
 
+    /** Una película larga en HLS pasa de 5000 trozos, y todos salen de una vez en su lista. */
+    static final int MAX_ENLACES = 12000;
     /** Direcciones del proveedor → número al azar que ve el navegador (y al revés). */
     private final LinkedHashMap<String, String> numeros = new LinkedHashMap<String, String>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, String> e) {
-            if (size() <= 5000) return false;
+            if (size() <= MAX_ENLACES) return false;
             enlaces.remove(e.getValue());
             return true;
         }
@@ -506,6 +508,11 @@ final class ServidorWifi {
         return m.find() ? Long.parseLong(m.group(1)) : 0;
     }
 
+    /** Tamaño que dice el proveedor, o -1. (getContentLength no llega a los vídeos de más de 2 GB.) */
+    private static long largo(String v) {
+        return v != null && v.matches("\\d{1,15}") ? Long.parseLong(v) : -1;
+    }
+
     /** Número que ve el navegador en lugar de la dirección del proveedor. */
     private synchronized String numero(String url) {
         String n = numeros.get(url);
@@ -518,8 +525,11 @@ final class ServidorWifi {
         return n;
     }
 
-    private synchronized String direccionDe(String numero) {
-        return enlaces.get(numero);
+    /** La dirección de un número. Cuenta como usada: la lista de un directo se pide durante horas. */
+    synchronized String direccionDe(String numero) {
+        String url = enlaces.get(numero);
+        if (url != null) numeros.get(url);
+        return url;
     }
 
     private String proxy(String url) {
@@ -641,7 +651,7 @@ final class ServidorWifi {
                 String v = c.getHeaderField(h);
                 if (v != null) extra.append(h).append(": ").append(v).append("\r\n");
             }
-            long largo = c.getContentLength();
+            long largo = largo(c.getHeaderField("Content-Length"));
             cabecera(out, code, tipo == null ? "application/octet-stream" : tipo, largo, extra.toString());
             if (!"HEAD".equals(p.metodo)) copiar(in, out, desde(code, c.getHeaderField("Content-Range")), cambios(p.param("voz")));
         } finally {

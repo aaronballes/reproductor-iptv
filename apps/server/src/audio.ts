@@ -3,7 +3,8 @@
 // así que el servidor, con ffmpeg, mira qué voces trae y manda el vídeo con la elegida.
 // Si ffmpeg no está instalado, todo sigue funcionando como antes, con la voz por defecto.
 import { spawn } from 'node:child_process';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyReply } from 'fastify';
+import { alIrse } from './proxy.js';
 
 const FFMPEG = (process.env.FFMPEG_PATH ?? '').trim() || 'ffmpeg';
 const UA = 'VLC/3.0.20 LibVLC/3.0.20';
@@ -177,7 +178,7 @@ export interface RemuxOptions {
  * Va en MP4 por trozos, que el navegador reproduce según llega. Si se piden subtítulos,
  * salen a la vez en WebVTT por otra salida del mismo ffmpeg.
  */
-export function sendWithAudio(url: string, opts: RemuxOptions, req: FastifyRequest, reply: FastifyReply) {
+export function sendWithAudio(url: string, opts: RemuxOptions, reply: FastifyReply) {
   const { track, from, sub, subKey } = opts;
   if (!isHttp(url)) return reply.code(400).send({ error: 'No se ha podido cambiar la voz de este vídeo' });
   const args = ['-hide_banner', '-loglevel', 'error', ...SAFE, '-user_agent', UA];
@@ -204,7 +205,7 @@ export function sendWithAudio(url: string, opts: RemuxOptions, req: FastifyReque
     out.on('error', () => (st.done = true));
   }
   // Al cerrar el navegador o adelantar se corta, para no tener abierta la conexión con el proveedor.
-  req.raw.on('close', () => ff.kill('SIGKILL'));
+  alIrse(reply, () => ff.kill('SIGKILL'));
   ff.on('error', () => !reply.sent && reply.code(502).send({ error: 'No se ha podido cambiar la voz de este vídeo' }));
   reply.header('cache-control', 'no-store');
   reply.type('video/mp4');

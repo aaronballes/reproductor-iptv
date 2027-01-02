@@ -50,9 +50,8 @@ export function Parrilla({ tv, onVer, onVerMedia, onClose }: { tv: boolean; onVe
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    api.categories('live').then((r) => setCats(r.categories), () => {});
-  }, []);
+  const pedirCats = () => void api.categories('live').then((r) => setCats(r.categories), () => {});
+  useEffect(pedirCats, []);
 
   const cargar = useCallback(
     (offset: number) => {
@@ -81,6 +80,12 @@ export function Parrilla({ tv, onVer, onVerMedia, onClose }: { tv: boolean; onVe
     setCanales([]);
     cargar(0);
   }, [cargar, parental]);
+
+  const reintentar = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const a = document.activeElement;
+    if (error && (!a || a === document.body)) reintentar.current?.focus();
+  }, [error]);
 
   // Con mando, el foco empieza en lo que echan ahora en el primer canal.
   const enfocado = useRef(false);
@@ -192,7 +197,19 @@ export function Parrilla({ tv, onVer, onVerMedia, onClose }: { tv: boolean; onVe
           )}
         </p>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <div className="error-lista" role="alert">
+          <p className="error">{error}</p>
+          <button ref={reintentar} className="reintentar" 
+            onClick={() => {
+              if (!cats.length) pedirCats();
+              cargar(canales.length);
+            }}
+          >
+            {t('Reintentar')}
+          </button>
+        </div>
+      )}
       {estado === 'sin-guia' && <p className="empty">{t('Tu proveedor no da guía de programación. Puedes elegir un canal igualmente.')}</p>}
       {estado === 'cargando' && !error && <p className="empty">{t('Cargando la programación…')}</p>}
       {canales.length > 0 && (

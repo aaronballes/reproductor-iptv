@@ -75,10 +75,25 @@ final class Textos {
                 "Your provider account is already in use on another device.\n");
         EN.put("Cierra la app en el otro aparato o espera a que terminen.",
                 "Close the app on the other device or wait until they finish.");
-        EN.put(" Luego vuelve a intentarlo.", " Then try again.");
         EN.put("Probando otra forma de conectar con el canal…", "Trying another way to connect to the channel…");
-        EN.put("No se ha podido abrir este vídeo.\nVuelve atrás e inténtalo de nuevo más tarde.",
-                "This video couldn’t be opened.\nGo back and try again later.");
+        EN.put("No se ha podido abrir este vídeo.", "This video couldn’t be opened.");
+        EN.put("Toca la pantalla y pulsa ▶ para volver a intentarlo.", "Tap the screen and press ▶ to try again.");
+        EN.put("Pulsa OK para volver a intentarlo o vuelve con Atrás.", "Press OK to try again or Back to exit.");
+        EN.put("Esperando a que tu proveedor deje libre la conexión…", "Waiting for your provider to free up the connection…");
+        EN.put("Este aparato no tiene conexión. Revisa la wifi o el cable.", "This device is offline. Check the Wi-Fi or the cable.");
+        EN.put("\nSeguirá sola cuando vuelva la conexión.", "\nIt will resume when the connection is back.");
+        EN.put("Tu proveedor no deja abrirlo: puede que no entre en tu suscripción, que haya caducado o que la cuenta se esté usando en otro aparato.",
+                "Your provider won’t open it: it may not be in your subscription, the subscription may have expired, or the account may be in use on another device.");
+        EN.put("Tu proveedor no está dando este canal ahora mismo.", "Your provider isn’t offering this channel right now.");
+        EN.put("En pausa. Pulsa OK para seguir viéndolo.", "Paused. Press OK to keep watching.");
+        EN.put("Este vídeo ya no está en tu proveedor.", "Your provider no longer has this video.");
+        EN.put("Este aparato no puede con el formato de este vídeo.", "This device can’t play this video’s format.");
+        EN.put("Este aparato no puede mostrar la imagen de este vídeo: viene en un formato que no admite.\n",
+                "This device can’t show the picture of this video: it uses an unsupported format.\n");
+        EN.put("Prueba en otro aparato o elige otra versión.", "Try another device or choose another version.");
+        EN.put("Sin sonido", "No sound");
+        EN.put("Este aparato no admite el formato de sonido de este vídeo (suele ser Dolby).",
+                "This device doesn’t support this video’s audio format (usually Dolby).");
         EN.put("Toca la pantalla para probar otro canal o vuelve atrás.", "Tap the screen to try another channel or go back.");
         EN.put("Prueba otro canal con ▲▼ o vuelve con Atrás.", "Try another channel with ▲▼ or press Back.");
         EN.put("No se puede ver este canal ahora mismo.", "This channel can’t be watched right now.");
@@ -129,10 +144,28 @@ final class Textos {
         EN.put("No se ha podido leer la copia de Descargas.", "The backup in Downloads couldn’t be read.");
         EN.put("No se ha podido descargar la versión nueva. Revisa la conexión e inténtalo otra vez.",
                 "The new version couldn’t be downloaded. Check your connection and try again.");
-        EN.put("No se ha podido abrir el pago. Revisa la conexión y que tengas una cuenta de Google en este aparato, y vuelve a intentarlo.",
-                "The payment couldn’t be opened. Check your connection and that this device has a Google account, then try again.");
-        EN.put("Google Play no ha podido abrir el pago. Vuelve a intentarlo en un momento.",
-                "Google Play couldn’t open the payment. Try again in a moment.");
+        EN.put("No se ha podido conectar con Google Play. Revisa la conexión y vuelve a intentarlo.",
+                "Couldn’t connect to Google Play. Check your connection and try again.");
+        EN.put("Google Play no puede cobrar en este aparato. Abre Play Store, mira que tengas una cuenta puesta, un método de pago y la tienda al día, y vuelve a intentarlo.",
+                "Google Play can’t take payments on this device. Open the Play Store, check that you’re signed in, have a payment method and the store is up to date, then try again.");
+        EN.put("Google Play no ofrece Premium ahora mismo para tu cuenta o tu país. Vuelve a intentarlo más tarde.",
+                "Google Play isn’t offering Premium for your account or country right now. Try again later.");
+        EN.put("Mirado ahora mismo: el pago sigue sin confirmar.",
+                "Checked just now: the payment still isn’t confirmed.");
+        EN.put("Google Play dice que Premium ya está comprado, pero todavía no lo confirma. Espera un minuto y pulsa «Ya lo he comprado».",
+                "Google Play says Premium has already been bought but hasn’t confirmed it yet. Wait a minute and press “I already bought it”.");
+        EN.put("No hay ninguna compra de Premium en la cuenta de Google Play de este aparato. Si lo compraste con otra cuenta, ponla en Play Store y vuelve a intentarlo.",
+                "There’s no Premium purchase in this device’s Google Play account. If you bought it with another account, switch to it in the Play Store and try again.");
+        EN.put("Amazon no ha contestado. Revisa la conexión y que este aparato tenga tu cuenta de Amazon, y vuelve a intentarlo.",
+                "Amazon didn’t answer. Check your connection and that this device is signed in to your Amazon account, then try again.");
+        EN.put("Amazon no ofrece Premium ahora mismo para tu cuenta o tu país. Vuelve a intentarlo más tarde.",
+                "Amazon isn’t offering Premium for your account or country right now. Try again later.");
+        EN.put("Amazon dice que Premium ya está comprado, pero todavía no lo confirma. Espera un minuto y pulsa «Ya lo he comprado».",
+                "Amazon says Premium has already been bought but hasn’t confirmed it yet. Wait a minute and press “I already bought it”.");
+        EN.put("Amazon todavía no tiene aprobada la compra. Si un adulto la aprueba, Premium se activará al volver a abrir la app.",
+                "Amazon hasn’t got the purchase approved yet. If an adult approves it, Premium will turn on when you open the app again.");
+        EN.put("No hay ninguna compra de Premium en la cuenta de Amazon de este aparato. Si lo compraste con otra cuenta, ponla en los ajustes del aparato y vuelve a intentarlo.",
+                "There’s no Premium purchase in this device’s Amazon account. If you bought it with another account, switch to it in the device settings and try again.");
         EN.put("Amazon no ha podido abrir el pago. Revisa la conexión y que este aparato tenga tu cuenta de Amazon, y vuelve a intentarlo.",
                 "Amazon couldn’t open the payment. Check your connection and that this device is signed in to your Amazon account, then try again.");
         EN.put("No se ha podido completar la compra y no se ha activado Premium. Vuelve a intentarlo en un momento.",
