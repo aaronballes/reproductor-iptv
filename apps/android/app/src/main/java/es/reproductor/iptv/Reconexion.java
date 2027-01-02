@@ -25,6 +25,8 @@ final class Reconexion {
     /** Al cambiar de canal el proveedor puede tardar en soltar la conexión anterior, que era nuestra. */
     private static final int MAX_OCUPADAS = 1;
     private static final long ESPERA_OCUPADA = 3000L;
+    /** En películas y capítulos tarda más en soltarla: se prueba a los 3, 5 y 8 s, y luego cada 20. */
+    private static final long[] ESPERAS_VIDEO = {3000L, 5000L, 8000L};
     /** Lo que tiene que verse seguido para olvidar los cortes: hay canales que dan 2 s y cortan, sin fin. */
     private static final long ESTABLE = 15000L;
     /** Lo que puede estar parado un directo: ya viéndose, o mientras se abre. */
@@ -85,7 +87,7 @@ final class Reconexion {
 
     /**
      * Se ha cortado o no ha arrancado.
-     * @param ocupada el proveedor dice que la cuenta ya se está usando
+     * @param ocupada el proveedor dice que la cuenta ya se está usando (en un vídeo, cualquier «no» suyo)
      * @param hayAlt  el canal se puede pedir también en HLS
      */
     Paso fallo(boolean ocupada, boolean live, boolean hayAlt, long ahora) {
@@ -97,11 +99,12 @@ final class Reconexion {
         desde = -1;
         vigilarDeNuevo();
         if (ocupada) {
-            if (ocupadas++ < MAX_OCUPADAS) {
-                espera = ESPERA_OCUPADA;
+            if (ocupadas < (live ? MAX_OCUPADAS : ESPERAS_VIDEO.length)) {
+                espera = live ? ESPERA_OCUPADA : ESPERAS_VIDEO[ocupadas];
+                ocupadas++;
                 return Paso.PRONTO;
             }
-            return tarde(live);
+            return tarde();
         }
         reintentos++;
         if (live && hayAlt && !visto && !usandoAlt && reintentos == 3) {
@@ -109,13 +112,13 @@ final class Reconexion {
             usandoAlt = true;
             return Paso.OTRA_FORMA;
         }
-        if (reintentos > MAX_REINTENTOS) return tarde(live);
+        if (reintentos > MAX_REINTENTOS) return live ? tarde() : Paso.NUNCA;
         espera = Math.min(1000L * reintentos, 5000L);
         return Paso.PRONTO;
     }
 
-    private Paso tarde(boolean live) {
-        if (!live || lentos >= MAX_LENTOS) return Paso.NUNCA;
+    private Paso tarde() {
+        if (lentos >= MAX_LENTOS) return Paso.NUNCA;
         lentos++;
         espera = ESPERA_LENTA;
         return Paso.TARDE;

@@ -52,6 +52,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerControlView;
@@ -83,6 +84,9 @@ public class PlayerActivity extends Activity {
 
     /** En pausa (o sin poder verse) la pantalla sigue encendida este rato; luego se apaga como siempre. */
     private static final long PANTALLA_EN_PAUSA = 5 * 60000L;
+
+    /** Entre soltar un capítulo y pedir el siguiente. */
+    private static final long ESPERA_AL_SALTAR = 800L;
 
     static final class Item {
         final String id;
@@ -372,14 +376,14 @@ public class PlayerActivity extends Activity {
 
         // Tele: si es el canal que se veía en pequeño al lado de la lista, sigue el mismo reproductor.
         Pantallita.Traspaso traspaso = tactil ? null : MainActivity.ceder(live ? items.get(actual).url : "");
-        player = traspaso != null ? traspaso.player : crear(this);
+        player = traspaso != null ? traspaso.player : crear(this, live);
         // Voz y subtítulos elegidos en Ajustes (español y sin subtítulos si no se ha elegido nada),
         // si el vídeo los trae. «sí» son unos subtítulos cualquiera.
         vozPedida = voz;
         subsPedidos = subtitulos;
         ponerPistas(player, voz, subtitulos);
         player.addListener(oyente);
-        view.setPlayer(tactil && live && items.size() > 1 ? new ConCanales(player) : player);
+        view.setPlayer(!live ? new ConCapitulos(player) : tactil && items.size() > 1 ? new ConCanales(player) : player);
         if (tactil) {
             iniciandoEnvio = true;
             enviar = Enviar.crear(this, this::cambioEnvio);
@@ -407,7 +411,7 @@ public class PlayerActivity extends Activity {
     }
 
     /** El reproductor, igual a pantalla completa que en pequeño (Pantallita). */
-    static ExoPlayer crear(Context c) {
+    static ExoPlayer crear(Context c, boolean live) {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Descarga.UA)
                 .setAllowCrossProtocolRedirects(true)
@@ -416,9 +420,11 @@ public class PlayerActivity extends Activity {
         DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES);
+        DefaultMediaSourceFactory fuentes = new DefaultMediaSourceFactory(http, extractors);
+        if (!live) fuentes.setLoadErrorHandlingPolicy(new SinInsistir());
         return new ExoPlayer.Builder(c)
                 .setRenderersFactory(new DefaultRenderersFactory(c).setEnableDecoderFallback(true))
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                .setMediaSourceFactory(fuentes)
                 .setLoadControl(new DefaultLoadControl.Builder().setTargetBufferBytes(memoriaDeVideo(c)).build())
                 // Que no suene a la vez que otra app (al volver de la música, por ejemplo), y que se
                 // pare al apagar la tele, cambiarla de entrada o quitar los auriculares. Amazon lo prueba.
@@ -428,6 +434,17 @@ public class PlayerActivity extends Activity {
                         .build(), true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
+    }
+
+    /**
+     * Películas y capítulos: si el proveedor dice que no (cuenta ocupada, casi siempre), ExoPlayer no lo
+     * vuelve a pedir por su cuenta varias veces seguidas. De cuándo se insiste se encarga Reconexion.
+     */
+    private static final class SinInsistir extends DefaultLoadErrorHandlingPolicy {
+        @Override
+        public long getRetryDelayMsFor(LoadErrorInfo fallo) {
+            return rechazado(fallo.exception) ? C.TIME_UNSET : super.getRetryDelayMsFor(fallo);
+        }
     }
 
     /**
@@ -603,6 +620,65 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /**
+     * Películas y capítulos: ⏭ y ⏮ sueltan la conexión del capítulo que se ve antes de pedir el otro
+     * (ExoPlayer pide el nuevo sin esperar, y muchos proveedores solo dejan una), y ▶ tras un fallo
+     * empieza de cero los intentos.
+     */
+    private final class ConCapitulos extends ForwardingPlayer {
+        ConCapitulos(Player p) {
+            super(p);
+        }
+
+        @Override
+        public void seekToNext() {
+            if (!saltar(1)) super.seekToNext();
+        }
+
+        @Override
+        public void seekToPrevious() {
+            // Como siempre: con el capítulo empezado, primero vuelve a su principio.
+            if (getCurrentPosition() > getMaxSeekToPreviousPosition() || !saltar(-1)) super.seekToPrevious();
+        }
+
+        @Override
+        public void prepare() {
+            intentarAhora();
+        }
+    }
+
+    /** Pasa a otro capítulo. false si no hay o se está viendo en la tele. */
+    private boolean saltar(int paso) {
+        if (player == null || isFinishing() || teleActual != null) return false;
+        int i = player.getCurrentMediaItemIndex() + paso;
+        if (i < 0 || i >= items.size()) return false;
+        apuntar(false);
+        player.stop();
+        player.seekTo(i, C.TIME_UNSET);
+        olvidarFallos();
+        player.setPlayWhenReady(true);
+        mostrarRotulo(items.get(i).name, "", 5000);
+        // Un momento para que el proveedor note que se ha soltado el anterior (y por si se pulsa varias veces).
+        handler.postDelayed(reintentar, ESPERA_AL_SALTAR);
+        return true;
+    }
+
+    /** Se pide a mano: cuenta nueva de intentos y sin esperar. */
+    private void intentarAhora() {
+        olvidarFallos();
+        reintentar();
+    }
+
+    private void olvidarFallos() {
+        handler.removeCallbacks(reintentar);
+        reconexion.abrir();
+        cortadoEnPausa = false;
+        esperandoRed = false;
+        sinImagen = "";
+        fallido = false;
+        ocultarAviso();
+    }
+
     /** Cambios en el envío a la tele: se para aquí al empezar y se sigue aquí al dejarlo. */
     private void cambioEnvio(boolean hayTeles, String tele) {
         if (iniciandoEnvio || !premium) tele = null;
@@ -726,13 +802,7 @@ public class PlayerActivity extends Activity {
             mostrarRotulo(items.get(actual).name, Textos.t("En «") + teleActual + Textos.t("»"), 4000);
             return;
         }
-        reconexion.abrir();
-        cortadoEnPausa = false;
-        esperandoRed = false;
-        sinImagen = "";
-        fallido = false;
-        handler.removeCallbacks(reintentar);
-        ocultarAviso();
+        olvidarFallos();
         Item it = items.get(actual);
         player.setMediaItem(mediaItem(it, false));
         player.prepare();
@@ -881,7 +951,8 @@ public class PlayerActivity extends Activity {
             mostrarAviso(porQue(this, error, live) + Textos.t("\nSeguirá sola cuando vuelva la conexión."));
             return;
         }
-        boolean ocupada = cuentaOcupada(error);
+        // En un vídeo, un «no» del proveedor suele ser que aún cuenta la conexión del anterior.
+        boolean ocupada = cuentaOcupada(error) || (!live && rechazado(error));
         Item it = items.get(actual);
         Reconexion.Paso paso = reconexion.fallo(ocupada, live, !it.alt.isEmpty(), SystemClock.elapsedRealtime());
         fallido = paso == Reconexion.Paso.TARDE || paso == Reconexion.Paso.NUNCA;
@@ -899,7 +970,8 @@ public class PlayerActivity extends Activity {
                 return;
             case TARDE:
                 // En vez de rendirse, se vuelve a probar sola dentro de un rato.
-                mostrarAviso(porQue(this, error, true) + Textos.t("\nSe volverá a intentar sola en 20 segundos. ") + otroCanal());
+                mostrarAviso(porQue(this, error, live) + Textos.t("\nSe volverá a intentar sola en 20 segundos. ")
+                        + (live ? otroCanal() : ""));
                 handler.postDelayed(reintentar, reconexion.espera());
                 return;
             default:
@@ -952,6 +1024,12 @@ public class PlayerActivity extends Activity {
         return code == 429 || code == 458 || code == 509;
     }
 
+    /** El proveedor no lo da ahora: la cuenta está en uso (muchos lo dicen con un 403) o no tiene permiso. */
+    static boolean rechazado(Throwable error) {
+        int code = codigoHttp(error);
+        return code == 401 || code == 403 || cuentaOcupada(error);
+    }
+
     private static int codigoHttp(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof HttpDataSource.InvalidResponseCodeException) {
@@ -967,6 +1045,8 @@ public class PlayerActivity extends Activity {
         int i = player.getCurrentMediaItemIndex();
         if (i < 0 || i >= items.size()) return;
         long dur = player.getDuration();
+        // No ha llegado a abrirse: que no borre por dónde se iba.
+        if (!terminado && dur == C.TIME_UNSET && player.getCurrentPosition() < 1000) return;
         double d = dur == C.TIME_UNSET ? 0 : dur / 1000.0;
         double t = terminado ? d : player.getCurrentPosition() / 1000.0;
         boolean done = terminado || (d > 0 && t >= d * 0.95);
@@ -1067,9 +1147,7 @@ public class PlayerActivity extends Activity {
             if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
                 if (down && e.getRepeatCount() == 0 && player.getPlaybackState() == Player.STATE_IDLE && player.getPlayWhenReady()) {
                     // No se pudo abrir: OK lo vuelve a intentar.
-                    reconexion.abrir();
-                    ocultarAviso();
-                    reintentar();
+                    intentarAhora();
                 } else if (down) {
                     player.setPlayWhenReady(!player.getPlayWhenReady());
                     view.showController();
