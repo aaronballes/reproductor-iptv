@@ -232,12 +232,21 @@ proveedor('SIGCONT');
 await zz(30000);
 check('tras 30 s sin recibir nada, el canal vuelve solo', enGrande() && await seMueve(), delante());
 foto('proveedor-vuelve');
+log('energía', sh("dumpsys power | grep -E 'mStayOn|ScreenOffTimeout|WAKE_LOCK'")); // TEMPORAL
 check('sin tocar nada, también tras reconectar, la pantalla sigue encendida', pantalla() === 'Awake', pantalla());
-await tecla('MEDIA_PAUSE', 45000);
+// En la tele, con el mando; en el móvil, tocando: sale la pausa en el centro y se pulsa.
+const pausa = async (k, ms) => {
+  if (esTele) return tecla(k, ms);
+  const [, w, h] = sh('dumpsys window displays').match(/cur=(\d+)x(\d+)/);
+  const toque = `input tap ${w / 2} ${h / 2}`;
+  sh(`${toque}; sleep 1; ${toque}`);
+  await zz(ms);
+};
+await pausa('MEDIA_PAUSE', 45000);
 check('en pausa tampoco se apaga ni se cierra', pantalla() === 'Awake' && enGrande(), `${pantalla()}, ${delante()}`);
 check('y está en pausa de verdad', !(await seMueve()));
-foto('pausa');
-await tecla('MEDIA_PLAY', 12000);
+foto('pausa-larga');
+await pausa('MEDIA_PLAY', 12000);
 check('al seguir, se ve', enGrande() && await seMueve(), delante());
 sh(`${ajuste} 7; settings put system screen_off_timeout ${antesApagado}`);
 
@@ -355,6 +364,7 @@ if (!esTele) {
 // Para saber que lo de arriba vale: sin vídeo, este aparato sí se apaga con ese mismo ajuste.
 sh(`${ajuste} 0; settings put system screen_off_timeout 15000`);
 await zz(45000);
+log('energía', sh("dumpsys power | grep -E 'mStayOn|mWakeLockSummary|ScreenOffTimeout|SleepTimeout|WAKE_LOCK|mUserActivitySummary|mIsPowered|imeoutOverride'")); // TEMPORAL
 check('sin vídeo, la pantalla sí se apaga sola (control)', pantalla() !== 'Awake', pantalla());
 log(`Android ${android}, ${esTele ? 'tele' : 'móvil'}: ${bien}/${bien + fallos}`);
 process.exitCode = fallos ? 1 : 0;
